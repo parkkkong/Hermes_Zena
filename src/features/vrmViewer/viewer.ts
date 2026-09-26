@@ -1,0 +1,219 @@
+import * as THREE from "three";
+import { Model } from "./model";
+import { loadVRMAnimation } from "@/lib/VRMAnimation/loadVRMAnimation";
+import { buildUrl } from "@/utils/buildUrl";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls";
+
+/**
+ * three.jsを使った3Dビューワー
+ *
+ * setup()でcanvasを渡してから使う
+ */
+export class Viewer {
+  public isReady: boolean;
+  public model?: Model;
+  public zoomFactor: number = 1.0;
+  public isControlsLocked: boolean = true;
+
+  private _renderer?: THREE.WebGLRenderer;
+  private _clock: THREE.Clock;
+  private _scene: THREE.Scene;
+  private _camera?: THREE.PerspectiveCamera;
+  private _cameraControls?: OrbitControls;
+
+  constructor() {
+    this.isReady = false;
+
+    // scene
+    const scene = new THREE.Scene();
+    this._scene = scene;
+
+    // light
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.6);
+    directionalLight.position.set(1.0, 1.0, 1.0).normalize();
+    scene.add(directionalLight);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+    scene.add(ambientLight);
+
+    // animate
+    this._clock = new THREE.Clock();
+    this._clock.start();
+  }
+
+  public loadVrm(url: string) {
+    console.log("[Viewer] loadVrm 호출됨, URL:", url);
+    if (this.model?.vrm) {
+      this.unloadVRM();
+    }
+
+    // gltf and vrm
+    this.model = new Model(this._camera || new THREE.Object3D());
+    this.model.loadVRM(url).then(async () => {
+      if (!this.model?.vrm) {
+        console.error("[Viewer] loadVRM 완료되었으나 this.model.vrm이 없음!");
+        return;
+      }
+      console.log("[Viewer] VRM 로드 성공! 씬에 추가 중...");
+
+      // Disable frustum culling
+      this.model.vrm.scene.traverse((obj) => {
+        obj.frustumCulled = false;
+      });
+
+      this._scene.add(this.model.vrm.scene);
+      console.log("[Viewer] VRM 씬에 추가 완료, 씬 자식 수:", this._scene.children.length);
+
+      const vrma = await loadVRMAnimation(buildUrl("/idle_loop.vrma"));
+      if (vrma) {
+        this.model.loadAnimation(vrma);
+        console.log("[Viewer] 애니메이션 로드 완료");
+      }
+
+      // HACK: アニメーションの原点がずれているので再生後にカメラ位置を調整する
+      requestAnimationFrame(() => {
+        this.resetCamera();
+        console.log("[Viewer] 카메라 리셋 완료");
+      });
+    }).catch((err) => {
+      console.error("[Viewer] loadVRM 실패:", err);
+    });
+  }
+
+  public unloadVRM(): void {
+    if (this.model?.vrm) {
+      this._scene.remove(this.model.vrm.scene);
+      this.model?.unLoadVrm();
+    }
+  }
+
+  /**
+   * Reactで管理しているCanvasを後から設定する
+   */
+  public setup(canvas: HTMLCanvasElement) {
+    const parentElement = canvas.parentElement;
+    const width = parentElement?.clientWidth || canvas.width;
+    const height = parentElement?.clientHeight || canvas.height;
+    // renderer
+    this._renderer = new THREE.WebGLRenderer({
+      canvas: canvas,
+      alpha: true,
+      antialias: true,
+    });
+    this._renderer.setClearColor(0x000000, 0);
+    this._scene.background = null;
+    this._renderer.outputEncoding = THREE.sRGBEncoding;
+    this._renderer.setSize(width, height);
+    this._renderer.setPixelRatio(window.devicePixelRatio);
+
+    // camera
+    console.log(`[Viewer] 캔버스 초기 크기: ${width}x${height}, aspect: ${width / height}`);
+    this._camera = new THREE.PerspectiveCamera(20.0, width / height, 0.1, 20.0);
+    this._camera.position.set(0, 1.15, 2.05);
+
+    // camera controls
+    this._cameraControls = new OrbitControls(
+      this._camera,
+      this._renderer.domElement
+    );
+    this._cameraControls.screenSpacePanning = true;
+    this._cameraControls.enabled = !this.isControlsLocked;
+    this._cameraControls.update();
+
+    this._camera.zoom = this.zoomFactor;
+    this._camera.updateProjectionMatrix();
+
+    window.addEventListener("resize", () => {
+      this.resize();
+    });
+    this.isReady = true;
+    this.update();
+  }
+
+  /**
+   * canvasの親要素を参照してサイズを変更する
+   */
+  public resize() {
+    if (!this._renderer) return;
+
+    const parentElement = this._renderer.domElement.parentElement;
+    if (!parentElement) return;
+
+    this._renderer.setPixelRatio(window.devicePixelRatio);
+    this._renderer.setSize(
+      parentElement.clientWidth,
+      parentElement.clientHeight
+    );
+
+    if (!this._camera) return;
+    this._camera.aspect =
+      parentElement.clientWidth / parentElement.clientHeight;
+    this._camera.updateProjectionMatrix();
+    console.log(`[Viewer] 리사이즈: ${parentElement.clientWidth}x${parentElement.clientHeight}`);
+  }
+
+  /**
+   * VRMのheadノードを参照してカメラ位置を調整する
+   */
+  public resetCamera() {
+    const headNode = this.model?.vrm?.humanoid.getNormalizedBoneNode("head");
+
+    if (headNode) {
+      const headWPos = headNode.getWorldPosition(new THREE.Vector3());
+      console.log(`[Viewer] headWPos: (${headWPos.x.toFixed(2)}, ${headWPos.y.toFixed(2)}, ${headWPos.z.toFixed(2)})`);
+      
+      // 사용자가 지정한 최적 기본 구도 (헤드드레스 상단 여백 확보 및 어깨/가슴 황금비율 상반신 샷)
+      const targetY = headWPos.y - 0.18;
+      const targetX = headWPos.x;
+      const targetZ = headWPos.z;
+
+      this._camera?.position.set(
+        targetX,
+        targetY + 0.03,
+        targetZ + 2.05
+      );
+      this._cameraControls?.target.set(targetX, targetY, targetZ);
+      this._cameraControls?.update();
+      if (this._camera) {
+        this._camera.zoom = this.zoomFactor;
+        this._camera.updateProjectionMatrix();
+      }
+      console.log(`[Viewer] 카메라 위치: (${this._camera?.position.x.toFixed(2)}, ${this._camera?.position.y.toFixed(2)}, ${this._camera?.position.z.toFixed(2)}), Zoom: ${this.zoomFactor}`);
+    } else {
+      console.warn("[Viewer] headNode 없음!");
+    }
+  }
+
+  public setZoom(zoom: number) {
+    this.zoomFactor = zoom;
+    if (this._camera) {
+      this._camera.zoom = zoom;
+      this._camera.updateProjectionMatrix();
+    }
+  }
+
+  public setControlsLocked(locked: boolean) {
+    this.isControlsLocked = locked;
+    if (this._cameraControls) {
+      this._cameraControls.enabled = !locked;
+    }
+  }
+
+  private _renderCount: number = 0;
+
+  public update = () => {
+    requestAnimationFrame(this.update);
+    const delta = this._clock.getDelta();
+    // update vrm components
+    if (this.model) {
+      this.model.update(delta);
+    }
+
+    if (this._renderer && this._camera) {
+      this._renderer.render(this._scene, this._camera);
+      if (this._renderCount++ < 5) {
+        console.log(`[Viewer] 프레임 렌더링 중 #${this._renderCount}, 모델 존재: ${!!this.model?.vrm}`);
+      }
+    }
+  };
+}
