@@ -39,6 +39,8 @@ type Props = {
   onChangeAvatarOpacity: (opacity: number) => void;
   chatBoxOpacity: number;
   onChangeChatBoxOpacity: (opacity: number) => void;
+  selectedModel: string;
+  onChangeSelectedModel: (model: string) => void;
   onSaveAndNewChat: () => Promise<void>;
   onLoadSession: (messages: Message[]) => void;
 };
@@ -51,6 +53,8 @@ export const Menu = ({
   koeiromapKey,
   chatTextColor,
   textSpeed,
+  selectedModel,
+  onChangeSelectedModel,
   onChangeSystemPrompt,
   onChangeAiKey,
   onChangeChatLog,
@@ -180,24 +184,41 @@ export const Menu = ({
 
   return (
     <>
-      <div className="absolute z-10 top-0 left-0 m-24" style={{ WebkitAppRegion: 'no-drag' }}>
+      <div className="absolute z-10 top-0 left-0 right-0 m-24 flex justify-center items-center gap-8" style={{ WebkitAppRegion: 'no-drag' }}>
         <IconButton
           iconName="24/Menu"
           label="설정"
           isProcessing={false}
           onClick={() => setShowSettings(true)}
-          className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10"
-        ></IconButton>
-      </div>
+          className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10 mr-0"
+        />
 
-      <div className="absolute z-10 top-0 right-0 m-24" style={{ WebkitAppRegion: 'no-drag' }}>
+        <IconButton
+          iconName="24/ViewGrid2Columns"
+          label="워크스페이스"
+          isProcessing={false}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (typeof window !== "undefined") {
+              const api = (window as any).electronAPI;
+              if (api && typeof api.openWorkspace === "function") {
+                api.openWorkspace();
+              } else {
+                window.open('/chat', '_blank');
+              }
+            }
+          }}
+          className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10 mr-0"
+          title="고성능 에이전트 워크스페이스 열기"
+        />
+
         {showChatLog ? (
           <IconButton
             iconName="24/CommentOutline"
             label="기록"
             isProcessing={false}
             onClick={() => setShowChatLog(false)}
-            className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10"
+            className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10 mr-0"
           />
         ) : (
           <IconButton
@@ -205,7 +226,7 @@ export const Menu = ({
             label="기록"
             isProcessing={false}
             onClick={() => setShowChatLog(true)}
-            className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10"
+            className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10 mr-0"
           />
         )}
       </div>
@@ -255,6 +276,8 @@ export const Menu = ({
           onChangeAvatarOpacity={onChangeAvatarOpacity}
           chatBoxOpacity={chatBoxOpacity}
           onChangeChatBoxOpacity={onChangeChatBoxOpacity}
+          selectedModel={selectedModel}
+          onChangeSelectedModel={onChangeSelectedModel}
           onSelectVrmModel={handleSelectVrmModel}
           onClickOpenVrmFolder={handleOpenVrmFolder}
         />

@@ -3,7 +3,10 @@ import { useState, useEffect, useCallback } from "react";
 
 type Props = {
   isChatProcessing: boolean;
+  isTtsEnabled: boolean;
+  onToggleTts: () => void;
   onChatProcessStart: (text: string) => void;
+  onChatCancel?: () => void;
 };
 
 /**
@@ -14,7 +17,10 @@ type Props = {
  */
 export const MessageInputContainer = ({
   isChatProcessing,
+  isTtsEnabled,
+  onToggleTts,
   onChatProcessStart,
+  onChatCancel,
 }: Props) => {
   const [userMessage, setUserMessage] = useState("");
   const [speechRecognition, setSpeechRecognition] =
@@ -87,10 +93,11 @@ export const MessageInputContainer = ({
     <MessageInput
       userMessage={userMessage}
       isChatProcessing={isChatProcessing}
-      isMicRecording={isMicRecording}
+      isTtsEnabled={isTtsEnabled}
+      onToggleTts={onToggleTts}
       onChangeUserMessage={(e) => setUserMessage(e.target.value)}
-      onClickMicButton={handleClickMicButton}
       onClickSendButton={handleClickSendButton}
+      onClickCancelButton={onChatCancel}
     />
   );
 };

@@ -73,7 +73,7 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
     }
   }, [messages, tab]);
 
-  // 현재 대화 저장하고 새 대화 시작
+  // 현재 대화 저장하고 새 대화 시작 -> 기록 창 닫고 대화창으로 복귀
   const handleSaveAndNew = async () => {
     if (messages.length === 0 || isSaving) return;
     setIsSaving(true);
@@ -81,8 +81,10 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
       if (onSaveAndNewChat) {
         await onSaveAndNewChat();
       }
-      setTab("history");
-      await fetchSessions();
+      // 저장 완료 후 창을 닫아 즉시 새 대화 입력 화면으로 전환
+      if (onClose) {
+        onClose();
+      }
     } catch (e) {
       console.error("새 대화 시작 실패:", e);
     } finally {
@@ -138,70 +140,76 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
       {/* 백드롭 오버레이 (바깥 클릭 시 닫기) */}
       <div 
         onClick={onClose} 
-        className="fixed inset-0 z-20 bg-black/20"
+        className="fixed inset-0 z-20 bg-black/40 backdrop-blur-sm"
         style={{ WebkitAppRegion: "no-drag" }}
       />
       <div 
-        className="absolute top-0 right-0 z-30 w-full sm:w-[460px] h-[100svh] bg-black/60 backdrop-blur-md border-l border-white/10 flex flex-col shadow-2xl transition-all duration-300"
+        className="absolute top-0 right-0 z-30 w-full sm:w-[460px] h-[100svh] bg-[#13121b] border-l border-white/10 flex flex-col shadow-2xl transition-all duration-300 select-none"
         style={{ WebkitAppRegion: "no-drag" }}
       >
         {/* 상단 탭 헤더 및 닫기 버튼 */}
-        <div className="pt-24 px-16 pb-12 border-b border-white/10 flex justify-between items-center bg-black/40 gap-8">
-          <div className="flex gap-6 flex-wrap">
-            <button
-              onClick={() => {
-                setTab("current");
-                setSelectedSessionDetail(null);
-              }}
-              className={`px-12 py-6 rounded-full typography-13 font-bold transition-all ${
-                tab === "current"
-                  ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
-                  : "text-white/60 hover:text-white hover:bg-white/10"
-              }`}
-            >
-              진행 중인 대화 ({messages.length})
-            </button>
-            <button
-              onClick={() => setTab("history")}
-              className={`px-12 py-6 rounded-full typography-13 font-bold transition-all ${
-                tab === "history"
-                  ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
-                  : "text-white/60 hover:text-white hover:bg-white/10"
-              }`}
-            >
-              과거 대화 목록 {sessions.length > 0 && `(${sessions.length})`}
-            </button>
-          </div>
+        <div className="pt-20 px-16 pb-12 border-b border-white/10 flex flex-col gap-10 bg-black/40">
+          <div className="flex justify-between items-center w-full">
+            <div className="flex gap-6">
+              <button
+                onClick={() => {
+                  setTab("current");
+                  setSelectedSessionDetail(null);
+                }}
+                className={`px-12 py-5 rounded-full text-xs font-bold transition-all ${
+                  tab === "current"
+                    ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
+                    : "text-white/60 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                진행 중 ({messages.length})
+              </button>
+              <button
+                onClick={() => setTab("history")}
+                className={`px-12 py-5 rounded-full text-xs font-bold transition-all ${
+                  tab === "history"
+                    ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
+                    : "text-white/60 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                과거 목록 {sessions.length > 0 && `(${sessions.length})`}
+              </button>
+            </div>
 
-          {/* 닫기 버튼 */}
-          {onClose && (
-            <button
-              onClick={onClose}
-              className="px-12 py-6 rounded-full bg-white/15 hover:bg-white/25 text-white typography-13 font-bold transition-all flex items-center gap-4 border border-white/20 shadow-md shrink-0 cursor-pointer"
-              title="닫기 (ESC)"
-            >
-              ✕ 닫기
-            </button>
-          )}
+            {/* 닫기 버튼 */}
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="px-10 py-4 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-xs font-semibold transition-all flex items-center gap-4 border border-white/15 shadow-sm shrink-0 cursor-pointer"
+                title="닫기 (ESC)"
+              >
+                ✕ 닫기
+              </button>
+            )}
+          </div>
         </div>
 
       {/* 탭 1: 진행 중인 대화 */}
       {tab === "current" && (
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* 상단 컨트롤 바 */}
-          <div className="px-20 py-10 bg-black/20 border-b border-white/5 flex justify-between items-center">
-            <span className="typography-12 text-white/50">
-              ※ Hermes에는 최근 15개 문맥만 전송됩니다
-            </span>
-            {messages.length > 0 && onSaveAndNewChat && (
+          <div className="px-16 py-10 bg-black/20 border-b border-white/5 flex justify-between items-center gap-10">
+            {messages.length > 0 && onSaveAndNewChat ? (
               <button
                 onClick={handleSaveAndNew}
                 disabled={isSaving}
-                className="px-12 py-5 rounded-8 bg-emerald-600/80 hover:bg-emerald-500 text-white typography-12 font-bold shadow transition-all flex items-center gap-6 disabled:opacity-50"
+                className="px-14 py-6 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md transition-all flex items-center gap-6 active:scale-95 cursor-pointer disabled:opacity-50"
+                title="지금까지의 대화를 보관하고 새 대화를 시작합니다"
               >
-                💾 {isSaving ? "저장 중..." : "보관하고 새 대화"}
+                <span className="text-[14px]">💾</span>
+                <span>{isSaving ? "저장 중..." : "보관하고 새 대화"}</span>
               </button>
+            ) : (
+              <span className="text-[11px] text-white/40">대화 기록</span>
             )}
+            <span className="text-[11px] text-white/40 font-mono">
+              Hermes 최근 15문맥 전송
+            </span>
           </div>
 
           {/* 대화 목록 */}
@@ -324,14 +332,13 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
 
 const Chat = ({ role, message }: { role: string; message: string }) => {
   const isAssistant = role === "assistant";
-  const roleColor = isAssistant ? "bg-[#FF617F] text-white" : "bg-emerald-600 text-white";
-  const offsetX = isAssistant ? "pr-32" : "pl-32";
 
-  // URL 하이퍼링크 변환
+  // URL 하이퍼링크 및 표정 태그 정제
   const renderMessageWithLinks = (text: string) => {
     const urlRegex = /(https?:\/\/[^\s]+)/g;
-    const cleanText = text.replace(/\[([a-zA-Z]*?)\]/g, "");
-    
+    // 표정 태그 [happy], [relaxed] 등 제거
+    const cleanText = text.replace(/\[(neutral|happy|sad|angry|relaxed|surprised|thinking|[a-zA-Z]+)\]/gi, "").trim();
+
     return cleanText.split(urlRegex).map((part, i) => {
       if (part.match(urlRegex)) {
         return (
@@ -340,7 +347,7 @@ const Chat = ({ role, message }: { role: string; message: string }) => {
             href={part}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-pink-300 underline hover:text-pink-200 transition-colors"
+            className="text-pink-400 underline hover:text-pink-300 transition-colors break-all"
           >
             {part}
           </a>
@@ -351,13 +358,32 @@ const Chat = ({ role, message }: { role: string; message: string }) => {
   };
 
   return (
-    <div className={`my-12 ${offsetX}`}>
-      <div className={`px-16 py-6 rounded-t-8 font-bold text-xs tracking-wider ${roleColor}`}>
-        {isAssistant ? "CHARACTER (ZENA)" : "YOU"}
-      </div>
-      <div className="px-16 py-12 bg-white/95 rounded-b-8 shadow-sm text-neutral-800">
-        <div style={{ userSelect: "text" }} className="typography-14 font-medium whitespace-pre-wrap">
-          {renderMessageWithLinks(message)}
+    <div className={`my-10 flex gap-8 ${isAssistant ? "flex-row justify-start" : "flex-row-reverse justify-start"}`}>
+      {/* 아바타 / 사용자 아이콘 */}
+      {isAssistant ? (
+        <div className="w-[32px] h-[32px] rounded-full border border-[#FF617F]/60 bg-[#1c1a24] shadow-sm overflow-hidden shrink-0 flex items-center justify-center mt-1">
+          <img src="/zena-avatar.png" alt="ZENA" className="w-full h-full object-cover scale-110" />
+        </div>
+      ) : (
+        <div className="w-[32px] h-[32px] rounded-full border border-[#a87db8]/50 bg-gradient-to-tr from-[#44335c] to-[#6a4c85] text-white font-bold text-[10px] flex items-center justify-center shrink-0 mt-1 shadow-sm">
+          나
+        </div>
+      )}
+
+      {/* 말풍선 컨테이너 */}
+      <div className={`max-w-[82%] flex flex-col ${isAssistant ? "items-start" : "items-end"}`}>
+        <div className="text-[10px] text-white/40 mb-3 px-4 font-mono font-medium">
+          {isAssistant ? "제나 (ZENA)" : "나"}
+        </div>
+        <div
+          style={{ userSelect: "text" }}
+          className={`px-14 py-10 rounded-2xl text-[13px] leading-relaxed shadow-md select-text break-words ${
+            isAssistant
+              ? "bg-[#21202e] text-[#f0eff5] border border-white/10 rounded-tl-sm"
+              : "bg-gradient-to-br from-[#3b2d4f] to-[#2a2038] text-[#f5f3f8] border border-[#856292]/40 rounded-tr-sm"
+          }`}
+        >
+          <div className="whitespace-pre-wrap">{renderMessageWithLinks(message)}</div>
         </div>
       </div>
     </div>

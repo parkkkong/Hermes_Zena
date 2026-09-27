@@ -1,0 +1,798 @@
+import React, { useEffect, useState, useRef, useCallback } from "react";
+import Head from "next/head";
+import { Message } from "@/features/messages/messages";
+import { WorkspaceTab, Artifact, McpServer, WorkstationWorkflow, ZenaBusEvent } from "@/types/workspace";
+import { SidebarRail } from "@/components/workspace/SidebarRail";
+import { ChatTimeline } from "@/components/workspace/ChatTimeline";
+import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
+import { TopNavbar } from "@/components/workspace/TopNavbar";
+import { getChatResponseStream } from "@/features/chat/openAiChat";
+
+export default function ChatWorkspacePage() {
+  const [currentTab, setCurrentTab] = useState<WorkspaceTab>("chat");
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+
+  // VS Code 스타일 패널 너비 및 열림/닫힘 상태
+  const [sidebarWidth, setSidebarWidth] = useState(320);
+  const [canvasWidth, setCanvasWidth] = useState(560);
+  const [isCanvasOpen, setIsCanvasOpen] = useState(false);
+  const [isCanvasOnly, setIsCanvasOnly] = useState(false);
+  const [isDraggingLeft, setIsDraggingLeft] = useState(false);
+  const [isDraggingRight, setIsDraggingRight] = useState(false);
+
+  // 대화 및 세션 상태
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [sessions, setSessions] = useState<any[]>([]);
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+  const currentSessionIdRef = useRef<string | null>(null);
+  const sessionsRef = useRef<any[]>([]);
+  const [streamingText, setStreamingText] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [isBodySynced, setIsBodySynced] = useState(false);
+
+  useEffect(() => {
+    currentSessionIdRef.current = currentSessionId;
+  }, [currentSessionId]);
+
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+
+  // 모델 상태 (aliases 동적 로드)
+  const [models, setModels] = useState<Array<{ id: string; name: string; description?: string }>>([
+    { id: "qwen", name: "🖥️ qwen (LM Studio Qwen 3.8 27B)", description: "PC 로컬 GPU로 구동되는 기본 고성능 모델" },
+    { id: "solar", name: "☀️ solar (Upstage Solar Mini 4)", description: "한국어 특화 Upstage Solar Mini 4 모델" },
+    { id: "gemma", name: "💎 gemma (LM Studio Gemma 4 26B)", description: "Google Gemma 4 로컬 모델" },
+    { id: "spacebunny", name: "🐰 spacebunny (OpenRouter Space Bunny)", description: "OpenRouter 스텔스 모델" },
+  ]);
+  const [selectedModel, setSelectedModel] = useState("qwen");
+  const [isTtsEnabled, setIsTtsEnabled] = useState(true);
+  const [userName, setUserName] = useState("ZenAbyss");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("zena_user_name");
+      if (saved) setUserName(saved);
+    }
+
+    // Hermes Gateway 모델 목록 동적 로드
+    fetch("/api/models")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.models && data.models.length > 0) {
+          setModels(data.models);
+          setSelectedModel((prev) => {
+            if (data.models.some((m: any) => m.id === prev)) return prev;
+            const match = data.models.find((m: any) => m.id === "qwen" || m.id.includes("qwen"));
+            return match ? match.id : data.models[0].id;
+          });
+        }
+      })
+      .catch((err) => console.error("게이트웨이 모델 목록 로드 실패:", err));
+  }, []);
+
+  const handleUpdateUserName = (newName: string) => {
+    setUserName(newName);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("zena_user_name", newName);
+    }
+  };
+
+  const handleToggleTts = () => {
+    setIsTtsEnabled((prev) => {
+      const next = !prev;
+      busRef.current?.postMessage({ type: "SET_TTS", enabled: next } as ZenaBusEvent);
+      return next;
+    });
+  };
+
+  // 5090 워크스테이션 워크플로우 상태
+  const [workflows, setWorkflows] = useState<WorkstationWorkflow[]>([
+    {
+      id: "wf-finbert",
+      name: "FinBERT 주가 감성분석 & 백테스팅",
+      description: "TradingDataServer 틱데이터와 뉴스 데이터를 결합하여 실시간 매매 시그널 백테스팅을 수행합니다.",
+      dockerImage: "ghcr.io/zenabyss/finbert-backtest:latest",
+      targetGpu: "RTX 5090 (Device 0)",
+      vramUsage: "18.4GB / 32GB",
+      status: "idle",
+      lastRun: "2026-09-26 23:40",
+    },
+    {
+      id: "wf-comfyui",
+      name: "ComfyUI 3D/SDXL 모션 제네레이터",
+      description: "고해상도 캐릭터 일러스트 및 3D 텍스처 맵을 5090 텐서코어로 초고속 배치 렌더링합니다.",
+      dockerImage: "comfyanonymous/comfyui:cu128-5090",
+      targetGpu: "RTX 5090 (Device 0)",
+      vramUsage: "24.1GB / 32GB",
+      status: "idle",
+      lastRun: "2026-09-27 02:15",
+    },
+    {
+      id: "wf-lora",
+      name: "ZENA 페르소나 LoRA 지속 학습",
+      description: "최근 대화 로그와 SQLite 데이터를 기반으로 공대언니 말투 및 지식 베이스를 미세조정합니다.",
+      dockerImage: "unsloth/lora-trainer:5090-opt",
+      targetGpu: "RTX 5090 (Device 0)",
+      status: "idle",
+      lastRun: "2026-09-25 18:00",
+    },
+  ]);
+  const [nodeStatus, setNodeStatus] = useState<"online" | "offline">("offline");
+
+  // MCP 서버 허브 상태
+  const [mcpServers, setMcpServers] = useState<McpServer[]>([
+    {
+      id: "mcp-brave",
+      name: "Brave Search MCP",
+      description: "실시간 웹 검색 및 최신 금융/기술 뉴스 데이터 색인",
+      status: "connected",
+      type: "stdio",
+      toolsCount: 2,
+      tools: [
+        { name: "brave_web_search", description: "웹 키워드 검색" },
+        { name: "brave_local_search", description: "로컬 장소/뉴스 검색" },
+      ],
+    },
+    {
+      id: "mcp-fs",
+      name: "Local Filesystem MCP",
+      description: "로컬 프로젝트 및 워크스페이스 파일 탐색, 읽기, 쓰기",
+      status: "connected",
+      type: "stdio",
+      toolsCount: 4,
+      tools: [
+        { name: "read_file", description: "파일 내용 읽기" },
+        { name: "write_file", description: "파일 새로 작성" },
+        { name: "list_dir", description: "디렉토리 목록 조회" },
+      ],
+    },
+    {
+      id: "mcp-sqlite",
+      name: "SQLite Conversations MCP",
+      description: "장기 기억 저장소 및 과거 대화 내역 시맨틱 쿼리",
+      status: "connected",
+      type: "stdio",
+      toolsCount: 2,
+      tools: [
+        { name: "query_sessions", description: "대화 세션 SQL 쿼리" },
+        { name: "save_memory", description: "영구 기억 저장" },
+      ],
+    },
+    {
+      id: "mcp-python",
+      name: "Python 5090 Sandbox MCP",
+      description: "5090 파이썬 인터프리터에서 데이터 분석 및 차트 자동 생성",
+      status: "disconnected",
+      type: "stdio",
+      toolsCount: 3,
+      tools: [
+        { name: "run_python_code", description: "파이썬 격리 스크립트 실행" },
+        { name: "generate_chart", description: "Matplotlib 차트 생성" },
+      ],
+    },
+  ]);
+
+  // 아티팩트 상태
+  const [artifacts, setArtifacts] = useState<Artifact[]>([
+    {
+      id: "art-sample-1",
+      title: "TradingDataServer 틱수집 파이프라인",
+      type: "code",
+      language: "python",
+      createdAt: new Date().toISOString(),
+      content: `import asyncio
+import aiohttp
+
+async def stream_krx_ticks(symbol: str):
+    """5090 워크스테이션 고속 틱데이터 수집 코루틴"""
+    url = f"http://localhost:8000/api/ticks/{symbol}"
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url) as response:
+            async for line in response.content:
+                if line:
+                    tick_data = line.decode('utf-8').strip()
+                    print(f"[{symbol}] Ingested Tick: {tick_data}")
+
+if __name__ == "__main__":
+    asyncio.run(stream_krx_ticks("005930"))`,
+    },
+  ]);
+  const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
+
+  // 아티팩트 선택 시 캔버스 자동 오픈
+  const handleSelectArtifact = (art: Artifact | null) => {
+    setActiveArtifact(art);
+    if (art) setIsCanvasOpen(true);
+  };
+
+  // 마우스 드래그 리사이징 핸들러
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (isDraggingLeft) {
+        // 아이콘 레일(72px)을 제외한 서브패널 너비 계산 (200px ~ 520px)
+        const newWidth = Math.max(200, Math.min(520, e.clientX - 72));
+        setSidebarWidth(newWidth);
+      }
+      if (isDraggingRight) {
+        // 우측 캔버스 너비 = window.innerWidth - clientX (340px ~ 960px)
+        const newWidth = Math.max(340, Math.min(960, window.innerWidth - e.clientX));
+        setCanvasWidth(newWidth);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsDraggingLeft(false);
+      setIsDraggingRight(false);
+    };
+
+    if (isDraggingLeft || isDraggingRight) {
+      window.addEventListener("mousemove", handleMouseMove);
+      window.addEventListener("mouseup", handleMouseUp);
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+    }
+
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+  }, [isDraggingLeft, isDraggingRight]);
+
+  // 기본 3단 분할 레이아웃 리셋
+  const handleResetLayout = () => {
+    setSidebarWidth(320);
+    setCanvasWidth(560);
+    setIsSidebarCollapsed(false);
+    setIsCanvasOnly(false);
+    if (artifacts.length > 0 && !activeArtifact) {
+      setActiveArtifact(artifacts[0]);
+    }
+    setIsCanvasOpen(true);
+  };
+
+  // 아티팩트 전용 모드 (좌측 메뉴 & 채팅창 숨기고 결과 캔버스만 전체화면)
+  const handleToggleCanvasOnly = () => {
+    setIsCanvasOnly((prev) => {
+      const next = !prev;
+      if (next) {
+        if (!activeArtifact && artifacts.length > 0) {
+          setActiveArtifact(artifacts[0]);
+        }
+        setIsCanvasOpen(true);
+      }
+      return next;
+    });
+  };
+
+  // BroadcastChannel 및 싱크 레퍼런스
+  const busRef = useRef<BroadcastChannel | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // 세션 목록 로드
+  const fetchSessions = useCallback(async () => {
+    try {
+      const res = await fetch("/api/sessions");
+      if (res.ok) {
+        const data = await res.json();
+        setSessions(data.sessions || []);
+      }
+    } catch (e) {
+      console.error("세션 목록 로드 실패:", e);
+    }
+  }, []);
+
+  // 세션 로드
+  const loadSession = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/sessions/${id}`);
+      if (res.ok) {
+        const data = await res.json();
+        const parsed = Array.isArray(data.messages)
+          ? data.messages
+          : JSON.parse(data.messages || "[]");
+        setMessages(parsed);
+        setCurrentSessionId(id);
+        currentSessionIdRef.current = id;
+        busRef.current?.postMessage({
+          type: "SYNC_CHAT_LOG",
+          messages: parsed,
+          sessionId: id,
+        } as ZenaBusEvent);
+      }
+    } catch (e) {
+      console.error("세션 상세 로드 실패:", e);
+    }
+  }, []);
+
+  // 세션 삭제
+  const handleDeleteSession = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm("이 세션을 삭제하시겠습니까?")) return;
+    try {
+      const res = await fetch(`/api/sessions/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        if (currentSessionId === id) {
+          setMessages([]);
+          setCurrentSessionId(null);
+          busRef.current?.postMessage({
+            type: "SYNC_CHAT_LOG",
+            messages: [],
+          } as ZenaBusEvent);
+        }
+        await fetchSessions();
+      }
+    } catch (e) {
+      console.error("세션 삭제 실패:", e);
+    }
+  };
+
+  // 5090 워크플로우 목록 로드
+  const fetchWorkflows = useCallback(async () => {
+    try {
+      const res = await fetch("/api/workflows");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.workflows) setWorkflows(data.workflows);
+        if (data.nodeStatus) setNodeStatus(data.nodeStatus);
+      }
+    } catch (e) {
+      console.error("워크플로우 목록 로드 실패:", e);
+    }
+  }, []);
+
+  // 새 대화
+  const handleNewChat = () => {
+    setMessages([]);
+    setCurrentSessionId(null);
+    currentSessionIdRef.current = null;
+    setStreamingText("");
+    setActiveArtifact(null);
+    busRef.current?.postMessage({
+      type: "SYNC_CHAT_LOG",
+      messages: [],
+      sessionId: undefined,
+    } as ZenaBusEvent);
+  };
+
+  // 워크플로우 론칭 (5090 Runner API 호출 및 실시간 도커 로그 캔버스 연동)
+  const handleTriggerWorkflow = async (id: string) => {
+    setWorkflows((prev) =>
+      prev.map((w) => (w.id === id ? { ...w, status: "running" } : w))
+    );
+
+    try {
+      const res = await fetch(`/api/workflows/${id}/launch`, { method: "POST" });
+      if (res.ok) {
+        const data = await res.json();
+        const updatedWf: WorkstationWorkflow = data.workflow;
+        setWorkflows((prev) =>
+          prev.map((w) => (w.id === id ? updatedWf : w))
+        );
+
+        // 론칭 시 도커 실행 콘솔을 우측 아티팩트 캔버스에 즉시 라이브 렌더링!
+        const logArt: Artifact = {
+          id: `art-log-${id}`,
+          title: `[5090 Console] ${updatedWf.name}`,
+          type: "code",
+          language: "bash",
+          content: updatedWf.logs || "[5090 Node] Task running in background...",
+          createdAt: new Date().toISOString(),
+        };
+        setArtifacts((prev) => [logArt, ...prev.filter((a) => a.id !== logArt.id)]);
+        setActiveArtifact(logArt);
+      }
+    } catch (e) {
+      console.error("워크플로우 론칭 실패:", e);
+    }
+  };
+
+  // 워크플로우 로그 뷰어 열기
+  const handleViewLogs = (wf: WorkstationWorkflow) => {
+    const logArt: Artifact = {
+      id: `art-log-${wf.id}`,
+      title: `[5090 Console] ${wf.name}`,
+      type: "code",
+      language: "bash",
+      content: wf.logs || `[${new Date().toLocaleTimeString()}] No active logs for ${wf.name}\nDocker Image: ${wf.dockerImage}\nTarget GPU: ${wf.targetGpu}`,
+      createdAt: new Date().toISOString(),
+    };
+    setArtifacts((prev) => [logArt, ...prev.filter((a) => a.id !== logArt.id)]);
+    setActiveArtifact(logArt);
+  };
+
+  // 새 워크플로우 등록
+  const handleCreateWorkflow = async (data: { name: string; description: string; dockerImage: string; vramUsage: string }) => {
+    try {
+      const res = await fetch("/api/workflows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (res.ok) {
+        await fetchWorkflows();
+      }
+    } catch (e) {
+      console.error("워크플로우 등록 실패:", e);
+    }
+  };
+
+  // MCP 서버 연결 토글
+  const handleToggleMcpServer = (id: string) => {
+    setMcpServers((prev) =>
+      prev.map((s) => {
+        if (s.id === id) {
+          const nextStatus = s.status === "connected" ? "disconnected" : "connected";
+          return { ...s, status: nextStatus };
+        }
+        return s;
+      })
+    );
+  };
+
+  // 메시지 전송 로직 (3D 위젯 리더와 연동 or 독립 처리)
+  const handleSendMessage = async (text: string) => {
+    const userMsg: Message = { role: "user", content: text };
+    const updatedMessages = [...messages, userMsg];
+    setMessages(updatedMessages);
+    setIsStreaming(true);
+    setStreamingText("");
+
+    // 1. 만약 3D 위젯이 연결되어 있다면 BroadcastChannel로 리더에게 위임
+    if (isBodySynced && busRef.current) {
+      busRef.current.postMessage({
+        type: "USER_SEND_MESSAGE",
+        text: text,
+        model: selectedModel,
+        messages: updatedMessages,
+        sessionId: currentSessionIdRef.current || currentSessionId || undefined,
+      } as ZenaBusEvent);
+      return;
+    }
+
+    // 2. 단독 실행 모드: 직접 Hermes API 호출
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    try {
+      const stream = await getChatResponseStream(
+        updatedMessages,
+        "zena-local-api-key-2026",
+        selectedModel,
+        controller.signal
+      );
+
+      const reader = stream.getReader();
+      let fullText = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          fullText += value;
+          setStreamingText(fullText);
+        }
+      }
+
+      const assistantMsg: Message = { role: "assistant", content: fullText };
+      const finalMessages = [...updatedMessages, assistantMsg];
+      setMessages(finalMessages);
+
+      // 세션 DB 자동 저장 (이전 대화 세션에 이어서 저장)
+      const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
+      const existingSession = sessionsRef.current.find((s) => s.id === sessId);
+      const title = existingSession?.title;
+
+      await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: sessId,
+          title: title,
+          messages: finalMessages,
+        }),
+      });
+      setCurrentSessionId(sessId);
+      currentSessionIdRef.current = sessId;
+      await fetchSessions();
+
+      // 코드 블록 감지 시 아티팩트 자동 등록
+      const match = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/.exec(fullText);
+      if (match) {
+        const newArt: Artifact = {
+          id: `art-${Date.now()}`,
+          title: `${match[1].toUpperCase() || "CODE"} 아티팩트`,
+          type: match[1] === "html" ? "html" : "code",
+          language: match[1],
+          content: match[2],
+          createdAt: new Date().toISOString(),
+        };
+        setArtifacts((prev) => [newArt, ...prev]);
+        setActiveArtifact(newArt);
+      }
+    } catch (err: any) {
+      if (err.name !== "AbortError") {
+        console.error("채팅 에러:", err);
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", content: `오류가 발생했습니다: ${err.message}` },
+        ]);
+      }
+    } finally {
+      setIsStreaming(false);
+      setStreamingText("");
+      abortControllerRef.current = null;
+    }
+  };
+
+  // 스트리밍 중단
+  const handleStopStreaming = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    setIsStreaming(false);
+  };
+
+  // BroadcastChannel 초기화 및 5090 워크플로우 동기화
+  useEffect(() => {
+    fetchSessions();
+    fetchWorkflows();
+
+    // 주기적으로 5090 워크플로우 상태 갱신 (10초 주기)
+    const pollTimer = setInterval(fetchWorkflows, 10000);
+
+      if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+        const channel = new BroadcastChannel("zena_agent_bus");
+        busRef.current = channel;
+
+        channel.onmessage = (event: MessageEvent<ZenaBusEvent>) => {
+          const data = event.data;
+          if (!data) return;
+
+          switch (data.type) {
+            case "RES_SNAPSHOT":
+              setIsBodySynced(true);
+              if (data.payload.messages?.length) {
+                setMessages(data.payload.messages);
+              }
+              if (data.payload.sessionId) {
+                setCurrentSessionId(data.payload.sessionId);
+              }
+              if (data.payload.selectedModel) {
+                setSelectedModel(data.payload.selectedModel);
+              }
+              if (data.payload.currentArtifact) {
+                setActiveArtifact(data.payload.currentArtifact);
+              }
+              if (typeof data.payload.isTtsEnabled === "boolean") {
+                setIsTtsEnabled(data.payload.isTtsEnabled);
+              }
+              break;
+
+            case "SET_TTS":
+              setIsTtsEnabled(data.enabled);
+              break;
+
+            case "MSG_CREATED":
+              setMessages((prev) => {
+                const last = prev[prev.length - 1];
+                if (last && last.role === data.message.role && last.content === data.message.content) {
+                  return prev;
+                }
+                return [...prev, data.message];
+              });
+              break;
+
+            case "SYNC_CHAT_LOG":
+              setMessages(data.messages);
+              if (data.sessionId !== undefined) {
+                setCurrentSessionId(data.sessionId);
+                currentSessionIdRef.current = data.sessionId;
+              }
+              break;
+
+            case "STREAM_START":
+              setIsStreaming(true);
+              setStreamingText("");
+              break;
+
+            case "STREAM_DELTA":
+              setIsStreaming(true);
+              setStreamingText((prev) => prev + data.delta);
+              break;
+
+            case "STREAM_END":
+              setIsStreaming(false);
+              setStreamingText("");
+              if (data.fullText) {
+                const finalFullText = data.fullText;
+                setMessages((prev) => {
+                  let updated: Message[];
+                  const last = prev[prev.length - 1];
+                  if (last && last.role === "assistant" && last.content === finalFullText) {
+                    updated = prev;
+                  } else {
+                    updated = [...prev, { role: "assistant", content: finalFullText }];
+                  }
+
+                  // 이전 대화 세션에 이어서 DB 자동 저장
+                  const curSessId = currentSessionIdRef.current || `session_${Date.now()}`;
+                  if (!currentSessionIdRef.current) {
+                    setCurrentSessionId(curSessId);
+                    currentSessionIdRef.current = curSessId;
+                  }
+                  const existingSession = sessionsRef.current.find((s) => s.id === curSessId);
+                  const title = existingSession?.title;
+
+                  fetch("/api/sessions", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      id: curSessId,
+                      title: title,
+                      messages: updated,
+                    }),
+                  })
+                    .then(() => fetchSessions())
+                    .catch((err) => console.error("세션 DB 자동 저장 실패:", err));
+
+                  return updated;
+                });
+              }
+              break;
+
+            case "ARTIFACT_OPEN":
+              setActiveArtifact(data.payload);
+              setArtifacts((prev) => [data.payload, ...prev.filter((a) => a.id !== data.payload.id)]);
+              break;
+
+            case "ARTIFACT_CLOSE":
+              setActiveArtifact(null);
+              break;
+
+            case "MODEL_CHANGED":
+              setSelectedModel(data.model);
+              break;
+          }
+        };
+
+        // 오픈 즉시 3D 리더에게 스냅샷 요청
+        channel.postMessage({ type: "REQ_SNAPSHOT" });
+
+        return () => {
+          clearInterval(pollTimer);
+          channel.close();
+        };
+      }
+      return () => {
+        clearInterval(pollTimer);
+      };
+    }, [fetchSessions, fetchWorkflows]);
+
+    return (
+      <>
+        <Head>
+          <title>ZENA Workspace | AI Agent Control Center</title>
+          <meta name="description" content="제나(ZENA) 고성능 에이전트 워크스페이스 & Claude 스타일 아티팩트 제어 센터" />
+          <link rel="icon" href="/favicon.ico" />
+        </Head>
+
+        <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#121218] text-white font-sans antialiased">
+          {/* VS Code 스타일 상단 헤더 & 레이아웃 제어 버튼들 */}
+          <TopNavbar
+            isSidebarOpen={!isSidebarCollapsed}
+            onToggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+            isCanvasOpen={isCanvasOpen && Boolean(activeArtifact)}
+            onToggleCanvas={() => {
+              if (isCanvasOpen) {
+                setIsCanvasOpen(false);
+              } else {
+                if (!activeArtifact && artifacts.length > 0) {
+                  setActiveArtifact(artifacts[0]);
+                }
+                setIsCanvasOpen(true);
+              }
+            }}
+            onResetLayout={handleResetLayout}
+            isCanvasOnly={isCanvasOnly}
+            onToggleCanvasOnly={handleToggleCanvasOnly}
+            sessionTitle={sessions.find((s) => s.id === currentSessionId)?.title || ""}
+            selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
+            isBodySynced={isBodySynced}
+            sidebarWidth={sidebarWidth}
+            canvasWidth={canvasWidth}
+          />
+
+          {/* 3단 분할 레이아웃 컨테이너 */}
+          <div className="flex flex-1 w-full overflow-hidden relative">
+            {/* 아티팩트 전용 모드가 아닐 때만 좌측 메뉴와 대화창 렌더링 */}
+            {!isCanvasOnly && (
+              <>
+                {/* 1. 좌측 사이드바 레일 & 5대 탭 (대화기록, LLM모델, 5090워크플로우, MCP서버, 아티팩트) */}
+                <SidebarRail
+                  currentTab={currentTab}
+                  onChangeTab={setCurrentTab}
+                  sessions={sessions}
+                  currentSessionId={currentSessionId}
+                  onSelectSession={loadSession}
+                  onNewChat={handleNewChat}
+                  onDeleteSession={handleDeleteSession}
+                  models={models}
+                  selectedModel={selectedModel}
+                  onSelectModel={setSelectedModel}
+                  workflows={workflows}
+                  onTriggerWorkflow={handleTriggerWorkflow}
+                  nodeStatus={nodeStatus}
+                  onViewLogs={handleViewLogs}
+                  onCreateWorkflow={handleCreateWorkflow}
+                  mcpServers={mcpServers}
+                  onToggleMcpServer={handleToggleMcpServer}
+                  artifacts={artifacts}
+                  onSelectArtifact={handleSelectArtifact}
+                  activeArtifactId={activeArtifact?.id}
+                  isCollapsed={isSidebarCollapsed}
+                  onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+                  panelWidth={sidebarWidth}
+                />
+
+                {/* 좌측 리사이저 바 (드래그하여 사이드바 너비 조절) */}
+                {!isSidebarCollapsed && (
+                  <div
+                    onMouseDown={() => setIsDraggingLeft(true)}
+                    onDoubleClick={() => setSidebarWidth(320)}
+                    className="w-[5px] h-full cursor-col-resize hover:bg-[#FF617F] active:bg-[#FF617F] bg-transparent border-r border-white/5 transition-colors z-20 shrink-0 select-none group"
+                    title="드래그하여 사이드바 너비 조절 (더블클릭 시 320px 복원)"
+                  >
+                    <div className="w-[1px] h-full mx-auto bg-white/10 group-hover:bg-[#FF617F]" />
+                  </div>
+                )}
+
+                {/* 2. 중앙 Claude 스타일 대화 타임라인 */}
+                <ChatTimeline
+                  messages={messages}
+                  streamingText={streamingText}
+                  isStreaming={isStreaming}
+                  onSendMessage={handleSendMessage}
+                  onStopStreaming={handleStopStreaming}
+                  onOpenArtifact={handleSelectArtifact}
+                  selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
+                  isBodySynced={isBodySynced}
+                  isTtsEnabled={isTtsEnabled}
+                  onToggleTts={handleToggleTts}
+                  userName={userName}
+                  onUpdateUserName={handleUpdateUserName}
+                />
+
+                {/* 우측 리사이저 바 (드래그하여 캔버스 너비 조절) */}
+                {isCanvasOpen && activeArtifact && (
+                  <div
+                    onMouseDown={() => setIsDraggingRight(true)}
+                    onDoubleClick={() => setCanvasWidth(560)}
+                    className="w-[5px] h-full cursor-col-resize hover:bg-[#FF617F] active:bg-[#FF617F] bg-transparent border-l border-white/5 transition-colors z-20 shrink-0 select-none group"
+                    title="드래그하여 캔버스 너비 조절 (더블클릭 시 560px 복원)"
+                  >
+                    <div className="w-[1px] h-full mx-auto bg-white/10 group-hover:bg-[#FF617F]" />
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* 3. 우측 Claude 스타일 아티팩트 분할 캔버스 패널 (일반 분할 or 결과 전용 전체화면) */}
+            {(isCanvasOnly || (isCanvasOpen && activeArtifact)) && (
+              <ArtifactCanvas
+                artifact={activeArtifact || (artifacts.length > 0 ? artifacts[0] : null)}
+                onClose={() => {
+                  setIsCanvasOpen(false);
+                  setIsCanvasOnly(false);
+                }}
+                width={canvasWidth}
+                isFullWidth={isCanvasOnly}
+              />
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }

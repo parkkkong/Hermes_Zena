@@ -25,6 +25,7 @@ export default async function handler(
         return {
           name: file,
           url: `/models/${encodeURIComponent(file)}`,
+          thumbnailUrl: `/api/vrms/thumbnail?name=${encodeURIComponent(file)}`,
           size: stats.size,
           updated_at: stats.mtime.toISOString(),
         };

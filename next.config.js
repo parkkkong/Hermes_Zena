@@ -11,6 +11,10 @@ const nextConfig = {
   async rewrites() {
     return [
       {
+        source: "/hermes/:profile/v1/:path*",
+        destination: "http://localhost:8643/p/:profile/v1/:path*",
+      },
+      {
         source: "/local_v1/:path*",
         destination: "http://localhost:8643/p/zena/v1/:path*",
       },

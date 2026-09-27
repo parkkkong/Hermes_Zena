@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import VrmViewer from "@/components/vrmViewer";
 import { ViewerContext } from "@/features/vrmViewer/viewerContext";
 import {
@@ -17,6 +17,7 @@ import { GitHubLink } from "@/components/githubLink";
 import { Meta } from "@/components/meta";
 import { AssistantText } from "@/components/assistantText";
 import { VrmDb } from "@/utils/vrmDb";
+import { ZenaBusEvent, Artifact } from "@/types/workspace";
 
 export default function Home() {
   const { viewer } = useContext(ViewerContext);
@@ -38,17 +39,68 @@ export default function Home() {
   const [avatarOpacity, setAvatarOpacity] = useState(1.0);
   const [chatBoxOpacity, setChatBoxOpacity] = useState(1.0);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [selectedModel, setSelectedModel] = useState("qwen");
+  const [isTtsEnabled, setIsTtsEnabled] = useState(true);
+  const isTtsEnabledRef = useRef(isTtsEnabled);
+
+  useEffect(() => {
+    isTtsEnabledRef.current = isTtsEnabled;
+  }, [isTtsEnabled]);
+
+  const handleToggleTts = useCallback(() => {
+    setIsTtsEnabled((prev) => {
+      const next = !prev;
+      isTtsEnabledRef.current = next;
+      busRef.current?.postMessage({ type: "SET_TTS", enabled: next } as ZenaBusEvent);
+      return next;
+    });
+  }, []);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const busRef = useRef<BroadcastChannel | null>(null);
+  const chatLogRef = useRef<Message[]>([]);
+  const currentSessionIdRef = useRef<string | undefined>(undefined);
+  const handleSendChatRef = useRef<((text: string, overrideMessages?: Message[]) => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    chatLogRef.current = chatLog;
+  }, [chatLog]);
+
+  const handleCancelChat = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setChatProcessing(false);
+    setIsSpeaking(false);
+    if (viewer.model) {
+      viewer.model.stopVisualSpeak();
+      viewer.model.emoteController?.playEmotion("neutral");
+    }
+  }, [viewer]);
 
   useEffect(() => {
     if (window.localStorage.getItem("chatVRMParams")) {
       const params = JSON.parse(
         window.localStorage.getItem("chatVRMParams") as string
       );
+      if (typeof params.isTtsEnabled === "boolean") {
+        setIsTtsEnabled(params.isTtsEnabled);
+      }
       setSystemPrompt(params.systemPrompt ?? SYSTEM_PROMPT);
       setKoeiroParam(params.koeiroParam ?? DEFAULT_PARAM);
       setChatLog(params.chatLog ?? []);
       setChatTextColor(params.chatTextColor ?? "#000000");
       setTextSpeed(params.textSpeed ?? 80);
+      if (params.selectedModel) {
+        if (params.selectedModel === "zena" || params.selectedModel === "qwen-27b") {
+          setSelectedModel("qwen");
+        } else if (params.selectedModel === "zena-google") {
+          setSelectedModel("gemini-2.5-flash");
+        } else {
+          setSelectedModel(params.selectedModel);
+        }
+      }
       if (params.avatarZoom) {
         setAvatarZoom(params.avatarZoom);
         viewer.setZoom(params.avatarZoom);
@@ -83,6 +135,8 @@ export default function Home() {
           voiceRate,
           avatarOpacity,
           chatBoxOpacity,
+          selectedModel,
+          isTtsEnabled,
         })
       )
     );
@@ -97,6 +151,8 @@ export default function Home() {
     voiceRate,
     avatarOpacity,
     chatBoxOpacity,
+    selectedModel,
+    isTtsEnabled,
   ]);
 
   const handleChangeChatLog = useCallback(
@@ -122,28 +178,34 @@ export default function Home() {
   const handleSaveAndNewChat = useCallback(async () => {
     if (chatLog.length === 0) {
       setChatLog([]);
+      busRef.current?.postMessage({
+        type: "SYNC_CHAT_LOG",
+        messages: [],
+      } as ZenaBusEvent);
       return;
     }
-
-    // 제목 생성: 첫 번째 user 메시지 앞 25자 또는 날짜
-    const firstUserMsg = chatLog.find((m) => m.role === "user");
-    let title = firstUserMsg ? firstUserMsg.content.trim().replace(/\n/g, " ").slice(0, 25) : "대화 세션";
-    if (firstUserMsg && firstUserMsg.content.length > 25) title += "...";
 
     try {
       await fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title,
           messages: chatLog,
         }),
       });
       setChatLog([]);
       setAssistantMessage("");
+      busRef.current?.postMessage({
+        type: "SYNC_CHAT_LOG",
+        messages: [],
+      } as ZenaBusEvent);
     } catch (e) {
       console.error("세션 저장 실패:", e);
       setChatLog([]);
+      busRef.current?.postMessage({
+        type: "SYNC_CHAT_LOG",
+        messages: [],
+      } as ZenaBusEvent);
     }
   }, [chatLog]);
 
@@ -152,7 +214,12 @@ export default function Home() {
    */
   const handleLoadSession = useCallback((sessionMessages: Message[]) => {
     setChatLog(sessionMessages);
+    chatLogRef.current = sessionMessages;
     setAssistantMessage("");
+    busRef.current?.postMessage({
+      type: "SYNC_CHAT_LOG",
+      messages: sessionMessages,
+    } as ZenaBusEvent);
   }, []);
 
   /**
@@ -173,7 +240,7 @@ export default function Home() {
    * アシスタントとの会話を行う
    */
   const handleSendChat = useCallback(
-    async (text: string) => {
+    async (text: string, overrideMessages?: Message[]) => {
       const validKey = openAiKey || "zena-local-api-key-2026";
       const cleanText = text ? text.trim() : "";
       if (!cleanText) return;
@@ -181,11 +248,30 @@ export default function Home() {
       setChatProcessing(true);
       setAssistantMessage("");
 
-      const messageLog: Message[] = [
-        ...chatLog,
-        { role: "user", content: cleanText },
-      ];
+      let messageLog: Message[];
+      if (overrideMessages && overrideMessages.length > 0) {
+        messageLog = overrideMessages;
+      } else {
+        const currentLog = chatLogRef.current.length > 0 ? chatLogRef.current : chatLog;
+        messageLog = [
+          ...currentLog,
+          { role: "user", content: cleanText },
+        ];
+      }
       setChatLog(messageLog);
+      chatLogRef.current = messageLog;
+
+      // 와이드 워크스페이스로 user 메시지 동기화 및 스트리밍 시작 알림
+      busRef.current?.postMessage({
+        type: "MSG_CREATED",
+        message: { role: "user", content: cleanText },
+      } as ZenaBusEvent);
+      busRef.current?.postMessage({
+        type: "SYNC_CHAT_LOG",
+        messages: messageLog,
+        sessionId: currentSessionIdRef.current,
+      } as ZenaBusEvent);
+      busRef.current?.postMessage({ type: "STREAM_START" } as ZenaBusEvent);
 
       // Hermes(LLM) 전송용: 최근 대화 슬라이싱 (Jinja 템플릿 'No user query' 에러 방지를 위해 반드시 user로 시작 보장)
       let recentMessages = messageLog.slice(-14);
@@ -204,14 +290,19 @@ export default function Home() {
         ...recentMessages,
       ];
 
-      const stream = await getChatResponseStream(messages, validKey).catch(
+      const abortController = new AbortController();
+      abortControllerRef.current = abortController;
+
+      const stream = await getChatResponseStream(messages, validKey, selectedModel, abortController.signal).catch(
         (e) => {
-          console.error(e);
+          if (e?.name !== "AbortError") console.error(e);
           return null;
         }
       );
-      if (stream == null) {
+      if (stream == null || abortController.signal.aborted) {
         setChatProcessing(false);
+        abortControllerRef.current = null;
+        busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
         return;
       }
 
@@ -223,11 +314,18 @@ export default function Home() {
       
       try {
         while (true) {
+          if (abortController.signal.aborted) break;
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done || abortController.signal.aborted) break;
 
           receivedMessage += value;
           
+          // 와이드 워크스페이스 창으로 실시간 델타 브로드캐스트
+          busRef.current?.postMessage({
+            type: "STREAM_DELTA",
+            delta: value,
+          } as ZenaBusEvent);
+
           // 1. 미완성 태그([...)가 문자열 끝에 있는지 확인하여 타이핑 유예
           const lastOpenBracket = receivedMessage.lastIndexOf("[");
           const lastCloseBracket = receivedMessage.lastIndexOf("]");
@@ -262,6 +360,7 @@ export default function Home() {
             viewer.model?.stopVisualSpeak();
           } else {
             for (const char of newChars) {
+              if (abortController.signal.aborted) break;
               displayedMessage += char;
               setAssistantMessage(displayedMessage);
               
@@ -282,12 +381,23 @@ export default function Home() {
             }
           }
         }
-      } catch (e) {
+      } catch (e: any) {
         setChatProcessing(false);
-        console.error(e);
+        if (e?.name !== "AbortError") {
+          console.error(e);
+        }
       } finally {
-        reader.releaseLock();
+        try {
+          reader.releaseLock();
+        } catch (_) {}
         viewer.model?.stopVisualSpeak();
+      }
+
+      if (abortController.signal.aborted) {
+        setChatProcessing(false);
+        abortControllerRef.current = null;
+        busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
+        return;
       }
 
       // 최종 대화 로그 저장 (태그 제거)
@@ -298,14 +408,56 @@ export default function Home() {
       ];
 
       setChatLog(messageLogAssistant);
+      chatLogRef.current = messageLogAssistant;
 
-      // Edge-TTS 실제 음성 합성 및 립싱크 발화 (발화가 끝날 때까지 대화창 유지)
-      if (finalCleanMessage && viewer.model) {
+      // 워크스페이스로 최종 스트림 종료 및 전체 대화 동기화 전송
+      busRef.current?.postMessage({
+        type: "STREAM_END",
+        fullText: finalCleanMessage,
+      } as ZenaBusEvent);
+      busRef.current?.postMessage({
+        type: "SYNC_CHAT_LOG",
+        messages: messageLogAssistant,
+        sessionId: currentSessionIdRef.current,
+      } as ZenaBusEvent);
+
+      // 코드 블록 발견 시 아티팩트 자동 추출 및 브로드캐스트
+      const codeMatch = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/.exec(finalCleanMessage);
+      if (codeMatch) {
+        const lang = codeMatch[1].toLowerCase() || "code";
+        const artifact: Artifact = {
+          id: `art-${Date.now()}`,
+          title: `${lang.toUpperCase()} 스크립트 아티팩트`,
+          type: lang === "html" ? "html" : "code",
+          language: lang,
+          content: codeMatch[2],
+          createdAt: new Date().toISOString(),
+        };
+        busRef.current?.postMessage({
+          type: "ARTIFACT_OPEN",
+          payload: artifact,
+        } as ZenaBusEvent);
+      }
+
+      // 1.B 규격: 3D 아바타는 1줄 요약 / 짧은 브리핑만 TTS 발화 (긴 답변 전체 읽지 않음)
+      let summaryTts = finalCleanMessage;
+      // 마크다운 코드블록이나 불필요 기호 제거 후 첫 문장 추출
+      const cleanSummary = finalCleanMessage.replace(/```[\s\S]*?```/g, "[코드 생성 완료]").trim();
+      const sentences = cleanSummary.split(/(?<=[.?!])\s+|\n+/);
+      if (sentences.length > 0 && sentences[0].trim()) {
+        summaryTts = sentences[0].trim();
+        if (summaryTts.length > 80) {
+          summaryTts = summaryTts.slice(0, 80) + "...";
+        }
+      }
+
+      // Edge-TTS 실제 음성 합성 및 립싱크 발화 (isTtsEnabled가 true이고 중단되지 않았을 때만 발화)
+      if (summaryTts && viewer.model && isTtsEnabledRef.current && !abortController.signal.aborted) {
         setIsSpeaking(true);
         try {
           const audioBuffer = await fetchAudio(
             {
-              message: finalCleanMessage,
+              message: summaryTts,
               speakerX: 0,
               speakerY: 0,
               style: "talk",
@@ -314,11 +466,11 @@ export default function Home() {
             voicePitch,
             voiceRate
           );
-          if (audioBuffer) {
+          if (audioBuffer && !abortController.signal.aborted) {
             await viewer.model.speak(audioBuffer, {
               expression: (currentEmotion as any) || "neutral",
               talk: {
-                message: finalCleanMessage,
+                message: summaryTts,
                 speakerX: 0,
                 speakerY: 0,
                 style: "talk",
@@ -330,12 +482,14 @@ export default function Home() {
         } finally {
           setIsSpeaking(false);
           setChatProcessing(false);
+          abortControllerRef.current = null;
         }
       } else {
         setChatProcessing(false);
+        abortControllerRef.current = null;
       }
     },
-    [systemPrompt, chatLog, openAiKey, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate]
+    [systemPrompt, chatLog, openAiKey, selectedModel, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate]
   );
 
   const handleChangeAvatarZoom = useCallback((zoom: number) => {
@@ -354,6 +508,86 @@ export default function Home() {
   const handleClickResetCamera = useCallback(() => {
     viewer.resetCamera();
   }, [viewer]);
+
+  useEffect(() => {
+    handleSendChatRef.current = handleSendChat;
+  }, [handleSendChat]);
+
+  // BroadcastChannel (Zena Agent Bus) - 3D Body Leader 동기화
+  useEffect(() => {
+    if (typeof window === "undefined" || !("BroadcastChannel" in window)) return;
+    const channel = new BroadcastChannel("zena_agent_bus");
+    busRef.current = channel;
+
+    channel.onmessage = (event: MessageEvent<ZenaBusEvent>) => {
+      const data = event.data;
+      if (!data) return;
+
+      switch (data.type) {
+        case "REQ_SNAPSHOT":
+          channel.postMessage({
+            type: "RES_SNAPSHOT",
+            payload: {
+              sessionId: currentSessionIdRef.current,
+              messages: chatLogRef.current.length > 0 ? chatLogRef.current : chatLog,
+              selectedModel,
+              isTtsEnabled,
+            },
+          } as ZenaBusEvent);
+          break;
+
+        case "USER_SEND_MESSAGE":
+          if (data.model && data.model !== selectedModel) {
+            setSelectedModel(data.model);
+          }
+          if (data.sessionId !== undefined) {
+            currentSessionIdRef.current = data.sessionId;
+          }
+          if (data.messages && data.messages.length > 0) {
+            setChatLog(data.messages);
+            chatLogRef.current = data.messages;
+          }
+          if (handleSendChatRef.current) {
+            handleSendChatRef.current(data.text, data.messages);
+          }
+          break;
+
+        case "MODEL_CHANGED":
+          setSelectedModel(data.model);
+          break;
+
+        case "SYNC_CHAT_LOG":
+          setChatLog(data.messages || []);
+          chatLogRef.current = data.messages || [];
+          if (data.sessionId !== undefined) {
+            currentSessionIdRef.current = data.sessionId;
+          }
+          setAssistantMessage("");
+          if (!data.messages || data.messages.length === 0) {
+            handleFadeOut();
+          }
+          break;
+
+        case "TOGGLE_TTS":
+          handleToggleTts();
+          break;
+
+        case "SET_TTS":
+          setIsTtsEnabled(data.enabled);
+          isTtsEnabledRef.current = data.enabled;
+          break;
+
+        case "CANCEL_STREAM":
+          handleCancelChat();
+          break;
+      }
+    };
+
+    return () => {
+      channel.close();
+      busRef.current = null;
+    };
+  }, [chatLog, selectedModel, handleCancelChat]);
 
   return (
     <div className={"font-M_PLUS_2 relative w-screen h-screen overflow-hidden"} style={{ WebkitAppRegion: 'drag', userSelect: 'none' }}>
@@ -384,7 +618,10 @@ export default function Home() {
           />
           <MessageInputContainer
             isChatProcessing={chatProcessing}
+            isTtsEnabled={isTtsEnabled}
+            onToggleTts={handleToggleTts}
             onChatProcessStart={handleSendChat}
+            onChatCancel={handleCancelChat}
           />
         </div>
         <Menu
@@ -418,6 +655,8 @@ export default function Home() {
           onChangeAvatarOpacity={setAvatarOpacity}
           chatBoxOpacity={chatBoxOpacity}
           onChangeChatBoxOpacity={setChatBoxOpacity}
+          selectedModel={selectedModel}
+          onChangeSelectedModel={setSelectedModel}
           onSaveAndNewChat={handleSaveAndNewChat}
           onLoadSession={handleLoadSession}
         />

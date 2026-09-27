@@ -1,0 +1,34 @@
+[
+  {
+    "id": "wf-finbert",
+    "name": "FinBERT 주가 감성분석 & 틱 백테스팅",
+    "description": "KRX 틱데이터와 증권사 리포트/뉴스 결합, 5090 고속 NLP 감성 스코어링 및 백테스트 실행",
+    "dockerImage": "trading/finbert-worker:latest",
+    "targetGpu": "RTX 5090 (Device 0)",
+    "vramUsage": "~12GB",
+    "status": "running",
+    "lastRun": "방금 전 (오후 12:37:14)",
+    "containerId": "zena-5090-finbert-4885",
+    "logs": "[오후 12:37:14] [5090 Node STANDALONE MODE] (Runner Offline: http://127.0.0.1:8001)\n[오후 12:37:14] Virtual Container initialized: zena-5090-finbert-4885\n[오후 12:37:14] Ready to connect via 'python scripts/zena_5090_runner.py'\n[오후 12:37:14] Task running in Control Plane background queue.\n"
+  },
+  {
+    "id": "wf-comfyui",
+    "name": "ComfyUI 3D/SDXL 모션 제네레이터",
+    "description": "제나(ZENA) 3D 아바타 모션 캡처 및 SDXL 기반 캐릭터 표정/배경 고해상도 생성 파이프라인",
+    "dockerImage": "comfyanonymous/comfyui:cu124",
+    "targetGpu": "RTX 5090 (Device 0)",
+    "vramUsage": "~24GB",
+    "status": "idle",
+    "lastRun": null
+  },
+  {
+    "id": "wf-lora",
+    "name": "ZENA 페르소나 LoRA 지속 파인튜닝",
+    "description": "대화 기록과 개발 지식 베이스를 바탕으로 Unsloth QLoRA 5090 야간 지속 튜닝",
+    "dockerImage": "unsloth/ai-lora-trainer:v2",
+    "targetGpu": "RTX 5090 (Device 0)",
+    "vramUsage": "~28GB",
+    "status": "idle",
+    "lastRun": null
+  }
+]

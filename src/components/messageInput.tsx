@@ -3,21 +3,23 @@ import React, { useEffect, useRef } from "react";
 
 type Props = {
   userMessage: string;
-  isMicRecording: boolean;
   isChatProcessing: boolean;
+  isTtsEnabled: boolean;
+  onToggleTts: () => void;
   onChangeUserMessage: (
     event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => void;
-  onClickMicButton: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onClickSendButton: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  onClickCancelButton?: () => void;
 };
 export const MessageInput = ({
   userMessage,
-  isMicRecording,
   isChatProcessing,
+  isTtsEnabled,
+  onToggleTts,
   onChangeUserMessage,
-  onClickMicButton,
   onClickSendButton,
+  onClickCancelButton,
 }: Props) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -33,13 +35,27 @@ export const MessageInput = ({
       <div className="bg-white/20 backdrop-blur-md text-black border-t border-white/10 shadow-lg">
         <div className="mx-auto max-w-4xl p-16">
           <div className="grid grid-flow-col gap-[8px] grid-cols-[min-content_1fr_min-content]">
-            <IconButton
-              iconName="24/Microphone"
-              className="bg-secondary hover:bg-secondary-hover active:bg-secondary-press disabled:bg-secondary-disabled text-white"
-              isProcessing={isMicRecording}
-              disabled={isChatProcessing}
-              onClick={onClickMicButton}
-            />
+            <button
+              type="button"
+              onClick={onToggleTts}
+              title={isTtsEnabled ? "음성 출력 (TTS) 켜짐 - 클릭하여 음소거" : "음성 출력 (TTS) 꺼짐 - 클릭하여 켜기"}
+              aria-label={isTtsEnabled ? "음성 출력 켜짐" : "음성 출력 꺼짐"}
+              className={`w-[40px] h-[40px] min-w-[40px] min-h-[40px] flex-shrink-0 aspect-square rounded-16 text-sm p-8 text-center inline-flex items-center justify-center transition-all duration-200 ${
+                isTtsEnabled
+                  ? "bg-secondary hover:bg-secondary-hover active:bg-secondary-press text-white"
+                  : "bg-surface1 hover:bg-surface1-hover active:bg-surface1 text-text-secondary opacity-70"
+              }`}
+            >
+              {isTtsEnabled ? (
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.5A2.25 2.25 0 002.25 9.75v4.5A2.25 2.25 0 004.5 16.5h2.44l4.5 4.5c.944.945 2.56.276 2.56-1.06V4.06zM18.54 5.46a.75.75 0 011.06 0 9.75 9.75 0 010 13.08.75.75 0 01-1.06-1.06 8.25 8.25 0 000-10.96.75.75 0 010-1.06zM15.89 8.11a.75.75 0 011.06 0 6 6 0 010 7.78.75.75 0 01-1.06-1.06 4.5 4.5 0 000-5.66.75.75 0 010-1.06z" />
+                </svg>
+              ) : (
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.5A2.25 2.25 0 002.25 9.75v4.5A2.25 2.25 0 004.5 16.5h2.44l4.5 4.5c.944.945 2.56.276 2.56-1.06V4.06zM17.78 9.22a.75.75 0 10-1.06 1.06L18.44 12l-1.72 1.72a.75.75 0 101.06 1.06l1.72-1.72 1.72 1.72a.75.75 0 101.06-1.06L20.56 12l1.72-1.72a.75.75 0 00-1.06-1.06l-1.72 1.72-1.72-1.72z" />
+                </svg>
+              )}
+            </button>
             <input
               ref={inputRef}
               type="text"
@@ -54,13 +70,36 @@ export const MessageInput = ({
               className="bg-surface1 hover:bg-surface1-hover focus:bg-surface1 disabled:bg-surface1-disabled disabled:text-primary-disabled rounded-16 w-full px-16 text-text-primary typography-16 font-bold disabled"
               value={userMessage}
             ></input>
-            <IconButton
-              iconName="24/Send"
-              className="bg-secondary hover:bg-secondary-hover active:bg-secondary-press disabled:bg-secondary-disabled text-white"
-              isProcessing={isChatProcessing}
-              disabled={isChatProcessing || !userMessage}
-              onClick={onClickSendButton}
-            />
+            {isChatProcessing ? (
+              <button
+                type="button"
+                onClick={onClickCancelButton}
+                title="답변 생성 중단 (클릭하여 취소)"
+                aria-label="답변 생성 중단"
+                className="group w-[40px] h-[40px] min-w-[40px] min-h-[40px] flex-shrink-0 aspect-square bg-secondary hover:bg-rose-600 active:bg-rose-700 text-white rounded-16 text-sm p-8 text-center inline-flex items-center justify-center transition-all duration-200 cursor-pointer shadow-md select-none"
+              >
+                {/* 평소에는 순차적으로 통통 튀는 움직이는 점 3개, 마우스 오버 시 정지(■) 아이콘으로 변환 */}
+                <div className="group-hover:hidden flex items-center justify-center gap-[4px] w-24 h-24">
+                  <span className="w-[5px] h-[5px] bg-white rounded-full animate-dot-1"></span>
+                  <span className="w-[5px] h-[5px] bg-white rounded-full animate-dot-2"></span>
+                  <span className="w-[5px] h-[5px] bg-white rounded-full animate-dot-3"></span>
+                </div>
+                <div className="hidden group-hover:flex items-center justify-center w-24 h-24">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="4" y="4" width="16" height="16" rx="3" />
+                  </svg>
+                </div>
+              </button>
+            ) : (
+              <IconButton
+                iconName="24/Send"
+                className="w-[40px] h-[40px] min-w-[40px] min-h-[40px] flex-shrink-0 aspect-square bg-secondary hover:bg-secondary-hover active:bg-secondary-press disabled:bg-secondary-disabled text-white !mr-0"
+                isProcessing={false}
+                disabled={!userMessage}
+                onClick={onClickSendButton}
+                title="전송"
+              />
+            )}
           </div>
         </div>
         <div className="py-4 bg-[#413D43] text-center text-white font-Montserrat">

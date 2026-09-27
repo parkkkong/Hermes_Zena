@@ -44,6 +44,8 @@ type Props = {
   onChangeAvatarOpacity: (opacity: number) => void;
   chatBoxOpacity: number;
   onChangeChatBoxOpacity: (opacity: number) => void;
+  selectedModel: string;
+  onChangeSelectedModel: (model: string) => void;
   onSelectVrmModel?: (url: string) => Promise<void>;
   onClickOpenVrmFolder?: () => Promise<void>;
 };
@@ -80,11 +82,50 @@ export const Settings = ({
   onChangeAvatarOpacity,
   chatBoxOpacity,
   onChangeChatBoxOpacity,
+  selectedModel = "zena",
+  onChangeSelectedModel,
   onSelectVrmModel,
   onClickOpenVrmFolder,
 }: Props) => {
-  const [vrmList, setVrmList] = React.useState<Array<{ name: string; url: string; size: number }>>([]);
+  const [vrmList, setVrmList] = React.useState<Array<{ name: string; url: string; size: number; thumbnailUrl?: string }>>([]);
   const [isLoadingVrms, setIsLoadingVrms] = React.useState(false);
+  const [modelList, setModelList] = React.useState<Array<{ id: string; name: string; root: string; description?: string }>>([]);
+  const [isLoadingModels, setIsLoadingModels] = React.useState(false);
+  const [hoveredVrm, setHoveredVrm] = React.useState<{ name: string; url: string; size: number; thumbnailUrl?: string } | null>(null);
+  const [hoverPos, setHoverPos] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const handleMouseEnterVrm = (e: React.MouseEvent, model: { name: string; url: string; size: number; thumbnailUrl?: string }) => {
+    setHoveredVrm(model);
+    setHoverPos({ x: e.clientX, y: e.clientY });
+  };
+
+  const handleMouseMoveVrm = (e: React.MouseEvent) => {
+    setHoverPos({ x: e.clientX, y: e.clientY });
+  };
+
+  const handleMouseLeaveVrm = () => {
+    setHoveredVrm(null);
+  };
+
+  const fetchModelList = React.useCallback(async () => {
+    setIsLoadingModels(true);
+    try {
+      const res = await fetch("/api/models");
+      if (res.ok) {
+        const data = await res.json();
+        const list = data.models || [];
+        setModelList(list);
+        if (list.length > 0 && !list.some((m: any) => m.id === selectedModel)) {
+          const match = list.find((m: any) => m.id === "qwen" || m.id.includes("qwen")) || list[0];
+          onChangeSelectedModel(match.id);
+        }
+      }
+    } catch (e) {
+      console.error("모델 목록 로드 실패:", e);
+    } finally {
+      setIsLoadingModels(false);
+    }
+  }, []);
 
   const fetchVrmList = React.useCallback(async () => {
     setIsLoadingVrms(true);
@@ -103,10 +144,41 @@ export const Settings = ({
 
   React.useEffect(() => {
     fetchVrmList();
-  }, [fetchVrmList]);
+    fetchModelList();
+  }, [fetchVrmList, fetchModelList]);
 
   return (
     <div className="absolute z-40 w-full h-full bg-white/80 backdrop-blur " style={{ WebkitAppRegion: 'no-drag' }}>
+      {/* 마우스 호버 시 화면 어디서든 잘림 없이 선명하게 뜨는 2D 고화질 미리보기 팝오버 */}
+      {hoveredVrm && (
+        <div 
+          className={`fixed pointer-events-none z-[100] transform -translate-x-1/2 ${
+            hoverPos.y < 240 ? "translate-y-4" : "-translate-y-[calc(100%+16px)]"
+          } bg-[#1E1E24]/95 backdrop-blur-md p-12 rounded-16 shadow-2xl border border-white/20 flex flex-col items-center min-w-[170px] select-none`}
+          style={{ 
+            left: typeof window !== "undefined" ? Math.max(100, Math.min(window.innerWidth - 100, hoverPos.x)) : hoverPos.x, 
+            top: hoverPos.y 
+          }}
+        >
+          <div className="w-[150px] h-[150px] rounded-12 overflow-hidden bg-black/50 flex items-center justify-center border border-white/10 shadow-inner">
+            <img
+              src={hoveredVrm.thumbnailUrl || `/api/vrms/thumbnail?name=${encodeURIComponent(hoveredVrm.name)}`}
+              alt="VRM Thumbnail"
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div className="mt-8 text-white/80 typography-12 font-medium text-center">
+            {(hoveredVrm.size / (1024 * 1024)).toFixed(1)} MB
+          </div>
+          {/* 말풍선 꼬리 */}
+          {hoverPos.y >= 240 ? (
+            <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-[1px] border-solid border-t-[#1E1E24]/95 border-t-8 border-x-transparent border-x-8 border-b-0 w-0 h-0" />
+          ) : (
+            <div className="absolute bottom-full left-1/2 -translate-x-1/2 -mb-[1px] border-solid border-b-[#1E1E24]/95 border-b-8 border-x-transparent border-x-8 border-t-0 w-0 h-0" />
+          )}
+        </div>
+      )}
+
       <div className="absolute m-24">
         <IconButton
           iconName="24/Close"
@@ -117,28 +189,30 @@ export const Settings = ({
       <div className="max-h-full overflow-auto">
         <div className="text-text1 max-w-3xl mx-auto px-24 py-64 ">
           <div className="my-24 typography-32 font-bold">설정</div>
-          <div className="my-24">
-            <div className="my-16 typography-20 font-bold">OpenAI API 키</div>
-            <input
-              className="text-ellipsis px-16 py-8 w-col-span-2 bg-surface1 hover:bg-surface1-hover rounded-8"
-              type="text"
-              placeholder="sk-..."
-              value={openAiKey}
-              onChange={onChangeAiKey}
-            />
-            <div>
-              API 키는{" "}
-              <Link
-                url="https://platform.openai.com/account/api-keys"
-                label="OpenAI 사이트"
-              />
-              에서 발급받을 수 있습니다.
+
+          {/* 모델 변경 */}
+          <div className="my-40">
+            <div className="my-16 typography-20 font-bold">
+              모델 변경
             </div>
-            <div className="my-16">
-              ChatGPT API는 브라우저에서 직접 호출합니다. API 키나 대화 내용은 서버에 저장되지 않습니다.
-              <br />
-              ※ Hermes Zena 서버(http://localhost:8643/p/zena/v1)에 연결됩니다. (기본 키: <b>zena-local-api-key-2026</b>)
-            </div>
+            <select
+              value={selectedModel}
+              onChange={(e) => {
+                onChangeSelectedModel(e.target.value);
+                onClickClose();
+              }}
+              className="w-full px-16 py-10 bg-surface1 hover:bg-surface1-hover border border-primary/30 rounded-8 font-bold typography-16 text-text1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              {modelList.length > 0 ? (
+                modelList.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))
+              ) : (
+                <option value={selectedModel}>로딩 중...</option>
+              )}
+            </select>
           </div>
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
@@ -212,35 +286,8 @@ export const Settings = ({
             </div>
           </div>
           <div className="my-40">
-            <div className="flex justify-between items-center my-16">
-              <div className="typography-20 font-bold">
-                캐릭터 모델 보관함
-              </div>
-              <TextButton onClick={fetchVrmList}>
-                목록 새로고침 🔄
-              </TextButton>
-            </div>
-
-            <div className="my-8 flex gap-8 flex-wrap">
-              {onClickOpenVrmFolder && (
-                <TextButton 
-                  onClick={onClickOpenVrmFolder} 
-                  className="bg-emerald-600 text-white hover:bg-emerald-500 font-bold"
-                >
-                  📂 VRM 보관 폴더 열기 (Explorer)
-                </TextButton>
-              )}
-              <TextButton onClick={onClickOpenVrmFile}>
-                📁 외부 VRM 파일 직접 열기
-              </TextButton>
-              {onClickResetVrm && (
-                <TextButton onClick={onClickResetVrm}>
-                  기본 모델로 복구
-                </TextButton>
-              )}
-            </div>
-            <div className="typography-14 text-text2 my-8">
-              💡 <b>&apos;VRM 보관 폴더 열기&apos;</b>를 누르면 윈도우 파일 탐색기(public/models)가 열립니다. 원하는 .vrm 파일들을 거기로 복사하고 &apos;새로고침&apos;을 누르면 아래 목록에 바로 나타납니다.
+            <div className="my-16 typography-20 font-bold">
+              캐릭터 모델 보관함
             </div>
 
             {/* 보관함 VRM 목록 카드 그리드 */}
@@ -253,26 +300,37 @@ export const Settings = ({
               ) : vrmList.length === 0 ? (
                 <div className="typography-14 text-text2 py-8">보관 폴더에 .vrm 파일이 없습니다. &apos;VRM 보관 폴더 열기&apos;를 눌러 파일을 넣어보세요.</div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
+                <div className="flex flex-wrap gap-12">
                   {vrmList.map((model) => (
                     <div 
                       key={model.name} 
-                      className="p-12 bg-surface1 hover:bg-surface1-hover rounded-8 border border-black/5 flex justify-between items-center gap-8 transition-colors"
+                      className="p-8 bg-surface1 hover:bg-surface1-hover rounded-12 border border-black/5 flex items-center gap-[56px] transition-all hover:shadow-sm"
                     >
-                      <div className="overflow-hidden">
-                        <div className="typography-14 font-bold truncate" title={model.name}>
-                          {model.name}
-                        </div>
-                        <div className="typography-12 text-text2">
-                          {(model.size / (1024 * 1024)).toFixed(1)} MB
+                      <div 
+                        className="cursor-pointer select-none"
+                        onMouseEnter={(e) => handleMouseEnterVrm(e, model)}
+                        onMouseMove={handleMouseMoveVrm}
+                        onMouseLeave={handleMouseLeaveVrm}
+                      >
+                        {/* 2D 미니 썸네일 */}
+                        <div className="w-[52px] h-[52px] min-w-[52px] rounded-10 overflow-hidden bg-black/10 border border-black/10 flex items-center justify-center shrink-0 shadow-inner">
+                          <img
+                            src={model.thumbnailUrl || `/api/vrms/thumbnail?name=${encodeURIComponent(model.name)}`}
+                            alt="VRM Thumbnail"
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              (e.target as HTMLElement).style.display = "none";
+                            }}
+                          />
                         </div>
                       </div>
+
                       {onSelectVrmModel && (
                         <TextButton 
                           onClick={() => onSelectVrmModel(model.url)}
-                          className="shrink-0 bg-[#FF617F] text-white hover:bg-[#FF4A6E]"
+                          className="shrink-0 bg-[#FF617F] text-white hover:bg-[#FF4A6E] h-[52px] py-0 px-20 rounded-10 font-bold typography-15 flex items-center justify-center"
                         >
-                          갈아끼우기
+                          교체
                         </TextButton>
                       )}
                     </div>
@@ -292,9 +350,6 @@ export const Settings = ({
                 <span className="typography-16">
                   크기: {Math.round(avatarZoom * 100)}%
                 </span>
-                <TextButton onClick={() => onChangeAvatarZoom(1.0)}>
-                  100%로 초기화
-                </TextButton>
               </div>
               <input
                 type="range"
@@ -316,9 +371,6 @@ export const Settings = ({
                 <span className="typography-16">
                   캐릭터 불투명도: {Math.round(avatarOpacity * 100)}%
                 </span>
-                <TextButton onClick={() => onChangeAvatarOpacity(1.0)}>
-                  100%로 초기화
-                </TextButton>
               </div>
               <input
                 type="range"
@@ -335,23 +387,23 @@ export const Settings = ({
             </div>
 
             {/* 조작 잠금 / 해제 토글 버튼 */}
-            <div className="my-16 flex flex-col gap-8">
-              <div className="flex items-center gap-12">
+            <div className="my-20 flex flex-col">
+              <div className="flex items-center gap-[16px]">
                 <TextButton 
                   onClick={onToggleControlsLocked}
                   className={!isControlsLocked ? "bg-[#FF617F] text-white" : ""}
                 >
-                  {isControlsLocked ? "🔓 마우스 직접 조작 풀기" : "🔒 위치/크기 고정하기 (창 이동 모드)"}
+                  {isControlsLocked ? "🔓 직접 조작" : "🔒 구도 고정"}
                 </TextButton>
                 {onClickResetCamera && (
                   <TextButton onClick={onClickResetCamera}>
-                    기본 구도로 리셋
+                    구도 리셋
                   </TextButton>
                 )}
               </div>
-              <div className="typography-14 text-text2">
+              <div className="mt-[12px] typography-14 text-text2 leading-relaxed">
                 {!isControlsLocked 
-                  ? "💡 현재 조작 가능 상태입니다: 마우스 휠(확대/축소), 좌클릭 드래그(회전), 우클릭 드래그(이동). 원하는 구도를 맞춘 후 '위치/크기 고정하기'를 누르세요."
+                  ? "💡 현재 조작 가능 상태입니다: 마우스 휠(확대/축소), 좌클릭 드래그(회전), 우클릭 드래그(이동). 원하는 구도를 맞춘 후 '구도 고정'을 누르세요."
                   : "현재 고정 상태입니다: 캐릭터 크기/각도가 고정되어 있으며 창 전체를 마우스로 잡고 이동할 수 있습니다."}
               </div>
             </div>

@@ -53,4 +53,27 @@ body {
   .scroll-hidden::-webkit-scrollbar {
     display: none;
   }
+
+  @keyframes dot-bounce {
+    0%, 80%, 100% {
+      transform: translateY(0);
+      opacity: 0.4;
+    }
+    40% {
+      transform: translateY(-4px);
+      opacity: 1;
+    }
+  }
+
+  .animate-dot-1 {
+    animation: dot-bounce 1.2s infinite ease-in-out;
+  }
+  .animate-dot-2 {
+    animation: dot-bounce 1.2s infinite ease-in-out;
+    animation-delay: 0.2s;
+  }
+  .animate-dot-3 {
+    animation: dot-bounce 1.2s infinite ease-in-out;
+    animation-delay: 0.4s;
+  }
 }

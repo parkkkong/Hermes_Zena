@@ -1,42 +1,21 @@
 import { Message } from "../messages/messages";
 import { buildUrl } from "../../utils/buildUrl";
 
-const LOCAL_LM_SERVER = buildUrl("/local_v1");
-const DEFAULT_MODEL_NAME = "zena";
+const HERMES_ZENA_URL = buildUrl("/hermes/zena/v1");
 
-/**
- * LM Studio에서 현재 로드된 모델명을 자동으로 가져옵니다.
- */
-async function getActiveModelName(): Promise<string> {
-  try {
-    const res = await fetch(`${LOCAL_LM_SERVER}/models`, { method: "GET" });
-    if (res.ok) {
-      const data = await res.json();
-      // 데이터가 있고 첫 번째 모델 ID가 존재하면 반환
-      if (data.data && data.data.length > 0) {
-        return data.data[0].id;
-      }
-    }
-  } catch (e) {
-    console.warn("모델 자동 감지 실패, 기본 설정값을 사용합니다.", e);
-  }
-  return DEFAULT_MODEL_NAME;
-}
-
-export async function getChatResponse(messages: Message[], apiKey: string) {
-  const modelName = await getActiveModelName();
+export async function getChatResponse(messages: Message[], apiKey: string, model: string = "qwen-27b") {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  const timeoutId = setTimeout(() => controller.abort(), 60000);
 
   try {
-    const res = await fetch(`${LOCAL_LM_SERVER}/chat/completions`, {
+    const res = await fetch(`${HERMES_ZENA_URL}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: modelName,
+        model: model,
         messages: messages,
         stream: false,
         max_tokens: 1024,
@@ -45,7 +24,7 @@ export async function getChatResponse(messages: Message[], apiKey: string) {
     });
 
     if (!res.ok) {
-      throw new Error(`LM Studio API 요청 실패 (상태 코드: ${res.status})`);
+      throw new Error(`Hermes API 요청 실패 (상태 코드: ${res.status})`);
     }
 
     const data = await res.json();
@@ -55,20 +34,25 @@ export async function getChatResponse(messages: Message[], apiKey: string) {
   }
 }
 
-export async function getChatResponseStream(messages: Message[], apiKey: string) {
-  const modelName = await getActiveModelName();
-  const res = await fetch(`${LOCAL_LM_SERVER}/chat/completions`, {
+export async function getChatResponseStream(
+  messages: Message[],
+  apiKey: string,
+  model: string = "qwen-27b",
+  signal?: AbortSignal
+) {
+  const res = await fetch(`${HERMES_ZENA_URL}/chat/completions`, {
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
     method: "POST",
     body: JSON.stringify({
-      model: modelName,
+      model: model,
       messages: messages,
       stream: true,
       max_tokens: 1024,
     }),
+    signal,
   });
 
   if (!res.ok) {
@@ -87,6 +71,7 @@ export async function getChatResponseStream(messages: Message[], apiKey: string)
       const decoder = new TextDecoder("utf-8");
       try {
         while (true) {
+          if (signal?.aborted) break;
           const { done, value } = await reader.read();
           if (done) break;
 
@@ -110,11 +95,17 @@ export async function getChatResponseStream(messages: Message[], apiKey: string)
             }
           }
         }
-      } catch (error) {
-        controller.error(error);
+      } catch (error: any) {
+        if (error?.name !== "AbortError" && !signal?.aborted) {
+          controller.error(error);
+        }
       } finally {
-        reader.releaseLock();
-        controller.close();
+        try {
+          reader.releaseLock();
+        } catch (_) {}
+        try {
+          controller.close();
+        } catch (_) {}
       }
     },
   });

@@ -66,7 +66,7 @@ export const AssistantText = ({
             target="_blank" 
             rel="noopener noreferrer" 
             className="text-blue-500 underline hover:text-blue-400 transition-colors"
-            style={{ WebkitAppRegion: 'no-drag' }}
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
             {part}
           </a>
@@ -82,7 +82,7 @@ export const AssistantText = ({
       style={{ 
         WebkitAppRegion: 'no-drag',
         pointerEvents: 'auto'
-      }}
+      } as React.CSSProperties}
     >
       <div 
         className="mx-auto max-w-4xl w-full px-16 group pb-4 transition-opacity duration-200"

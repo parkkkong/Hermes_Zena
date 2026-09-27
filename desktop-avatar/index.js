@@ -1,4 +1,7 @@
-const { app, BrowserWindow, globalShortcut, screen } = require('electron');
+const { app, BrowserWindow, globalShortcut, screen, ipcMain, Menu } = require('electron');
+
+// Electron 기본 상단 메뉴바(File, Edit, View, Window) 영구 완전 제거
+Menu.setApplicationMenu(null);
 
 // GPU 프로세스 크래시 방지 및 투명 창 WebGL 활성화 플래그
 app.commandLine.appendSwitch('disable-gpu-sandbox');
@@ -7,6 +10,54 @@ app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('use-angle', 'd3d11');
 
 let win;
+let workspaceWin = null;
+
+function openWorkspaceWindow() {
+  if (workspaceWin && !workspaceWin.isDestroyed()) {
+    workspaceWin.show();
+    workspaceWin.focus();
+    return;
+  }
+
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { width: scrW, height: scrH } = primaryDisplay.workAreaSize;
+  const wWidth = Math.min(1500, Math.floor(scrW * 0.88));
+  const wHeight = Math.min(960, Math.floor(scrH * 0.90));
+  const wX = Math.floor((scrW - wWidth) / 2);
+  const wY = Math.floor((scrH - wHeight) / 2);
+
+  const path = require('path');
+  workspaceWin = new BrowserWindow({
+    width: wWidth,
+    height: wHeight,
+    x: wX,
+    y: wY,
+    minWidth: 900,
+    minHeight: 650,
+    frame: false,
+    autoHideMenuBar: true,
+    hasShadow: true,
+    backgroundColor: '#121218',
+    show: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      backgroundThrottling: false,
+    },
+  });
+
+  workspaceWin.setMenuBarVisibility(false);
+  workspaceWin.removeMenu();
+  workspaceWin.loadURL('http://localhost:3000/chat');
+  workspaceWin.once('ready-to-show', () => {
+    workspaceWin.show();
+    workspaceWin.focus();
+  });
+  workspaceWin.on('closed', () => {
+    workspaceWin = null;
+  });
+}
 
 function createWindow() {
   const primaryDisplay = screen.getPrimaryDisplay();
@@ -27,16 +78,23 @@ function createWindow() {
     resizable: true,
     hasShadow: false,
     webPreferences: {
+      preload: require('path').join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
       backgroundThrottling: false
     }
   });
 
-  win.webContents.on('console-message', (event, level, message, line, sourceId) => {
-    console.log(`[Renderer] [${level}] ${message} (${sourceId}:${line})`);
+  // [🖥️ 워크스페이스 ↗] 클릭 시 일반 브라우저 창 대신 네이티브 일렉트론 윈도우로 열기
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.includes('/chat')) {
+      openWorkspaceWindow();
+      return { action: 'deny' };
+    }
+    return { action: 'allow' };
   });
 
+  win.setMenuBarVisibility(false);
   win.loadURL('http://localhost:3000');
 
   win.webContents.on('did-finish-load', () => {
@@ -96,6 +154,32 @@ app.whenReady().then(() => {
 // 앱이 종료될 때 등록된 글로벌 단축키 싹 해제하기 (메모리 누수 방지)
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+});
+
+// 윈도우 제어 IPC 핸들러 (최소화, 최대화, 닫기)
+ipcMain.on('window-minimize', (event) => {
+  const targetWin = BrowserWindow.fromWebContents(event.sender);
+  if (targetWin) targetWin.minimize();
+});
+
+ipcMain.on('window-maximize', (event) => {
+  const targetWin = BrowserWindow.fromWebContents(event.sender);
+  if (targetWin) {
+    if (targetWin.isMaximized()) {
+      targetWin.unmaximize();
+    } else {
+      targetWin.maximize();
+    }
+  }
+});
+
+ipcMain.on('window-close', (event) => {
+  const targetWin = BrowserWindow.fromWebContents(event.sender);
+  if (targetWin) targetWin.close();
+});
+
+ipcMain.on('open-workspace', () => {
+  openWorkspaceWindow();
 });
 
 app.on('window-all-closed', () => {
