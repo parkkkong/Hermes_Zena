@@ -34,6 +34,36 @@ export const MessageInput = ({
     }
   }, [isChatProcessing]);
 
+  // 일렉트론 트레이 활성화 및 창 포커스 시 항상 입력창에 자동 포커스
+  useEffect(() => {
+    const focusInput = () => {
+      // 렌더링 타이밍을 고려해 requestAnimationFrame과 setTimeout 2단계로 확실하게 포커스 주입
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+      setTimeout(() => {
+        inputRef.current?.focus();
+      }, 50);
+    };
+
+    // 1. Electron 트레이 / 창 복원 IPC 리스너 등록
+    const cleanupIpc = window.electronAPI?.onFocusInput?.(() => {
+      focusInput();
+    });
+
+    // 2. 브라우저/OS 레벨 윈도우 focus 이벤트 (트레이 클릭, 작업표시줄 클릭, Alt+Tab 복원 등)
+    window.addEventListener("focus", focusInput);
+
+    // 마운트 시 즉시 포커스
+    focusInput();
+
+    return () => {
+      cleanupIpc?.();
+      window.removeEventListener("focus", focusInput);
+    };
+  }, []);
+
+
   return (
     <div className="w-full" style={{ WebkitAppRegion: 'no-drag' }}>
       <div className="bg-white/20 backdrop-blur-md text-black border-t border-white/10 shadow-lg">

@@ -5,5 +5,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   maximize: () => ipcRenderer.send('window-maximize'),
   close: () => ipcRenderer.send('window-close'),
   openWorkspace: () => ipcRenderer.send('open-workspace'),
+  mediaControl: (action) => ipcRenderer.invoke('media-control', action),
+  onFocusInput: (callback) => {
+    ipcRenderer.on('focus-input', callback);
+    return () => ipcRenderer.removeListener('focus-input', callback);
+  },
   isElectron: true,
 });
+
+

@@ -18,6 +18,9 @@ import { Meta } from "@/components/meta";
 import { AssistantText } from "@/components/assistantText";
 import { VrmDb } from "@/utils/vrmDb";
 import { ZenaBusEvent, Artifact } from "@/types/workspace";
+import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
+
+
 
 export default function Home() {
   const { viewer } = useContext(ViewerContext);
@@ -123,8 +126,15 @@ export default function Home() {
       if (typeof params.isTtsEnabled === "boolean") {
         setIsTtsEnabled(params.isTtsEnabled);
       }
-      setSystemPrompt(params.systemPrompt ?? SYSTEM_PROMPT);
+      // 기존 캐시된 시스템 프롬프트에 미디어 제어 지침이 없으면 최신 프롬프트로 자동 갱신
+      const cachedPrompt = params.systemPrompt;
+      if (!cachedPrompt || !cachedPrompt.includes("action:media_")) {
+        setSystemPrompt(SYSTEM_PROMPT);
+      } else {
+        setSystemPrompt(cachedPrompt);
+      }
       setKoeiroParam(params.koeiroParam ?? DEFAULT_PARAM);
+
       setChatLog(params.chatLog ?? []);
       setChatTextColor(params.chatTextColor ?? "#000000");
       setTextSpeed(params.textSpeed ?? 80);
@@ -288,8 +298,22 @@ export default function Home() {
       const cleanText = text ? text.trim() : "";
       if (!cleanText) return;
 
+      // [Fast-Path] 미디어 제어 명령은 답변/TTS/말풍선 없이 오직 OS 액션만 조용히 즉각 실행!
+      const directAction = detectMediaIntent(cleanText);
+      if (directAction) {
+        console.log(`[MediaControl] 조용한 직통 제어 실행 (답변/TTS 생략): ${directAction}`);
+        triggerMediaControl(directAction).catch((err) =>
+          console.error("미디어 제어 에러:", err)
+        );
+        setChatProcessing(false);
+        setAssistantMessage("");
+        return;
+      }
+
+
       setChatProcessing(true);
       setAssistantMessage("");
+
 
       let messageLog: Message[];
       if (overrideMessages && overrideMessages.length > 0) {
@@ -387,6 +411,7 @@ export default function Home() {
       let displayedMessage = "";
       let emotionApplied = false;
       let currentEmotion = "neutral";
+      const executedActions = new Set<string>();
       
       try {
         while (true) {
@@ -416,16 +441,26 @@ export default function Home() {
           
           if (tagMatches) {
             tagMatches.forEach(tag => {
-              if (!emotionApplied) {
-                const emotion = tag.replace(/[\[\]]/g, "");
-                handleEmotionChange(emotion);
-                currentEmotion = emotion;
+              const rawTag = tag.replace(/[\[\]]/g, "").trim();
+
+              // 미디어 액션 태그 처리 (예: action:media_next)
+              if (rawTag.startsWith("action:media_") || rawTag.startsWith("action:")) {
+                const actionName = rawTag.replace(/^action:/, "");
+                if (!executedActions.has(actionName)) {
+                  executedActions.add(actionName);
+                  triggerMediaControl(actionName);
+                }
+              } else if (!emotionApplied) {
+                // 감정 태그 처리
+                handleEmotionChange(rawTag);
+                currentEmotion = rawTag;
                 emotionApplied = true;
               }
               cleanText = cleanText.replace(tag, "");
             });
           }
           cleanText = cleanText.trim();
+
 
           // 3. 새로 들어온 순수 텍스트만 타이핑 효과 적용
           const newChars = cleanText.slice(displayedMessage.length);
@@ -517,8 +552,38 @@ export default function Home() {
         return;
       }
 
+      // 미디어 액션 태그가 LLM 답변에서 누락되었을 경우 사용자 입력 기반 안전망 (Intent Fallback)
+      if (executedActions.size === 0) {
+        const fallbackAction = detectMediaIntent(cleanText);
+        if (fallbackAction) {
+          console.log(`[MediaControl] LLM 태그 누락 감지 -> 사용자 발화 기반 자동 트리거: ${fallbackAction}`);
+          executedActions.add(fallbackAction);
+          triggerMediaControl(fallbackAction);
+        }
+      }
+
+      // [사용자 규칙] 미디어 제어 명령은 답변도 하지 말고 대화 기록에도 일절 남기지 않음
+      if (executedActions.size > 0) {
+        console.log("[MediaControl] 미디어 제어 실행 완료 -> 대화 기록 미저장 & 무음 처리");
+        setChatProcessing(false);
+        setAssistantMessage("");
+        viewer.model?.stopVisualSpeak();
+        // 이번 턴에 들어갔던 user 메시지를 대화 기록에서 깨끗하게 제거하여 이전 상태 복원
+        const revertedLog = messageLog.slice(0, -1);
+        setChatLog(revertedLog);
+        chatLogRef.current = revertedLog;
+        busRef.current?.postMessage({
+          type: "SYNC_CHAT_LOG",
+          messages: revertedLog,
+          sessionId: currentSessionIdRef.current,
+        } as ZenaBusEvent);
+        busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
+        return;
+      }
+
       // 최종 대화 로그 저장 (태그 제거)
       const finalCleanMessage = receivedMessage.replace(/\[(.*?)\]/g, "").trim();
+
       const messageLogAssistant: Message[] = [
         ...messageLog,
         { role: "assistant", content: finalCleanMessage },
@@ -526,6 +591,7 @@ export default function Home() {
 
       setChatLog(messageLogAssistant);
       chatLogRef.current = messageLogAssistant;
+
 
       // 워크스페이스로 최종 스트림 종료 및 전체 대화 동기화 전송
       busRef.current?.postMessage({

@@ -65,8 +65,12 @@ export const MessageInputContainer = ({
   }, [isMicRecording, speechRecognition]);
 
   const handleClickSendButton = useCallback(() => {
-    onChatProcessStart(userMessage);
+    const textToSend = userMessage.trim();
+    if (!textToSend) return;
+    setUserMessage("");
+    onChatProcessStart(textToSend);
   }, [onChatProcessStart, userMessage]);
+
 
   useEffect(() => {
     const SpeechRecognition =

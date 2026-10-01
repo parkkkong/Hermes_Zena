@@ -7,6 +7,9 @@ import { ChatTimeline } from "@/components/workspace/ChatTimeline";
 import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
 import { TopNavbar } from "@/components/workspace/TopNavbar";
 import { getChatResponseStream } from "@/features/chat/openAiChat";
+import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
+
+
 
 export default function ChatWorkspacePage() {
   const [currentTab, setCurrentTab] = useState<WorkspaceTab>("chat");
@@ -442,11 +445,20 @@ if __name__ == "__main__":
 
   // 메시지 전송 로직 (3D 위젯 리더와 연동 or 독립 처리)
   const handleSendMessage = async (text: string) => {
+    // [Fast-Path] 미디어 제어 명령은 답변/스트리밍 없이 오직 액션만 조용히 즉각 실행!
+    const directAction = detectMediaIntent(text);
+    if (directAction) {
+      console.log(`[MediaControl/Chat] 조용한 직통 제어 실행: ${directAction}`);
+      await triggerMediaControl(directAction);
+      return;
+    }
+
     const userMsg: Message = { role: "user", content: text };
     const updatedMessages = [...messages, userMsg];
     setMessages(updatedMessages);
     setIsStreaming(true);
     setStreamingText("");
+
 
     // 1. 만약 3D 위젯이 연결되어 있다면 BroadcastChannel로 리더에게 위임
     if (isBodySynced && busRef.current) {
@@ -484,9 +496,43 @@ if __name__ == "__main__":
         }
       }
 
-      const assistantMsg: Message = { role: "assistant", content: fullText };
+      // 미디어 액션 태그 감지 및 실행
+      let mediaActionTriggered = false;
+      const mediaActionMatches = fullText.match(/\[action:(media_[a-zA-Z0-9_]+)\]/g);
+      if (mediaActionMatches) {
+        mediaActionMatches.forEach((match) => {
+          const action = match.replace(/\[action:media_/, "").replace("]", "");
+          triggerMediaControl(action);
+          mediaActionTriggered = true;
+        });
+      }
+
+      // 만약 LLM이 태그를 빠뜨렸다면 사용자 발화 기반 의도(Intent) 백업 감지
+      if (!mediaActionTriggered) {
+        const fallbackAction = detectMediaIntent(text);
+        if (fallbackAction) {
+          console.log(`[MediaControl/Chat] LLM 태그 누락 감지 -> 사용자 발화 기반 자동 트리거: ${fallbackAction}`);
+          triggerMediaControl(fallbackAction);
+          mediaActionTriggered = true;
+        }
+      }
+
+      // [사용자 규칙] 미디어 제어 명령은 답변도 하지 말고 대화 기록에도 남기지 않음
+      if (mediaActionTriggered) {
+        console.log(`[MediaControl/Chat] 미디어 제어 실행 완료 -> 대화 기록 미저장`);
+        setMessages(messages); // userMsg 추가 이전 상태로 원복!
+        setIsStreaming(false);
+        setStreamingText("");
+        return;
+      }
+
+      // 화면 및 기록용 클린 텍스트 (태그 제거)
+      const cleanContent = fullText.replace(/\[action:[a-zA-Z0-9_]+\]/g, "").replace(/\[[a-zA-Z0-9_]+\]/g, "").trim();
+      const assistantMsg: Message = { role: "assistant", content: cleanContent || fullText };
       const finalMessages = [...updatedMessages, assistantMsg];
       setMessages(finalMessages);
+
+
 
       // 세션 DB 자동 저장 (이전 대화 세션에 이어서 저장)
       const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;

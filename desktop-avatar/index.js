@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, screen, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, globalShortcut, screen, ipcMain, Menu, Tray, nativeImage } = require('electron');
 const { spawn, execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -17,6 +17,8 @@ let win;
 let workspaceWin = null;
 let hermesProcess = null;
 let nextProcess = null;
+let tray = null;
+
 
 // ─── 경로 / 포트 상수 ──────────────────────────────────────────────────────
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -474,6 +476,17 @@ function createWindow() {
   // 처음 투명도 기본값 설정 (Windows 투명 창 WebGL 텍스처 보존을 위해 기본 1.0 유지)
   win.setOpacity(1.0);
 
+  // 창 포커스 / 표시 / 복원 시 웹 입력창에 자동 포커스 이벤트 전송
+  win.on('focus', () => {
+    win.webContents.send('focus-input');
+  });
+  win.on('show', () => {
+    win.webContents.send('focus-input');
+  });
+  win.on('restore', () => {
+    win.webContents.send('focus-input');
+  });
+
   // 단축키 등록: Ctrl + Alt + Up (투명도 올리기)
   globalShortcut.register('CommandOrControl+Alt+Up', () => {
     let currentOpacity = win.getOpacity();
@@ -496,6 +509,77 @@ function createWindow() {
   });
 }
 
+/**
+ * 트레이 또는 활성화 시 아바타 창을 전면으로 띄우고 입력창에 즉각 포커스 주입
+ */
+function showAndFocusAvatar() {
+  if (!win || win.isDestroyed()) return;
+
+  if (win.isMinimized()) {
+    win.restore();
+  }
+  if (!win.isVisible()) {
+    win.show();
+  }
+  win.focus();
+
+  // 렌더러 입력창에 포커스 주입 (즉시 1회 + 렌더러 스케줄링 대기 100ms 후 1회)
+  win.webContents.send('focus-input');
+  setTimeout(() => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('focus-input');
+    }
+  }, 100);
+}
+
+/**
+ * 시스템 트레이 생성 및 트레이 클릭 이벤트 등록
+ */
+function createTray() {
+  if (tray) return;
+
+  const iconPath = path.join(PROJECT_ROOT, 'public', 'zena-avatar.png');
+  let trayIcon;
+  try {
+    if (fs.existsSync(iconPath)) {
+      trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+    } else {
+      trayIcon = nativeImage.createEmpty();
+    }
+  } catch (_) {
+    trayIcon = nativeImage.createEmpty();
+  }
+
+  tray = new Tray(trayIcon);
+  tray.setToolTip('ZENA - 데스크탑 AI 아바타');
+
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: '✨ ZENA 열기 (입력창 자동 포커스)',
+      click: () => showAndFocusAvatar(),
+    },
+    {
+      label: '🖥️ 와이드 워크스페이스 열기',
+      click: () => openWorkspaceWindow(),
+    },
+    { type: 'separator' },
+    {
+      label: '종료',
+      click: () => app.quit(),
+    },
+  ]);
+
+  tray.setContextMenu(contextMenu);
+
+  // 트레이 좌클릭 / 더블클릭 시 즉각 창 활성화 및 입력창 자동 포커스
+  tray.on('click', () => {
+    showAndFocusAvatar();
+  });
+  tray.on('double-click', () => {
+    showAndFocusAvatar();
+  });
+}
+
 // ============================================================================
 // 메인 부트스트랩 — 순서 보장
 // ============================================================================
@@ -514,13 +598,19 @@ app.whenReady().then(async () => {
   // 3. Next.js 개발 서버 시작 (포트 3000 열릴 때까지 대기)
   await startNextDev();
 
-  // 4. 모든 서비스 준비 완료 → Electron 창 생성
+  // 4. 모든 서비스 준비 완료 → Electron 창 및 시스템 트레이 생성
   createWindow();
+  createTray();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    } else {
+      showAndFocusAvatar();
+    }
   });
 });
+
 
 // ============================================================================
 // 종료 처리
@@ -567,6 +657,40 @@ ipcMain.on('open-workspace', () => {
   openWorkspaceWindow();
 });
 
+// 미디어 제어 IPC 핸들러 (음악/영상 재생, 일시정지, 다음곡 등)
+ipcMain.handle('media-control', async (_event, action) => {
+  const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'media_control.ps1');
+  const safeAction = (action || 'play_pause').toString().toLowerCase().trim();
+
+  return new Promise((resolve) => {
+    const ps = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-Action', safeAction],
+      { windowsHide: true }
+    );
+
+    let stdout = '';
+    let stderr = '';
+    ps.stdout.on('data', (d) => { stdout += d.toString(); });
+    ps.stderr.on('data', (d) => { stderr += d.toString(); });
+
+    ps.on('close', (code) => {
+      if (code === 0) {
+        console.log(`[Electron Media] 제어 성공: ${safeAction} (${stdout.trim()})`);
+        resolve({ success: true, action: safeAction, output: stdout.trim() });
+      } else {
+        console.error(`[Electron Media] 제어 실패 (code ${code}):`, stderr);
+        resolve({ success: false, action: safeAction, error: stderr });
+      }
+    });
+
+    ps.on('error', (err) => {
+      console.error('[Electron Media] 프로세스 에러:', err);
+      resolve({ success: false, action: safeAction, error: err.message });
+    });
+  });
+});
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
-});
+});
