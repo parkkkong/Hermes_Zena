@@ -88,6 +88,27 @@ export const Settings = ({
   const [isLoadingModels, setIsLoadingModels] = React.useState(false);
   const [hoveredVrm, setHoveredVrm] = React.useState<{ name: string; url: string; size: number; thumbnailUrl?: string } | null>(null);
   const [hoverPos, setHoverPos] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isUnloading, setIsUnloading] = React.useState(false);
+  const [unloadStatus, setUnloadStatus] = React.useState<string | null>(null);
+
+  const handleUnloadAll = async () => {
+    setIsUnloading(true);
+    setUnloadStatus("VRAM 비우는 중...");
+    try {
+      const res = await fetch("/api/models/unload", { method: "POST" });
+      const data = await res.json();
+      if (res.ok) {
+        setUnloadStatus("🧹 VRAM 언로드 완료 (메모리 확보됨)");
+      } else {
+        setUnloadStatus(`⚠️ ${data.message || "언로드 실패"}`);
+      }
+    } catch (err: any) {
+      setUnloadStatus("⚠️ 언로드 요청 중 오류 발생");
+    } finally {
+      setIsUnloading(false);
+      setTimeout(() => setUnloadStatus(null), 4000);
+    }
+  };
 
   const handleMouseEnterVrm = (e: React.MouseEvent, model: { name: string; url: string; size: number; thumbnailUrl?: string }) => {
     setHoveredVrm(model);
@@ -208,6 +229,25 @@ export const Settings = ({
                 <option value={selectedModel}>로딩 중...</option>
               )}
             </select>
+
+            <div className="mt-12 flex items-center justify-between gap-12">
+              <span className="text-12 text-text2">
+                * 모델 전환 시 VRAM 보호를 위해 기존 모델 언로드 후 2초 뒤 자동 로드됩니다.
+              </span>
+              <button
+                type="button"
+                onClick={handleUnloadAll}
+                disabled={isUnloading}
+                className="px-12 py-6 text-12 font-bold rounded-6 bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/30 transition disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                {isUnloading ? "비우는 중..." : "🧹 GPU VRAM 비우기"}
+              </button>
+            </div>
+            {unloadStatus && (
+              <div className="mt-8 text-12 font-bold text-primary animate-fade-in">
+                {unloadStatus}
+              </div>
+            )}
           </div>
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">

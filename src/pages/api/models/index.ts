@@ -31,6 +31,12 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
       description: `고지능 플래그십 Solar Pro 모델 (${target})`,
     };
   }
+  if (lAlias === "coder" || lTarget.includes("coder")) {
+    return {
+      name: `💻 ${alias} (LM Studio Qwen Coder 30B)`,
+      description: `코딩 및 프로그래밍 특화 모델 (${target})`,
+    };
+  }
   if (lAlias === "qwen" || lTarget.includes("qwen")) {
     return {
       name: `🖥️ ${alias} (LM Studio Qwen 3.8 27B)`,

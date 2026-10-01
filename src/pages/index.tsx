@@ -336,6 +336,39 @@ export default function Home() {
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
 
+      // LM Studio 모델 안전 호출: 기존 모델 언로드 및 VRAM 안정화 대기 (5초)
+      try {
+        const prepRes = await fetch("/api/models/prepare", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ modelId: selectedModel }),
+        });
+        if (prepRes.ok) {
+          const prepData = await prepRes.json();
+          if (prepData.needWait) {
+            const waitTime = prepData.waitSeconds || 2;
+            const unloaded = prepData.unloadedModels?.join(", ") || "기존 모델";
+            for (let i = waitTime; i > 0; i--) {
+              if (abortController.signal.aborted) break;
+              setAssistantMessage(`⏳ [VRAM 보호] ${unloaded} 언로드 완료. VRAM 정리 중... (${i}초 후 새 모델 호출)`);
+              await new Promise((r) => setTimeout(r, 1000));
+            }
+            if (!abortController.signal.aborted) {
+              setAssistantMessage("");
+            }
+          }
+        }
+      } catch (err) {
+        console.warn("모델 언로드/준비 사전 체크 실패:", err);
+      }
+
+      if (abortController.signal.aborted) {
+        setChatProcessing(false);
+        abortControllerRef.current = null;
+        busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
+        return;
+      }
+
       const stream = await getChatResponseStream(messages, validKey, selectedModel, abortController.signal).catch(
         (e) => {
           if (e?.name !== "AbortError") console.error(e);
