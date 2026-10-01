@@ -3,15 +3,14 @@ import { VRM } from "@pixiv/three-vrm";
 /**
  * 目線を制御するクラス
  *
- * サッケードはVRMLookAtSmootherの中でやっているので、
- * より目線を大きく動かしたい場合はここに実装する。
+ * 카메라/위치 추적 없이 lookAt 비활성화.
+ * 눈 동작은 VRM 애니메이션(idle_loop.vrma)이 자연스럽게 제어.
  */
 export class AutoLookAt {
-  private _lookAtTarget: THREE.Object3D;
-  constructor(vrm: VRM, camera: THREE.Object3D) {
-    this._lookAtTarget = new THREE.Object3D();
-    camera.add(this._lookAtTarget);
-
-    if (vrm.lookAt) vrm.lookAt.target = this._lookAtTarget;
+  constructor(vrm: VRM, _camera: THREE.Object3D) {
+    // lookAt 추적을 끄면 애니메이션이 눈을 자연스럽게 제어
+    if (vrm.lookAt) {
+      vrm.lookAt.target = undefined;
+    }
   }
 }

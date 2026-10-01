@@ -42,6 +42,7 @@ export default function Home() {
   const [selectedModel, setSelectedModel] = useState("qwen");
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const isTtsEnabledRef = useRef(isTtsEnabled);
+  const [savedCameraState, setSavedCameraState] = useState<{px:number;py:number;pz:number;tx:number;ty:number;tz:number;zoom:number} | null>(null);
 
   useEffect(() => {
     isTtsEnabledRef.current = isTtsEnabled;
@@ -117,6 +118,11 @@ export default function Home() {
       if (typeof params.chatBoxOpacity === "number") {
         setChatBoxOpacity(params.chatBoxOpacity);
       }
+      if (params.cameraState) {
+        setSavedCameraState(params.cameraState);
+        // VRM 로드 완료 후 자동 적용되도록 예약
+        viewer.setPendingCameraState(params.cameraState);
+      }
     }
   }, [viewer]);
 
@@ -137,6 +143,7 @@ export default function Home() {
           chatBoxOpacity,
           selectedModel,
           isTtsEnabled,
+          cameraState: savedCameraState,
         })
       )
     );
@@ -153,6 +160,7 @@ export default function Home() {
     chatBoxOpacity,
     selectedModel,
     isTtsEnabled,
+    savedCameraState,
   ]);
 
   const handleChangeChatLog = useCallback(
@@ -507,6 +515,16 @@ export default function Home() {
 
   const handleClickResetCamera = useCallback(() => {
     viewer.resetCamera();
+    // 구도 재설정 시 저장된 상태도 초기화
+    setSavedCameraState(null);
+  }, [viewer]);
+
+  /** 구도 설정 완료 시 현재 카메라 상태를 localStorage에 저장 */
+  const handleSaveCameraState = useCallback(() => {
+    const state = viewer.getCameraState();
+    if (state) {
+      setSavedCameraState(state);
+    }
   }, [viewer]);
 
   useEffect(() => {
@@ -597,14 +615,8 @@ export default function Home() {
         avatarOpacity={avatarOpacity}
       />
 
-      {!isControlsLocked && (
-        <div 
-          className="absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-black/75 backdrop-blur-md px-16 py-6 rounded-full border border-pink-400 text-white typography-12 font-bold animate-pulse pointer-events-none select-none"
-        >
-          🎮 조작 모드: 휠(줌) / 드래그(이동·회전)
-        </div>
-      )}
-      
+
+
       <div style={{ WebkitAppRegion: 'no-drag' }}>
         <div className="absolute bottom-0 z-10 w-full">
           <AssistantText 
@@ -647,6 +659,7 @@ export default function Home() {
           isControlsLocked={isControlsLocked}
           onToggleControlsLocked={handleToggleControlsLocked}
           onClickResetCamera={handleClickResetCamera}
+          onSaveCameraState={handleSaveCameraState}
           voicePitch={voicePitch}
           onChangeVoicePitch={setVoicePitch}
           voiceRate={voiceRate}

@@ -43,6 +43,7 @@ type Props = {
   onChangeSelectedModel: (model: string) => void;
   onSaveAndNewChat: () => Promise<void>;
   onLoadSession: (messages: Message[]) => void;
+  onSaveCameraState?: () => void;
 };
 export const Menu = ({
   openAiKey,
@@ -79,11 +80,32 @@ export const Menu = ({
   onChangeChatBoxOpacity,
   onSaveAndNewChat,
   onLoadSession,
+  onSaveCameraState,
 }: Props) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showChatLog, setShowChatLog] = useState(false);
+  const [showCompositionHelp, setShowCompositionHelp] = useState(false);
   const { viewer } = useContext(ViewerContext);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // 구도 설정 모드 진입: 설정창 닫기 → 조작 잠금 해제 → 도움말 표시
+  const handleEnterCompositionMode = useCallback(() => {
+    setShowSettings(false);
+    // 조작이 잠겨있으면 해제
+    if (isControlsLocked) {
+      onToggleControlsLocked();
+    }
+    setShowCompositionHelp(true);
+  }, [isControlsLocked, onToggleControlsLocked]);
+
+  // 구도 설정 완료: 카메라 상태 저장 → 조작 잠금 → 도움말 닫기
+  const handleFinishCompositionMode = useCallback(() => {
+    onSaveCameraState?.();
+    setShowCompositionHelp(false);
+    if (!isControlsLocked) {
+      onToggleControlsLocked();
+    }
+  }, [isControlsLocked, onToggleControlsLocked, onSaveCameraState]);
 
   const handleChangeSystemPrompt = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -278,6 +300,7 @@ export const Menu = ({
           onChangeChatBoxOpacity={onChangeChatBoxOpacity}
           selectedModel={selectedModel}
           onChangeSelectedModel={onChangeSelectedModel}
+          onClickCompositionMode={handleEnterCompositionMode}
           onSelectVrmModel={handleSelectVrmModel}
           onClickOpenVrmFolder={handleOpenVrmFolder}
         />
@@ -289,6 +312,48 @@ export const Menu = ({
         ref={fileInputRef}
         onChange={handleChangeVrmFile}
       />
+
+      {/* 구도 설정 도움말 오버레이 */}
+      {showCompositionHelp && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center pb-32 pointer-events-none"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          <div className="pointer-events-auto bg-black/80 backdrop-blur-md border border-white/20 rounded-20 px-28 py-20 max-w-[360px] w-full shadow-2xl flex flex-col gap-12">
+            {/* 헤더 */}
+            <div className="flex items-center gap-10">
+              <span className="text-2xl">🎮</span>
+              <span className="text-white font-bold typography-16">구도 설정 모드</span>
+            </div>
+
+            {/* 조작 안내 */}
+            <div className="flex flex-col gap-8">
+              <div className="flex items-center gap-10 text-white/80 typography-13">
+                <span className="text-lg">🖱️</span>
+                <span><b className="text-white">마우스 휠</b> — 아바타 확대 / 축소</span>
+              </div>
+              <div className="flex items-center gap-10 text-white/80 typography-13">
+                <span className="text-lg">↔️</span>
+                <span><b className="text-white">좌클릭 드래그</b> — 카메라 회전</span>
+              </div>
+              <div className="flex items-center gap-10 text-white/80 typography-13">
+                <span className="text-lg">✋</span>
+                <span><b className="text-white">우클릭 드래그</b> — 카메라 이동</span>
+              </div>
+            </div>
+
+            <div className="h-px bg-white/10" />
+
+            {/* 완료 버튼 */}
+            <button
+              onClick={handleFinishCompositionMode}
+              className="w-full py-10 bg-gradient-to-r from-[#FF617F] to-[#FF8C61] text-white font-bold typography-15 rounded-12 hover:opacity-90 active:scale-95 transition-all duration-150 shadow-md"
+            >
+              ✅ 완료 (구도 고정)
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 };

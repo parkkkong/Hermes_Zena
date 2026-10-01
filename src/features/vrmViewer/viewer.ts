@@ -14,6 +14,7 @@ export class Viewer {
   public model?: Model;
   public zoomFactor: number = 1.0;
   public isControlsLocked: boolean = true;
+  private _pendingCameraState: { px: number; py: number; pz: number; tx: number; ty: number; tz: number; zoom: number } | null = null;
 
   private _renderer?: THREE.WebGLRenderer;
   private _clock: THREE.Clock;
@@ -72,8 +73,15 @@ export class Viewer {
 
       // HACK: アニメーションの原点がずれているので再生後にカメラ位置を調整する
       requestAnimationFrame(() => {
-        this.resetCamera();
-        console.log("[Viewer] 카메라 리셋 완료");
+        if (this._pendingCameraState) {
+          // 저장된 구도가 있으면 resetCamera 대신 복원
+          this.setCameraState(this._pendingCameraState);
+          this._pendingCameraState = null;
+          console.log("[Viewer] 저장된 구도 복원 완료");
+        } else {
+          this.resetCamera();
+          console.log("[Viewer] 카메라 리셋 완료");
+        }
       });
     }).catch((err) => {
       console.error("[Viewer] loadVRM 실패:", err);
@@ -197,6 +205,33 @@ export class Viewer {
     if (this._cameraControls) {
       this._cameraControls.enabled = !locked;
     }
+  }
+
+  /** 다음 VRM 로드 시 적용할 카메라 상태를 예약 */
+  public setPendingCameraState(state: { px: number; py: number; pz: number; tx: number; ty: number; tz: number; zoom: number } | null) {
+    this._pendingCameraState = state;
+  }
+
+  /** 현재 카메라 상태를 객체로 반환 */
+  public getCameraState(): { px: number; py: number; pz: number; tx: number; ty: number; tz: number; zoom: number } | null {
+    if (!this._camera || !this._cameraControls) return null;
+    const p = this._camera.position;
+    const t = this._cameraControls.target;
+    return {
+      px: p.x, py: p.y, pz: p.z,
+      tx: t.x, ty: t.y, tz: t.z,
+      zoom: this._camera.zoom,
+    };
+  }
+
+  /** 저장된 카메라 상태를 복원 */
+  public setCameraState(state: { px: number; py: number; pz: number; tx: number; ty: number; tz: number; zoom: number }) {
+    if (!this._camera || !this._cameraControls) return;
+    this._camera.position.set(state.px, state.py, state.pz);
+    this._cameraControls.target.set(state.tx, state.ty, state.tz);
+    this._camera.zoom = state.zoom;
+    this._camera.updateProjectionMatrix();
+    this._cameraControls.update();
   }
 
   private _renderCount: number = 0;
