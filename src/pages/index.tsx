@@ -110,10 +110,10 @@ export default function Home() {
     setChatProcessing(false);
     setIsSpeaking(false);
     if (viewer.model) {
-      viewer.model.stopVisualSpeak();
-      viewer.model.emoteController?.playEmotion("neutral");
+      viewer.model.stopSpeak();
     }
   }, [viewer]);
+
 
   useEffect(() => {
     if (window.localStorage.getItem("chatVRMParams")) {
@@ -439,7 +439,48 @@ export default function Home() {
       if (abortController.signal.aborted) {
         setChatProcessing(false);
         abortControllerRef.current = null;
-        busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
+
+        // 중지된 시점까지 타이핑/수신된 텍스트 추출 (미완성 감정 태그 제거)
+        const interruptedMessage = (
+          displayedMessage ||
+          receivedMessage.replace(/\[(.*?)\]/g, "")
+        ).trim();
+
+        if (interruptedMessage) {
+          setAssistantMessage(interruptedMessage);
+          const messageLogAssistant: Message[] = [
+            ...messageLog,
+            { role: "assistant", content: interruptedMessage },
+          ];
+          setChatLog(messageLogAssistant);
+          chatLogRef.current = messageLogAssistant;
+
+          // 워크스페이스로도 중지된 시점까지의 텍스트 전달
+          busRef.current?.postMessage({
+            type: "STREAM_END",
+            fullText: interruptedMessage,
+          } as ZenaBusEvent);
+          busRef.current?.postMessage({
+            type: "SYNC_CHAT_LOG",
+            messages: messageLogAssistant,
+            sessionId: currentSessionIdRef.current,
+          } as ZenaBusEvent);
+
+          // 세션 DB 자동 저장
+          const curSessId = currentSessionIdRef.current;
+          if (curSessId) {
+            fetch("/api/sessions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: curSessId,
+                messages: messageLogAssistant,
+              }),
+            }).catch((err) => console.error("세션 DB 저장 실패:", err));
+          }
+        } else {
+          busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
+        }
         return;
       }
 
@@ -511,9 +552,10 @@ export default function Home() {
             },
             "",
             voicePitch,
-            voiceRate
+            voiceRate,
+            abortController.signal
           );
-          if (audioBuffer && !abortController.signal.aborted) {
+          if (audioBuffer && !abortController.signal.aborted && viewer.model) {
             await viewer.model.speak(audioBuffer, {
               expression: (currentEmotion as any) || "neutral",
               talk: {
@@ -524,8 +566,10 @@ export default function Home() {
               },
             });
           }
-        } catch (ttsErr) {
-          console.error("TTS Playback Error:", ttsErr);
+        } catch (ttsErr: any) {
+          if (ttsErr?.name !== "AbortError") {
+            console.error("TTS Playback Error:", ttsErr);
+          }
         } finally {
           setIsSpeaking(false);
           setChatProcessing(false);
@@ -535,6 +579,7 @@ export default function Home() {
         setChatProcessing(false);
         abortControllerRef.current = null;
       }
+
     },
     [systemPrompt, chatLog, openAiKey, selectedModel, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate]
   );

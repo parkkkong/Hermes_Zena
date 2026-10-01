@@ -20,6 +20,7 @@ export class Model {
   private _lookAtTargetParent: THREE.Object3D;
   private _lipSync?: LipSync;
   private _visualSpeakTimeout?: NodeJS.Timeout;
+  private _speakResolve: ((value: unknown) => void) | null = null;
 
   constructor(lookAtTargetParent: THREE.Object3D) {
     this._lookAtTargetParent = lookAtTargetParent;
@@ -107,11 +108,29 @@ export class Model {
   public async speak(buffer: ArrayBuffer, screenplay: Screenplay) {
     this.emoteController?.playEmotion(screenplay.expression);
     await new Promise((resolve) => {
+      this._speakResolve = resolve;
       this._lipSync?.playFromArrayBuffer(buffer, () => {
+        if (this._speakResolve === resolve) {
+          this._speakResolve = null;
+        }
         resolve(true);
       });
     });
   }
+
+  /**
+   * TTS 음성 재생 및 립싱크/시각적 발화를 즉시 정지합니다.
+   */
+  public stopSpeak() {
+    this._lipSync?.stop();
+    if (this._speakResolve) {
+      this._speakResolve(true);
+      this._speakResolve = null;
+    }
+    this.stopVisualSpeak();
+    this.emoteController?.playEmotion("neutral");
+  }
+
 
   public update(delta: number): void {
     if (this._lipSync) {

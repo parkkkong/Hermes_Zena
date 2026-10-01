@@ -463,6 +463,7 @@ if __name__ == "__main__":
     // 2. 단독 실행 모드: 직접 Hermes API 호출
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    let fullText = "";
 
     try {
       const stream = await getChatResponseStream(
@@ -473,7 +474,6 @@ if __name__ == "__main__":
       );
 
       const reader = stream.getReader();
-      let fullText = "";
 
       while (true) {
         const { done, value } = await reader.read();
@@ -521,7 +521,29 @@ if __name__ == "__main__":
         setActiveArtifact(newArt);
       }
     } catch (err: any) {
-      if (err.name !== "AbortError") {
+      if (err.name === "AbortError") {
+        if (fullText.trim()) {
+          const assistantMsg: Message = { role: "assistant", content: fullText.trim() };
+          const finalMessages = [...updatedMessages, assistantMsg];
+          setMessages(finalMessages);
+
+          const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
+          const existingSession = sessionsRef.current.find((s) => s.id === sessId);
+          const title = existingSession?.title;
+
+          fetch("/api/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: sessId,
+              title: title,
+              messages: finalMessages,
+            }),
+          })
+            .then(() => fetchSessions())
+            .catch((e) => console.error("중단 세션 DB 저장 실패:", e));
+        }
+      } else {
         console.error("채팅 에러:", err);
         setMessages((prev) => [
           ...prev,
@@ -535,13 +557,16 @@ if __name__ == "__main__":
     }
   };
 
-  // 스트리밍 중단
+  // 스트리밍 및 TTS 중단
   const handleStopStreaming = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
+    // 3D 아바타 창으로도 중단 이벤트 전달하여 음성 및 애니메이션 즉시 정지
+    busRef.current?.postMessage({ type: "CANCEL_STREAM" } as ZenaBusEvent);
     setIsStreaming(false);
   };
+
 
   // BroadcastChannel 초기화 및 5090 워크플로우 동기화
   useEffect(() => {

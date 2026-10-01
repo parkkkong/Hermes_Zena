@@ -6,6 +6,7 @@ export class LipSync {
   public readonly audio: AudioContext;
   public readonly analyser: AnalyserNode;
   public readonly timeDomainData: Float32Array;
+  private currentSource: AudioBufferSourceNode | null = null;
 
   public constructor(audio: AudioContext) {
     this.audio = audio;
@@ -32,6 +33,8 @@ export class LipSync {
   }
 
   public async playFromArrayBuffer(buffer: ArrayBuffer, onEnded?: () => void) {
+    this.stop();
+
     const audioBuffer = await this.audio.decodeAudioData(buffer);
 
     const bufferSource = this.audio.createBufferSource();
@@ -39,10 +42,30 @@ export class LipSync {
 
     bufferSource.connect(this.audio.destination);
     bufferSource.connect(this.analyser);
+    this.currentSource = bufferSource;
+
+    const handleEnded = () => {
+      if (this.currentSource === bufferSource) {
+        this.currentSource = null;
+      }
+      onEnded?.();
+    };
+
+    bufferSource.addEventListener("ended", handleEnded);
     bufferSource.start();
-    if (onEnded) {
-      bufferSource.addEventListener("ended", onEnded);
+  }
+
+  public stop(): void {
+    if (this.currentSource) {
+      try {
+        this.currentSource.stop();
+        this.currentSource.disconnect();
+      } catch (_) {
+        // 이미 중지되었거나 분리된 경우 예외 무시
+      }
+      this.currentSource = null;
     }
+    this.timeDomainData.fill(0);
   }
 
   public async playFromURL(url: string, onEnded?: () => void) {
@@ -51,3 +74,4 @@ export class LipSync {
     this.playFromArrayBuffer(buffer, onEnded);
   }
 }
+

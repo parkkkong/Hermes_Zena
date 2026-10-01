@@ -95,6 +95,11 @@ export class Viewer {
     }
   }
 
+  public stopSpeak(): void {
+    this.model?.stopSpeak();
+  }
+
+
   /**
    * Reactで管理しているCanvasを後から設定する
    */

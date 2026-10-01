@@ -51,7 +51,8 @@ export const fetchAudio = async (
   talk: Talk,
   apiKey: string,
   pitch: number = 0,
-  rate: number = 0
+  rate: number = 0,
+  signal?: AbortSignal
 ): Promise<ArrayBuffer> => {
   const ttsVoice = await synthesizeVoiceApi(
     talk.message,
@@ -60,7 +61,8 @@ export const fetchAudio = async (
     talk.style,
     apiKey,
     pitch,
-    rate
+    rate,
+    signal
   );
   const url = ttsVoice.audio;
 
@@ -68,7 +70,8 @@ export const fetchAudio = async (
     throw new Error("Something went wrong");
   }
 
-  const resAudio = await fetch(url);
+  const resAudio = await fetch(url, { signal });
   const buffer = await resAudio.arrayBuffer();
   return buffer;
 };
+

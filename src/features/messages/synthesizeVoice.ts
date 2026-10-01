@@ -19,7 +19,8 @@ export async function synthesizeVoiceApi(
   style: TalkStyle,
   apiKey: string,
   pitch: number = 0,
-  rate: number = 0
+  rate: number = 0,
+  signal?: AbortSignal
 ) {
   const body = {
     message: message,
@@ -33,6 +34,7 @@ export async function synthesizeVoiceApi(
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
+    signal,
   });
   const data = (await res.json()) as any;
 
