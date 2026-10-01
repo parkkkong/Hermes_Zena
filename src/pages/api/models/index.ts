@@ -74,6 +74,13 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
     };
   }
 
+  if (lAlias === "coder" || lTarget.includes("coder")) {
+    return {
+      name: `💻 ${alias} (Qwen Coder)`,
+      description: `코딩 및 프로그래밍 특화 모델 (${target})`,
+    };
+  }
+
   // 기본 커스텀 별칭 표시
   return {
     name: `✨ ${alias} (${target.split("/").pop() || target})`,
@@ -81,45 +88,76 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
   };
 }
 
-// config.yaml에서 aliases: 및 model_aliases: 블록 파싱
-function parseAliasesFromConfig(yamlText: string): Record<string, string> {
+// config.yaml에서 model.aliases 블록만 정확히 파싱 (주석 및 model_aliases 제외)
+function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
   const lines = yamlText.split(/\r?\n/);
   const aliases: Record<string, string> = {};
+  let inModel = false;
+  let modelIndent = 0;
   let inAliases = false;
-  let indent = 0;
+  let aliasesIndent = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
+
+    // 주석 또는 빈 줄 건너뛰기
     if (!trimmed || trimmed.startsWith("#")) continue;
 
-    const match = line.match(/^(\s*)(aliases|model_aliases):\s*$/);
-    if (match) {
-      inAliases = true;
-      indent = match[1].length;
+    const currentIndent = line.search(/\S/);
+
+    // 1. 최상위/부모 model: 섹션 진입 검사
+    if (!inModel) {
+      const modelMatch = line.match(/^(\s*)model:\s*$/);
+      if (modelMatch) {
+        inModel = true;
+        modelIndent = modelMatch[1].length;
+      }
       continue;
     }
 
-    if (inAliases) {
-      const lineIndent = line.search(/\S/);
-      if (lineIndent <= indent) {
-        inAliases = false;
-        const nextMatch = line.match(/^(\s*)(aliases|model_aliases):\s*$/);
-        if (nextMatch) {
-          inAliases = true;
-          indent = nextMatch[1].length;
-        }
-        continue;
+    // 2. model 섹션 범위를 벗어났는지 확인 (현재 들여쓰기가 model 들여쓰기 이하인 경우)
+    if (currentIndent <= modelIndent) {
+      inModel = false;
+      inAliases = false;
+      // 새로운 model: 섹션 시작인지 재확인
+      const modelMatch = line.match(/^(\s*)model:\s*$/);
+      if (modelMatch) {
+        inModel = true;
+        modelIndent = modelMatch[1].length;
       }
-      const entry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
-      if (entry) {
-        const key = entry[1];
-        let val = entry[2].replace(/^["']|["']$/g, "").trim();
-        val = val.split(/\s+#/)[0].trim();
+      continue;
+    }
+
+    // 3. model 블록 내부에서 aliases: 섹션 탐색 (model_aliases 등은 절대 매칭되지 않음)
+    if (!inAliases) {
+      const aliasMatch = line.match(/^(\s+)aliases:\s*$/);
+      if (aliasMatch) {
+        inAliases = true;
+        aliasesIndent = aliasMatch[1].length;
+      }
+      continue;
+    }
+
+    // 4. aliases 블록 범위를 벗어났는지 확인
+    if (currentIndent <= aliasesIndent) {
+      inAliases = false;
+      continue;
+    }
+
+    // 5. aliases 엔트리 파싱 (예: "spacebunny: openrouter/stealth/space-bunny-alpha")
+    const entry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
+    if (entry) {
+      const key = entry[1];
+      let val = entry[2].replace(/^["']|["']$/g, "").trim();
+      // 인라인 주석 제거
+      val = val.split(/\s+#/)[0].trim();
+      if (val) {
         aliases[key] = val;
       }
     }
   }
+
   return aliases;
 }
 
@@ -138,7 +176,7 @@ export default async function handler(
 
     if (fs.existsSync(configPath)) {
       const content = fs.readFileSync(configPath, "utf-8");
-      parsedAliases = parseAliasesFromConfig(content);
+      parsedAliases = parseModelAliasesFromConfig(content);
     }
 
     // 만약 사용자가 config.yaml에 등록한 별칭(aliases)이 있다면 별칭 모델만 리스팅!
