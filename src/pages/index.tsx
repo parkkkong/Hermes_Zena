@@ -301,6 +301,7 @@ export default function Home() {
    * 현재 대화를 SQLite에 저장하고 새 대화를 시작합니다.
    */
   const handleSaveAndNewChat = useCallback(async () => {
+    currentSessionIdRef.current = undefined;
     if (chatLog.length === 0) {
       setChatLog([]);
       busRef.current?.postMessage({

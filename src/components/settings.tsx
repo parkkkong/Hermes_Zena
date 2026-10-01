@@ -131,9 +131,8 @@ export const Settings = ({
         const data = await res.json();
         const list = data.models || [];
         setModelList(list);
-        if (list.length > 0 && !list.some((m: any) => m.id === selectedModel)) {
-          const match = list.find((m: any) => m.id === "qwen" || m.id.includes("qwen")) || list[0];
-          onChangeSelectedModel(match.id);
+        if (list.length > 0 && !selectedModel) {
+          onChangeSelectedModel(list[0].id);
         }
       }
     } catch (e) {
