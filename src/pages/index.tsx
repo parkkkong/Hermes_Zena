@@ -40,9 +40,44 @@ export default function Home() {
   const [chatBoxOpacity, setChatBoxOpacity] = useState(1.0);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [selectedModel, setSelectedModel] = useState("qwen");
+  const [models, setModels] = useState<Array<{ id: string; name: string; root: string; description?: string }>>([]);
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const isTtsEnabledRef = useRef(isTtsEnabled);
   const [savedCameraState, setSavedCameraState] = useState<{px:number;py:number;pz:number;tx:number;ty:number;tz:number;zoom:number} | null>(null);
+
+  // Hermes Gateway / config.yaml 모델 목록 로드 및 동기화
+  const fetchModels = useCallback(async () => {
+    try {
+      const res = await fetch("/api/models");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.models && data.models.length > 0) {
+          setModels(data.models);
+        }
+      }
+    } catch (e) {
+      console.error("모델 목록 로드 실패:", e);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchModels();
+    // 창 포커스 시 및 주기적(20초) 모델 동기화 (외부 config.yaml 수정 또는 모델 변경 즉시 반영)
+    window.addEventListener("focus", fetchModels);
+    const interval = setInterval(fetchModels, 20000);
+    return () => {
+      window.removeEventListener("focus", fetchModels);
+      clearInterval(interval);
+    };
+  }, [fetchModels]);
+
+  const handleChangeSelectedModel = useCallback((model: string) => {
+    setSelectedModel(model);
+    busRef.current?.postMessage({
+      type: "MODEL_CHANGED",
+      model,
+    } as ZenaBusEvent);
+  }, []);
 
   useEffect(() => {
     isTtsEnabledRef.current = isTtsEnabled;
@@ -607,6 +642,11 @@ export default function Home() {
     };
   }, [chatLog, selectedModel, handleCancelChat]);
 
+  const currentModelObj = models.find((m) => m.id === selectedModel);
+  const modelDisplayName = currentModelObj
+    ? (currentModelObj.name.match(/^([^\(]+)/)?.[1]?.trim() || currentModelObj.name)
+    : selectedModel;
+
   return (
     <div className={"font-M_PLUS_2 relative w-screen h-screen overflow-hidden"} style={{ WebkitAppRegion: 'drag', userSelect: 'none' }}>
       <Meta />
@@ -634,6 +674,8 @@ export default function Home() {
             onToggleTts={handleToggleTts}
             onChatProcessStart={handleSendChat}
             onChatCancel={handleCancelChat}
+            selectedModel={selectedModel}
+            modelDisplayName={modelDisplayName}
           />
         </div>
         <Menu
@@ -669,7 +711,7 @@ export default function Home() {
           chatBoxOpacity={chatBoxOpacity}
           onChangeChatBoxOpacity={setChatBoxOpacity}
           selectedModel={selectedModel}
-          onChangeSelectedModel={setSelectedModel}
+          onChangeSelectedModel={handleChangeSelectedModel}
           onSaveAndNewChat={handleSaveAndNewChat}
           onLoadSession={handleLoadSession}
         />

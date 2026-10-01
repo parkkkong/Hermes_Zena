@@ -7,6 +7,8 @@ type Props = {
   onToggleTts: () => void;
   onChatProcessStart: (text: string) => void;
   onChatCancel?: () => void;
+  selectedModel?: string;
+  modelDisplayName?: string;
 };
 
 /**
@@ -21,6 +23,8 @@ export const MessageInputContainer = ({
   onToggleTts,
   onChatProcessStart,
   onChatCancel,
+  selectedModel,
+  modelDisplayName,
 }: Props) => {
   const [userMessage, setUserMessage] = useState("");
   const [speechRecognition, setSpeechRecognition] =
@@ -98,6 +102,8 @@ export const MessageInputContainer = ({
       onChangeUserMessage={(e) => setUserMessage(e.target.value)}
       onClickSendButton={handleClickSendButton}
       onClickCancelButton={onChatCancel}
+      selectedModel={selectedModel}
+      modelDisplayName={modelDisplayName}
     />
   );
 };

@@ -11,6 +11,8 @@ type Props = {
   ) => void;
   onClickSendButton: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onClickCancelButton?: () => void;
+  selectedModel?: string;
+  modelDisplayName?: string;
 };
 export const MessageInput = ({
   userMessage,
@@ -20,6 +22,8 @@ export const MessageInput = ({
   onChangeUserMessage,
   onClickSendButton,
   onClickCancelButton,
+  selectedModel,
+  modelDisplayName,
 }: Props) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -102,8 +106,29 @@ export const MessageInput = ({
             )}
           </div>
         </div>
-        <div className="py-4 bg-[#413D43] text-center text-white font-Montserrat">
-          My Name Is ZENA
+        <div className="py-[8px] px-[16px] bg-[#413D43] text-white font-Montserrat flex items-center justify-between text-xs select-none min-h-[38px] w-full">
+          {/* 좌우 대칭을 위한 좌측 공간 (우측 뱃지와 동일 폭 확보) */}
+          <div className="w-[110px] flex-shrink-0" />
+
+          {/* 중앙 고정 텍스트 */}
+          <span className="font-medium tracking-wide text-center flex-1 truncate">
+            My Name Is ZENA
+          </span>
+
+          {/* 창 맨 우측에 딱 붙는 모델명 뱃지 */}
+          <div className="w-[110px] flex justify-end flex-shrink-0">
+            {selectedModel && (
+              <div
+                className="inline-flex items-center gap-[6px] px-[8px] py-[2px] rounded-full bg-black/40 border border-white/10 text-white/90 text-xs font-sans shadow-sm transition-all duration-300 hover:bg-black/60 max-w-[110px]"
+                title={`현재 Hermes 연결 모델: ${modelDisplayName || selectedModel}`}
+              >
+                <span className="w-[6px] h-[6px] rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
+                <span className="truncate font-medium text-emerald-300 text-[11px]">
+                  {modelDisplayName || selectedModel}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

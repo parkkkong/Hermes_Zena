@@ -78,6 +78,14 @@ export default function ChatWorkspacePage() {
     }
   };
 
+  const handleSelectModel = (model: string) => {
+    setSelectedModel(model);
+    busRef.current?.postMessage({
+      type: "MODEL_CHANGED",
+      model,
+    } as ZenaBusEvent);
+  };
+
   const handleToggleTts = () => {
     setIsTtsEnabled((prev) => {
       const next = !prev;
@@ -721,7 +729,7 @@ if __name__ == "__main__":
                   onDeleteSession={handleDeleteSession}
                   models={models}
                   selectedModel={selectedModel}
-                  onSelectModel={setSelectedModel}
+                  onSelectModel={handleSelectModel}
                   workflows={workflows}
                   onTriggerWorkflow={handleTriggerWorkflow}
                   nodeStatus={nodeStatus}
