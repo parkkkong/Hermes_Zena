@@ -482,15 +482,19 @@ export default function Home() {
         } as ZenaBusEvent);
       }
 
-      // 1.B 규격: 3D 아바타는 1줄 요약 / 짧은 브리핑만 TTS 발화 (긴 답변 전체 읽지 않음)
+      // 3D 아바타 음성 발화: 최대 3문장까지 브리핑
       let summaryTts = finalCleanMessage;
-      // 마크다운 코드블록이나 불필요 기호 제거 후 첫 문장 추출
-      const cleanSummary = finalCleanMessage.replace(/```[\s\S]*?```/g, "[코드 생성 완료]").trim();
-      const sentences = cleanSummary.split(/(?<=[.?!])\s+|\n+/);
-      if (sentences.length > 0 && sentences[0].trim()) {
-        summaryTts = sentences[0].trim();
-        if (summaryTts.length > 80) {
-          summaryTts = summaryTts.slice(0, 80) + "...";
+      // 마크다운 코드블록이나 불필요 기호 제거 후 문장 추출
+      const cleanSummary = finalCleanMessage.replace(/```[\s\S]*?```/g, "").trim();
+      const sentences = cleanSummary
+        .split(/(?<=[.?!])\s+|\n+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+
+      if (sentences.length > 0) {
+        summaryTts = sentences.slice(0, 3).join(" ");
+        if (summaryTts.length > 300) {
+          summaryTts = summaryTts.slice(0, 300) + "...";
         }
       }
 
