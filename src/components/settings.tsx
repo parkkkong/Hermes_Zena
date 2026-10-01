@@ -1,7 +1,6 @@
 import React from "react";
 import { IconButton } from "./iconButton";
 import { TextButton } from "./textButton";
-import { Message } from "@/features/messages/messages";
 import {
   KoeiroParam,
   PRESET_A,
@@ -14,7 +13,6 @@ import { Link } from "./link";
 type Props = {
   openAiKey: string;
   systemPrompt: string;
-  chatLog: Message[];
   koeiroParam: KoeiroParam;
   koeiromapKey: string;
   chatTextColor: string;
@@ -22,11 +20,9 @@ type Props = {
   onClickClose: () => void;
   onChangeAiKey: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onChangeSystemPrompt: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
-  onChangeChatLog: (index: number, text: string) => void;
   onChangeKoeiroParam: (x: number, y: number) => void;
   onClickOpenVrmFile: () => void;
   onClickResetVrm?: () => void;
-  onClickResetChatLog: () => void;
   onClickResetSystemPrompt: () => void;
   onChangeKoeiromapKey: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onChangeChatTextColor: (color: string) => void;
@@ -52,7 +48,6 @@ type Props = {
 };
 export const Settings = ({
   openAiKey,
-  chatLog,
   systemPrompt,
   koeiroParam,
   koeiromapKey,
@@ -61,11 +56,9 @@ export const Settings = ({
   onClickClose,
   onChangeSystemPrompt,
   onChangeAiKey,
-  onChangeChatLog,
   onChangeKoeiroParam,
   onClickOpenVrmFile,
   onClickResetVrm,
-  onClickResetChatLog,
   onClickResetSystemPrompt,
   onChangeKoeiromapKey,
   onChangeChatTextColor,
@@ -401,7 +394,7 @@ export const Settings = ({
                 </TextButton>
                 {onClickResetCamera && (
                   <TextButton onClick={onClickResetCamera}>
-                    구도 재설정
+                    구도 초기화
                   </TextButton>
                 )}
               </div>
@@ -509,39 +502,6 @@ export const Settings = ({
               </div>
             </div>
           </div>
-          {chatLog.length > 0 && (
-            <div className="my-40">
-              <div className="my-8 grid-cols-2">
-                <div className="my-16 typography-20 font-bold">대화 기록</div>
-                <TextButton onClick={onClickResetChatLog}>
-                  대화 기록 초기화
-                </TextButton>
-              </div>
-              <div className="my-8">
-                {chatLog.map((value, index) => {
-                  return (
-                    <div
-                      key={index}
-                      className="my-8 grid grid-flow-col  grid-cols-[min-content_1fr] gap-x-fixed"
-                    >
-                      <div className="w-[64px] py-8">
-                        {value.role === "assistant" ? "Character" : "You"}
-                      </div>
-                      <input
-                        key={index}
-                        className="bg-surface1 hover:bg-surface1-hover rounded-8 w-full px-16 py-8"
-                        type="text"
-                        value={value.content}
-                        onChange={(event) => {
-                          onChangeChatLog(index, event.target.value);
-                        }}
-                      ></input>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>
