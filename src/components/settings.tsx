@@ -343,7 +343,7 @@ export const Settings = ({
           </div>
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
-              아바타 크기 및 위치 조작
+              아바타 크기 및 투명도
             </div>
             
             {/* 크기(줌) 조절 슬라이더 */}
@@ -387,29 +387,27 @@ export const Settings = ({
                 3D 캐릭터의 투명도를 10% ~ 100%까지 조절할 수 있습니다.
               </div>
             </div>
+          </div>
 
-            {/* 구도 설정하기 버튼 */}
-            <div className="my-16">
-              <button
-                onClick={() => {
-                  onClickCompositionMode?.();
-                }}
-                className="w-full py-12 px-20 bg-gradient-to-r from-[#FF617F] to-[#FF8C61] text-white font-bold typography-16 rounded-12 hover:opacity-90 active:scale-95 transition-all duration-150 shadow-md flex items-center justify-center gap-8"
-              >
-                🎮 구도 설정하기 (메인 화면에서 직접 조작)
-              </button>
-              <div className="mt-8 typography-13 text-text2">
-                클릭하면 설정창이 닫히고 메인 화면에서 아바타를 직접 마우스로 조작할 수 있습니다.
+          {/* 구도 설정 (메인 화면에서 직접 조작) */}
+          <div className="my-40">
+            <div className="my-8">
+              <div className="my-16 typography-20 font-bold">
+                구도 설정 (메인 화면에서 직접 조작)
+              </div>
+              <div className="flex gap-8">
+                <TextButton onClick={() => onClickCompositionMode?.()}>
+                  구도 설정하기
+                </TextButton>
+                {onClickResetCamera && (
+                  <TextButton onClick={onClickResetCamera}>
+                    구도 재설정
+                  </TextButton>
+                )}
               </div>
             </div>
-
-            {/* 구도 재설정 버튼 */}
-            <div className="my-8">
-              {onClickResetCamera && (
-                <TextButton onClick={onClickResetCamera}>
-                  🔄 구도 재설정
-                </TextButton>
-              )}
+            <div className="typography-14 text-text2">
+              클릭하면 설정창이 닫히고 메인 화면에서 아바타를 직접 마우스로 조작(이동, 회전, 줌)할 수 있습니다.
             </div>
           </div>
           <div className="my-40">
