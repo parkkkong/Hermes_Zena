@@ -43,12 +43,12 @@ export default function ChatWorkspacePage() {
 
   // 모델 상태 (aliases 동적 로드)
   const [models, setModels] = useState<Array<{ id: string; name: string; description?: string }>>([
-    { id: "qwen", name: "🖥️ qwen (LM Studio Qwen 3.8 27B)", description: "PC 로컬 GPU로 구동되는 기본 고성능 모델" },
     { id: "solar", name: "☀️ solar (Upstage Solar Mini 4)", description: "한국어 특화 Upstage Solar Mini 4 모델" },
+    { id: "qwen", name: "🖥️ qwen (LM Studio Qwen 3.8 27B)", description: "PC 로컬 GPU로 구동되는 기본 고성능 모델" },
     { id: "gemma", name: "💎 gemma (LM Studio Gemma 4 26B)", description: "Google Gemma 4 로컬 모델" },
     { id: "spacebunny", name: "🐰 spacebunny (OpenRouter Space Bunny)", description: "OpenRouter 스텔스 모델" },
   ]);
-  const [selectedModel, setSelectedModel] = useState("qwen");
+  const [selectedModel, setSelectedModel] = useState("solar");
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const [userName, setUserName] = useState("ZenAbyss");
 
@@ -77,7 +77,7 @@ export default function ChatWorkspacePage() {
           if (target) {
             const validModel = data.models.some((m: any) => m.id === target)
               ? target
-              : (data.models.find((m: any) => m.id === "qwen" || m.id.includes("qwen"))?.id || data.models[0].id);
+              : data.models[0].id;
 
             setSelectedModel(validModel);
             // 시작 시 저장된 모델이 있을 때만 LM Studio 모델 사전 로드 및 워밍업
@@ -98,9 +98,8 @@ export default function ChatWorkspacePage() {
               })
               .catch(() => {});
           } else {
-            // 저장된 모델이 없으면 UI상 기본값만 맞추고 프리로드는 호출하지 않고 내버려 둠
-            const defaultModel = data.models.find((m: any) => m.id === "qwen" || m.id.includes("qwen"))?.id || data.models[0].id;
-            setSelectedModel(defaultModel);
+            // 저장된 모델이 없으면 목록의 첫 번째 모델을 선택하고 프리로드는 호출하지 않고 내버려 둠
+            setSelectedModel(data.models[0].id);
           }
         }
       })

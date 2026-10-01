@@ -24,7 +24,7 @@ export default async function handler(
   // Hermes API 사용 여부 확인
   const isLmStudio = apiKey === "zena-local-api-key-2026" || apiKey === "zena-local-key" || apiKey === "lm-studio";
 
-  const model = req.body.model || "qwen-27b";
+  const model = req.body.model || "solar";
   const LOCAL_LM_SERVER = "http://localhost:8643/p/zena/v1";
 
   const configuration = new Configuration({

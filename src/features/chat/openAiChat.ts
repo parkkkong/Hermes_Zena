@@ -3,7 +3,7 @@ import { buildUrl } from "../../utils/buildUrl";
 
 const HERMES_ZENA_URL = buildUrl("/hermes/zena/v1");
 
-export async function getChatResponse(messages: Message[], apiKey: string, model: string = "qwen-27b") {
+export async function getChatResponse(messages: Message[], apiKey: string, model: string = "solar") {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 60000);
 
@@ -37,7 +37,7 @@ export async function getChatResponse(messages: Message[], apiKey: string, model
 export async function getChatResponseStream(
   messages: Message[],
   apiKey: string,
-  model: string = "qwen-27b",
+  model: string = "solar",
   signal?: AbortSignal
 ) {
   const res = await fetch(`${HERMES_ZENA_URL}/chat/completions`, {

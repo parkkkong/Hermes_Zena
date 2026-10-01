@@ -42,7 +42,7 @@ export default function Home() {
   const [avatarOpacity, setAvatarOpacity] = useState(1.0);
   const [chatBoxOpacity, setChatBoxOpacity] = useState(1.0);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [selectedModel, setSelectedModel] = useState("qwen");
+  const [selectedModel, setSelectedModel] = useState("solar");
   const [models, setModels] = useState<Array<{ id: string; name: string; root: string; description?: string }>>([]);
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const isTtsEnabledRef = useRef(isTtsEnabled);
