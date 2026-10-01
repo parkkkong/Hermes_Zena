@@ -73,17 +73,25 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
     }
   }, [messages, tab]);
 
-  // 현재 대화 저장하고 새 대화 시작 -> 기록 창 닫고 대화창으로 복귀
+  // 현재 대화 저장하고 새 대화 시작 -> 즉시 대화창으로 넘어가도록 개선
   const handleSaveAndNew = async () => {
-    if (messages.length === 0 || isSaving) return;
+    if (isSaving) return;
     setIsSaving(true);
+
+    // 즉시 기록 창을 닫아 지체 없이 메인 대화창으로 전환
+    if (onClose) {
+      onClose();
+    }
+
+    // 대화 입력창으로 즉시 포커스 이동
+    setTimeout(() => {
+      const inputEl = document.querySelector('input[type="text"], textarea') as HTMLInputElement | HTMLTextAreaElement | null;
+      inputEl?.focus();
+    }, 60);
+
     try {
-      if (onSaveAndNewChat) {
+      if (messages.length > 0 && onSaveAndNewChat) {
         await onSaveAndNewChat();
-      }
-      // 저장 완료 후 창을 닫아 즉시 새 대화 입력 화면으로 전환
-      if (onClose) {
-        onClose();
       }
     } catch (e) {
       console.error("새 대화 시작 실패:", e);
@@ -147,43 +155,76 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
         className="absolute top-0 right-0 z-30 w-full sm:w-[460px] h-[100svh] bg-[#13121b] border-l border-white/10 flex flex-col shadow-2xl transition-all duration-300 select-none"
         style={{ WebkitAppRegion: "no-drag" }}
       >
-        {/* 상단 탭 헤더 및 닫기 버튼 */}
-        <div className="pt-20 px-16 pb-12 border-b border-white/10 flex flex-col gap-10 bg-black/40">
-          <div className="flex justify-between items-center w-full">
-            <div className="flex gap-6">
+        {/* 상단 탭 헤더: 3개 버튼을 큼직하게 한 줄로 배치 + 닫기 버튼 */}
+        <div className="pt-20 px-12 pb-12 border-b border-white/10 flex flex-col gap-10 bg-black/40">
+          <div className="flex items-center justify-between gap-6 w-full">
+            {/* 세 개 버튼 (한 줄 배치) */}
+            <div className="flex items-center gap-6 flex-1 min-w-0">
+              {/* 1. 진행 중 버튼 */}
               <button
+                type="button"
                 onClick={() => {
                   setTab("current");
                   setSelectedSessionDetail(null);
                 }}
-                className={`px-12 py-5 rounded-full text-xs font-bold transition-all ${
+                className={`flex-1 py-8 px-6 rounded-12 text-xs font-bold transition-all flex items-center justify-center gap-4 whitespace-nowrap cursor-pointer shadow-sm ${
                   tab === "current"
-                    ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
-                    : "text-white/60 hover:text-white hover:bg-white/10"
+                    ? "bg-[#FF617F] text-white shadow-[#FF617F]/30 scale-[1.02]"
+                    : "bg-white/10 text-white/70 hover:text-white hover:bg-white/20 border border-white/10"
                 }`}
+                title="현재 진행 중인 대화 보기"
               >
-                진행 중 ({messages.length})
+                <span>진행 중</span>
+                <span className={`px-5 py-1 rounded-full text-[10px] font-mono ${
+                  tab === "current" ? "bg-black/25 text-white" : "bg-white/10 text-white/80"
+                }`}>
+                  {messages.length}
+                </span>
               </button>
+
+              {/* 2. 과거 목록 버튼 */}
               <button
+                type="button"
                 onClick={() => setTab("history")}
-                className={`px-12 py-5 rounded-full text-xs font-bold transition-all ${
+                className={`flex-1 py-8 px-6 rounded-12 text-xs font-bold transition-all flex items-center justify-center gap-4 whitespace-nowrap cursor-pointer shadow-sm ${
                   tab === "history"
-                    ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
-                    : "text-white/60 hover:text-white hover:bg-white/10"
+                    ? "bg-[#FF617F] text-white shadow-[#FF617F]/30 scale-[1.02]"
+                    : "bg-white/10 text-white/70 hover:text-white hover:bg-white/20 border border-white/10"
                 }`}
+                title="과거 저장된 대화 목록 보기"
               >
-                과거 목록 {sessions.length > 0 && `(${sessions.length})`}
+                <span>과거 목록</span>
+                {sessions.length > 0 && (
+                  <span className={`px-5 py-1 rounded-full text-[10px] font-mono ${
+                    tab === "history" ? "bg-black/25 text-white" : "bg-white/10 text-white/80"
+                  }`}>
+                    {sessions.length}
+                  </span>
+                )}
+              </button>
+
+              {/* 3. 보관하고 새 대화 버튼 */}
+              <button
+                type="button"
+                onClick={handleSaveAndNew}
+                disabled={isSaving}
+                className="flex-1 py-8 px-6 rounded-12 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-bold shadow-md shadow-emerald-950/40 transition-all flex items-center justify-center gap-4 whitespace-nowrap cursor-pointer border border-emerald-400/30 disabled:opacity-50"
+                title="대화를 저장하고 새 대화창으로 즉시 이동합니다"
+              >
+                <span className="text-[13px]">💾</span>
+                <span>{isSaving ? "저장 중..." : "새 대화"}</span>
               </button>
             </div>
 
             {/* 닫기 버튼 */}
             {onClose && (
               <button
+                type="button"
                 onClick={onClose}
-                className="px-10 py-4 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-xs font-semibold transition-all flex items-center gap-4 border border-white/15 shadow-sm shrink-0 cursor-pointer"
+                className="w-32 h-32 rounded-10 bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-xs font-bold transition-all flex items-center justify-center border border-white/15 shadow-sm shrink-0 cursor-pointer active:scale-95"
                 title="닫기 (ESC)"
               >
-                ✕ 닫기
+                ✕
               </button>
             )}
           </div>
@@ -192,24 +233,10 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
       {/* 탭 1: 진행 중인 대화 */}
       {tab === "current" && (
         <div className="flex-1 flex flex-col overflow-hidden">
-          {/* 상단 컨트롤 바 */}
-          <div className="px-16 py-10 bg-black/20 border-b border-white/5 flex justify-between items-center gap-10">
-            {messages.length > 0 && onSaveAndNewChat ? (
-              <button
-                onClick={handleSaveAndNew}
-                disabled={isSaving}
-                className="px-14 py-6 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md transition-all flex items-center gap-6 active:scale-95 cursor-pointer disabled:opacity-50"
-                title="지금까지의 대화를 보관하고 새 대화를 시작합니다"
-              >
-                <span className="text-[14px]">💾</span>
-                <span>{isSaving ? "저장 중..." : "보관하고 새 대화"}</span>
-              </button>
-            ) : (
-              <span className="text-[11px] text-white/40">대화 기록</span>
-            )}
-            <span className="text-[11px] text-white/40 font-mono">
-              Hermes 최근 15문맥 전송
-            </span>
+          {/* 상단 보조 정보 바 */}
+          <div className="px-16 py-8 bg-black/20 border-b border-white/5 flex justify-between items-center text-[11px] text-white/40 font-mono">
+            <span>대화 기록</span>
+            <span>Hermes 최근 15문맥 전송</span>
           </div>
 
           {/* 대화 목록 */}
