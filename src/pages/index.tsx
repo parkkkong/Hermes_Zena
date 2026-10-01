@@ -74,13 +74,77 @@ export default function Home() {
     };
   }, [fetchModels]);
 
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const busRef = useRef<BroadcastChannel | null>(null);
+  const chatLogRef = useRef<Message[]>([]);
+  const currentSessionIdRef = useRef<string | undefined>(undefined);
+  const handleSendChatRef = useRef<((text: string, overrideMessages?: Message[]) => Promise<void>) | null>(null);
+  const hasPreloadedInitialModelRef = useRef<boolean>(false);
+
+  // LM Studio 모델 사전 로드 및 '시작' 트리거 시스템 프롬프트 캐시 적재 (워밍업)
+  const preloadAndWarmupModel = useCallback(async (modelId: string, customPrompt?: string) => {
+    try {
+      console.log(`[ZENA] 모델(${modelId}) 백그라운드 사전 로드 및 워밍업 요청...`);
+      setAssistantMessage(`⚙️ [${modelId}] 모델 준비 및 시스템 프롬프트 적재 중...`);
+
+      // 1. VRAM 사전 로드 (필요시 기존 모델 언로드 후 대상 모델 적재)
+      const preloadRes = await fetch("/api/models/preload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modelId }),
+      });
+
+      if (!preloadRes.ok) {
+        setAssistantMessage("");
+        return;
+      }
+
+      const preloadData = await preloadRes.json();
+      if (!preloadData.isLmStudio) {
+        // 외부 API 모델은 워밍업 생략 및 간단 완료 안내
+        setAssistantMessage(`✨ [${modelId}] 모델 전환 완료`);
+        setTimeout(() => {
+          setAssistantMessage((prev) => prev.includes("전환 완료") ? "" : prev);
+        }, 2000);
+        return;
+      }
+
+      // 2. '시작' 트리거로 시스템 프롬프트 KV 캐시 워밍업 (대화기록 저장 X, TTS 재생 X)
+      const promptToUse = customPrompt || systemPrompt;
+      const warmupRes = await fetch("/api/models/warmup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modelId, systemPrompt: promptToUse }),
+      });
+
+      if (warmupRes.ok) {
+        const warmupData = await warmupRes.json();
+        if (warmupData.success) {
+          // 트리거 응답 본문은 버리고, '모델 교체 완료' 알림만 대화창(자막)에 표시 (대화기록엔 저장 안 함)
+          setAssistantMessage(`✨ [${modelId}] 모델 교체 완료! 바로 말씀해 주세요.`);
+          setTimeout(() => {
+            setAssistantMessage((prev) => prev.includes("교체 완료") ? "" : prev);
+          }, 3500);
+        } else {
+          setAssistantMessage("");
+        }
+      } else {
+        setAssistantMessage("");
+      }
+    } catch (e) {
+      console.warn(`[ZENA] 모델(${modelId}) 사전 로드/워밍업 실패:`, e);
+      setAssistantMessage("");
+    }
+  }, [systemPrompt]);
+
   const handleChangeSelectedModel = useCallback((model: string) => {
     setSelectedModel(model);
+    preloadAndWarmupModel(model);
     busRef.current?.postMessage({
       type: "MODEL_CHANGED",
       model,
     } as ZenaBusEvent);
-  }, []);
+  }, [preloadAndWarmupModel]);
 
   useEffect(() => {
     isTtsEnabledRef.current = isTtsEnabled;
@@ -94,12 +158,6 @@ export default function Home() {
       return next;
     });
   }, []);
-
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const busRef = useRef<BroadcastChannel | null>(null);
-  const chatLogRef = useRef<Message[]>([]);
-  const currentSessionIdRef = useRef<string | undefined>(undefined);
-  const handleSendChatRef = useRef<((text: string, overrideMessages?: Message[]) => Promise<void>) | null>(null);
 
   useEffect(() => {
     chatLogRef.current = chatLog;
@@ -119,6 +177,8 @@ export default function Home() {
 
 
   useEffect(() => {
+    let initialModel: string | null = null;
+
     if (window.localStorage.getItem("chatVRMParams")) {
       const params = JSON.parse(
         window.localStorage.getItem("chatVRMParams") as string
@@ -140,11 +200,14 @@ export default function Home() {
       setTextSpeed(params.textSpeed ?? 80);
       if (params.selectedModel) {
         if (params.selectedModel === "zena" || params.selectedModel === "qwen-27b") {
-          setSelectedModel("qwen");
+          initialModel = "qwen";
         } else if (params.selectedModel === "zena-google") {
-          setSelectedModel("gemini-2.5-flash");
+          initialModel = "gemini-2.5-flash";
         } else {
-          setSelectedModel(params.selectedModel);
+          initialModel = params.selectedModel;
+        }
+        if (initialModel) {
+          setSelectedModel(initialModel);
         }
       }
       if (params.avatarZoom) {
@@ -169,7 +232,16 @@ export default function Home() {
         viewer.setPendingCameraState(params.cameraState);
       }
     }
-  }, [viewer]);
+
+    // 앱 시작 직후 저장된 모델이 명시적으로 존재할 때만 사전 로딩(Warm-up) 비동기 호출
+    // 저장된 기록이 없으면 강제로 qwen을 올리지 않고 그대로 내버려 둠
+    if (!hasPreloadedInitialModelRef.current) {
+      hasPreloadedInitialModelRef.current = true;
+      if (initialModel) {
+        preloadAndWarmupModel(initialModel);
+      }
+    }
+  }, [viewer, preloadAndWarmupModel]);
 
   useEffect(() => {
     process.nextTick(() =>
@@ -755,6 +827,7 @@ export default function Home() {
 
         case "MODEL_CHANGED":
           setSelectedModel(data.model);
+          preloadAndWarmupModel(data.model);
           break;
 
         case "SYNC_CHAT_LOG":

@@ -64,11 +64,44 @@ export default function ChatWorkspacePage() {
       .then((data) => {
         if (data.models && data.models.length > 0) {
           setModels(data.models);
-          setSelectedModel((prev) => {
-            if (data.models.some((m: any) => m.id === prev)) return prev;
-            const match = data.models.find((m: any) => m.id === "qwen" || m.id.includes("qwen"));
-            return match ? match.id : data.models[0].id;
-          });
+          let target: string | null = null;
+          const savedParams = localStorage.getItem("chatVRMParams");
+          if (savedParams) {
+            try {
+              const parsed = JSON.parse(savedParams);
+              if (parsed.selectedModel) {
+                target = parsed.selectedModel;
+              }
+            } catch (_) {}
+          }
+          if (target) {
+            const validModel = data.models.some((m: any) => m.id === target)
+              ? target
+              : (data.models.find((m: any) => m.id === "qwen" || m.id.includes("qwen"))?.id || data.models[0].id);
+
+            setSelectedModel(validModel);
+            // 시작 시 저장된 모델이 있을 때만 LM Studio 모델 사전 로드 및 워밍업
+            fetch("/api/models/preload", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ modelId: validModel }),
+            })
+              .then((res) => res.json())
+              .then((resData) => {
+                if (resData.isLmStudio) {
+                  fetch("/api/models/warmup", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ modelId: validModel }),
+                  }).catch(() => {});
+                }
+              })
+              .catch(() => {});
+          } else {
+            // 저장된 모델이 없으면 UI상 기본값만 맞추고 프리로드는 호출하지 않고 내버려 둠
+            const defaultModel = data.models.find((m: any) => m.id === "qwen" || m.id.includes("qwen"))?.id || data.models[0].id;
+            setSelectedModel(defaultModel);
+          }
         }
       })
       .catch((err) => console.error("게이트웨이 모델 목록 로드 실패:", err));
@@ -83,6 +116,23 @@ export default function ChatWorkspacePage() {
 
   const handleSelectModel = (model: string) => {
     setSelectedModel(model);
+    fetch("/api/models/preload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelId: model }),
+    })
+      .then((res) => res.json())
+      .then((resData) => {
+        if (resData.isLmStudio) {
+          fetch("/api/models/warmup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ modelId: model }),
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
     busRef.current?.postMessage({
       type: "MODEL_CHANGED",
       model,
