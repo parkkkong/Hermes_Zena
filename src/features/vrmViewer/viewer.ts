@@ -207,9 +207,12 @@ export class Viewer {
     }
   }
 
-  /** 다음 VRM 로드 시 적용할 카메라 상태를 예약 */
+  /** 다음 VRM 로드 시 적용할 카메라 상태를 예약 (이미 로드되어 있다면 즉시 적용) */
   public setPendingCameraState(state: { px: number; py: number; pz: number; tx: number; ty: number; tz: number; zoom: number } | null) {
     this._pendingCameraState = state;
+    if (state && this.model?.vrm) {
+      this.setCameraState(state);
+    }
   }
 
   /** 현재 카메라 상태를 객체로 반환 */

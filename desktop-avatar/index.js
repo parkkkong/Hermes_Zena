@@ -35,22 +35,24 @@ function killStaleProcesses() {
   const myPid = process.pid;
   console.log(`[Init] 기존 프로세스 정리 시작 (현재 PID: ${myPid})`);
 
-  // 기존 Electron 인스턴스 정리 (자기 자신 제외)
+  // 기존 Electron 인스턴스 정리 (자기 자신 제외) — Windows 11 호환 tasklist 사용
   try {
     const result = execSync(
-      `wmic process where "name='electron.exe'" get ProcessId /format:value`,
+      `tasklist /FI "IMAGENAME eq electron.exe" /FO CSV /NH`,
       { encoding: 'utf8', timeout: 5000 }
     );
-    const pids = result
-      .split('\n')
-      .map(l => parseInt(l.replace('ProcessId=', '').trim()))
-      .filter(pid => !isNaN(pid) && pid > 0 && pid !== myPid);
-
-    for (const pid of pids) {
-      try {
-        execSync(`taskkill /PID ${pid} /F`, { timeout: 3000 });
-        console.log(`[Init] 기존 Electron 종료: PID ${pid}`);
-      } catch (_) {}
+    const lines = result.trim().split('\n');
+    for (const line of lines) {
+      const match = line.match(/^"electron\.exe","(\d+)"/i);
+      if (match) {
+        const pid = parseInt(match[1]);
+        if (pid && pid !== myPid) {
+          try {
+            execSync(`taskkill /PID ${pid} /F`, { timeout: 3000 });
+            console.log(`[Init] 기존 Electron 종료: PID ${pid}`);
+          } catch (_) {}
+        }
+      }
     }
   } catch (_) {}
 
@@ -218,6 +220,136 @@ function stopNext() {
   }
 }
 
+// ============================================================================
+// [창 위치/크기 기억 및 복원]
+// ============================================================================
+
+const BOUNDS_FILE = path.join(__dirname, 'window-bounds.json');
+
+function loadWindowBounds() {
+  try {
+    if (fs.existsSync(BOUNDS_FILE)) {
+      const raw = fs.readFileSync(BOUNDS_FILE, 'utf8');
+      return JSON.parse(raw);
+    }
+  } catch (e) {
+    console.warn('[Bounds] 위치 설정 파일 읽기 실패:', e.message);
+  }
+  return {};
+}
+
+function saveWindowBounds(key, bounds) {
+  try {
+    const current = loadWindowBounds();
+    current[key] = bounds;
+    fs.writeFileSync(BOUNDS_FILE, JSON.stringify(current, null, 2), 'utf8');
+  } catch (e) {
+    console.warn(`[Bounds] ${key} 위치 저장 실패:`, e.message);
+  }
+}
+
+/**
+ * 저장된 bounds가 현재 활성화된 모니터 영역 내에 유효하게 들어있는지 검증 (화면 이탈 방지)
+ */
+function isBoundsVisibleOnAnyScreen(bounds) {
+  if (!bounds || typeof bounds.x !== 'number' || typeof bounds.y !== 'number') {
+    return false;
+  }
+  const displays = screen.getAllDisplays();
+  return displays.some(display => {
+    const { x, y, width, height } = display.workArea;
+    const winW = bounds.width || 200;
+    const winH = bounds.height || 200;
+    // 창의 일부(최소 60px)라도 작업 영역 안에 걸치는지 확인
+    return bounds.x + winW > x + 60 && bounds.x < x + width - 60 &&
+           bounds.y + winH > y + 60 && bounds.y < y + height - 60;
+  });
+}
+
+function getAvatarBounds() {
+  const boundsData = loadWindowBounds();
+  // 하위 호환: { avatar: {...} } 또는 기존 루트의 { x, y, width, height }
+  const saved = boundsData.avatar || (typeof boundsData.x === 'number' ? boundsData : null);
+
+  if (saved && isBoundsVisibleOnAnyScreen(saved)) {
+    let targetX = saved.x;
+    let targetY = saved.y;
+    // 윈도우 보이지 않는 테두리 마진으로 발생하는 -2, -7 등 음수 좌상단 보정
+    if (targetX < 0 && targetX > -30) targetX = 0;
+    if (targetY < 0 && targetY > -30) targetY = 0;
+
+    console.log(`[Bounds] 저장된 아바타 위치 복원: (x=${targetX}, y=${targetY}, ${saved.width}x${saved.height})`);
+    return {
+      x: targetX,
+      y: targetY,
+      width: saved.width || 400,
+      height: saved.height || 600,
+    };
+  }
+
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { width, height } = primaryDisplay.workAreaSize;
+  const winWidth = 400;
+  const winHeight = 600;
+  return {
+    x: width - winWidth - 20,
+    y: height - winHeight - 20,
+    width: winWidth,
+    height: winHeight,
+  };
+}
+
+function getWorkspaceBounds() {
+  const boundsData = loadWindowBounds();
+  const saved = boundsData.workspace;
+
+  if (saved && isBoundsVisibleOnAnyScreen(saved)) {
+    let targetX = saved.x;
+    let targetY = saved.y;
+    if (targetX < 0 && targetX > -30) targetX = 0;
+    if (targetY < 0 && targetY > -30) targetY = 0;
+
+    console.log(`[Bounds] 저장된 워크스페이스 위치 복원: (x=${targetX}, y=${targetY}, ${saved.width}x${saved.height})`);
+    return {
+      x: targetX,
+      y: targetY,
+      width: saved.width || 1400,
+      height: saved.height || 900,
+    };
+  }
+
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { width: scrW, height: scrH } = primaryDisplay.workAreaSize;
+  const wWidth = Math.min(1500, Math.floor(scrW * 0.88));
+  const wHeight = Math.min(960, Math.floor(scrH * 0.90));
+  return {
+    x: Math.floor((scrW - wWidth) / 2),
+    y: Math.floor((scrH - wHeight) / 2),
+    width: wWidth,
+    height: wHeight,
+  };
+}
+
+let avatarSaveTimer = null;
+function scheduleSaveAvatarBounds() {
+  if (avatarSaveTimer) clearTimeout(avatarSaveTimer);
+  avatarSaveTimer = setTimeout(() => {
+    if (win && !win.isDestroyed() && !win.isMinimized()) {
+      saveWindowBounds('avatar', win.getBounds());
+    }
+  }, 500);
+}
+
+let workspaceSaveTimer = null;
+function scheduleSaveWorkspaceBounds() {
+  if (workspaceSaveTimer) clearTimeout(workspaceSaveTimer);
+  workspaceSaveTimer = setTimeout(() => {
+    if (workspaceWin && !workspaceWin.isDestroyed() && !workspaceWin.isMaximized() && !workspaceWin.isMinimized()) {
+      saveWindowBounds('workspace', workspaceWin.getBounds());
+    }
+  }, 500);
+}
+
 function openWorkspaceWindow() {
   if (workspaceWin && !workspaceWin.isDestroyed()) {
     workspaceWin.show();
@@ -225,12 +357,7 @@ function openWorkspaceWindow() {
     return;
   }
 
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width: scrW, height: scrH } = primaryDisplay.workAreaSize;
-  const wWidth = Math.min(1500, Math.floor(scrW * 0.88));
-  const wHeight = Math.min(960, Math.floor(scrH * 0.90));
-  const wX = Math.floor((scrW - wWidth) / 2);
-  const wY = Math.floor((scrH - wHeight) / 2);
+  const { x: wX, y: wY, width: wWidth, height: wHeight } = getWorkspaceBounds();
 
   // path는 파일 상단에서 이미 require됨
   workspaceWin = new BrowserWindow({
@@ -244,7 +371,7 @@ function openWorkspaceWindow() {
     autoHideMenuBar: true,
     hasShadow: true,
     backgroundColor: '#121218',
-    show: true,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -255,8 +382,15 @@ function openWorkspaceWindow() {
 
   workspaceWin.setMenuBarVisibility(false);
   workspaceWin.removeMenu();
+
+  workspaceWin.setBounds({ x: wX, y: wY, width: wWidth, height: wHeight });
+
+  workspaceWin.on('move', scheduleSaveWorkspaceBounds);
+  workspaceWin.on('resize', scheduleSaveWorkspaceBounds);
+
   workspaceWin.loadURL(`http://localhost:${NEXT_DEV_PORT}/chat`);
   workspaceWin.once('ready-to-show', () => {
+    workspaceWin.setBounds({ x: wX, y: wY, width: wWidth, height: wHeight });
     workspaceWin.show();
     workspaceWin.focus();
   });
@@ -266,18 +400,14 @@ function openWorkspaceWindow() {
 }
 
 function createWindow() {
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width, height } = primaryDisplay.workAreaSize;
-  const winWidth = 400;
-  const winHeight = 600;
-  const posX = width - winWidth - 20;
-  const posY = height - winHeight - 20;
+  const { x: posX, y: posY, width: winWidth, height: winHeight } = getAvatarBounds();
 
   win = new BrowserWindow({
     width: winWidth,
     height: winHeight,
     x: posX,
     y: posY,
+    show: false,          // 생성 시 강제 기본위치 튐 방지
     transparent: true,   // 배경 투명화
     frame: false,        // 타이틀바 제거
     alwaysOnTop: true,   // 항상 위에 노출
@@ -288,6 +418,18 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       backgroundThrottling: false
+    }
+  });
+
+  // Windows 투명 창 DWM 위치 버그 방지: 생성 즉시 명시적 setBounds 호출
+  win.setBounds({ x: posX, y: posY, width: winWidth, height: winHeight });
+
+  win.on('move', scheduleSaveAvatarBounds);
+  win.on('resize', scheduleSaveAvatarBounds);
+  win.on('close', () => {
+    if (avatarSaveTimer) clearTimeout(avatarSaveTimer);
+    if (win && !win.isDestroyed() && !win.isMinimized()) {
+      saveWindowBounds('avatar', win.getBounds());
     }
   });
 
@@ -303,9 +445,16 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   win.loadURL(`http://localhost:${NEXT_DEV_PORT}`);
 
+  win.once('ready-to-show', () => {
+    win.setBounds({ x: posX, y: posY, width: winWidth, height: winHeight });
+    win.show();
+    win.focus();
+  });
+
   win.webContents.on('did-finish-load', () => {
-    const [x, y] = win.getPosition();
-    console.log(`[Main] 일렉트론 윈도우 배치 완료: 화면 우측 하단 (x=${x}, y=${y}, 크기: ${winWidth}x${winHeight})`);
+    win.setBounds({ x: posX, y: posY, width: winWidth, height: winHeight });
+    const { x, y, width: curW, height: curH } = win.getBounds();
+    console.log(`[Main] 일렉트론 윈도우 배치 완료: (x=${x}, y=${y}, 크기: ${curW}x${curH})`);
     win.show();
     win.focus();
 
@@ -379,6 +528,14 @@ app.whenReady().then(async () => {
 
 app.on('will-quit', () => {
   console.log('\n[Shutdown] ZENA 종료 중...');
+  try {
+    if (win && !win.isDestroyed()) {
+      saveWindowBounds('avatar', win.getBounds());
+    }
+    if (workspaceWin && !workspaceWin.isDestroyed() && !workspaceWin.isMaximized()) {
+      saveWindowBounds('workspace', workspaceWin.getBounds());
+    }
+  } catch (_) {}
   globalShortcut.unregisterAll();
   stopHermes();
   stopNext();
