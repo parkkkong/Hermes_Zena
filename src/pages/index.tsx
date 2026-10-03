@@ -19,6 +19,8 @@ import { AssistantText } from "@/components/assistantText";
 import { VrmDb } from "@/utils/vrmDb";
 import { ZenaBusEvent, Artifact } from "@/types/workspace";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
+import { isNewChatIntent } from "@/utils/chatCommands";
+
 
 
 
@@ -78,6 +80,10 @@ export default function Home() {
   const busRef = useRef<BroadcastChannel | null>(null);
   const chatLogRef = useRef<Message[]>([]);
   const currentSessionIdRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    chatLogRef.current = chatLog;
+  }, [chatLog]);
   const handleSendChatRef = useRef<((text: string, overrideMessages?: Message[]) => Promise<void>) | null>(null);
   const hasPreloadedInitialModelRef = useRef<boolean>(false);
 
@@ -301,9 +307,23 @@ export default function Home() {
    * 현재 대화를 SQLite에 저장하고 새 대화를 시작합니다.
    */
   const handleSaveAndNewChat = useCallback(async () => {
+    handleCancelChat();
     currentSessionIdRef.current = undefined;
-    if (chatLog.length === 0) {
+    const currentLog = chatLogRef.current.length > 0 ? chatLogRef.current : chatLog;
+    // 안내 문구 표시 (모델 전환 알림과 동일하게 대화창 자막에 표시 후 자동 페이드아웃)
+    const showNewSessionNotice = () => {
+      setAssistantMessage("✨ 대화가 저장되고 새로운 세션이 시작되었습니다");
+      setTimeout(() => {
+        setAssistantMessage((prev) =>
+          prev.includes("새로운 세션이 시작되었습니다") ? "" : prev
+        );
+      }, 3000);
+    };
+
+    if (currentLog.length === 0) {
       setChatLog([]);
+      chatLogRef.current = [];
+      showNewSessionNotice();
       busRef.current?.postMessage({
         type: "SYNC_CHAT_LOG",
         messages: [],
@@ -316,11 +336,12 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: chatLog,
+          messages: currentLog,
         }),
       });
       setChatLog([]);
-      setAssistantMessage("");
+      chatLogRef.current = [];
+      showNewSessionNotice();
       busRef.current?.postMessage({
         type: "SYNC_CHAT_LOG",
         messages: [],
@@ -328,12 +349,14 @@ export default function Home() {
     } catch (e) {
       console.error("세션 저장 실패:", e);
       setChatLog([]);
+      chatLogRef.current = [];
+      showNewSessionNotice();
       busRef.current?.postMessage({
         type: "SYNC_CHAT_LOG",
         messages: [],
       } as ZenaBusEvent);
     }
-  }, [chatLog]);
+  }, [chatLog, handleCancelChat]);
 
   /**
    * 과거 세션의 대화 내용을 불러와서 현재 대화로 이어합니다.
@@ -380,6 +403,14 @@ export default function Home() {
         );
         setChatProcessing(false);
         setAssistantMessage("");
+        return;
+      }
+
+      // [Fast-Path] 새 대화 명령은 설정창의 '새 대화'와 동일하게 세션 보관 후 즉시 초기화!
+      if (isNewChatIntent(cleanText)) {
+        console.log(`[ChatCommand] 새 대화 명령 감지 -> 자동 세션 보관 및 새 대화 시작`);
+        await handleSaveAndNewChat();
+        setChatProcessing(false);
         return;
       }
 

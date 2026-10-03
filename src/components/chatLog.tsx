@@ -90,7 +90,7 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
     }, 60);
 
     try {
-      if (messages.length > 0 && onSaveAndNewChat) {
+      if (onSaveAndNewChat) {
         await onSaveAndNewChat();
       }
     } catch (e) {

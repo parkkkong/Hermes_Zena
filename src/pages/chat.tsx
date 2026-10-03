@@ -8,6 +8,8 @@ import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
 import { TopNavbar } from "@/components/workspace/TopNavbar";
 import { getChatResponseStream } from "@/features/chat/openAiChat";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
+import { isNewChatIntent } from "@/utils/chatCommands";
+
 
 
 
@@ -403,8 +405,20 @@ if __name__ == "__main__":
     }
   }, []);
 
-  // 새 대화
-  const handleNewChat = () => {
+  // 새 대화 (현재 대화가 있으면 자동 SQLite 보관 후 초기화)
+  const handleNewChat = async () => {
+    if (messages.length > 0) {
+      try {
+        await fetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages }),
+        });
+        fetchSessions();
+      } catch (e) {
+        console.error("세션 저장 실패:", e);
+      }
+    }
     setMessages([]);
     setCurrentSessionId(null);
     currentSessionIdRef.current = null;
@@ -499,6 +513,13 @@ if __name__ == "__main__":
     if (directAction) {
       console.log(`[MediaControl/Chat] 조용한 직통 제어 실행: ${directAction}`);
       await triggerMediaControl(directAction);
+      return;
+    }
+
+    // [Fast-Path] 새 대화 명령은 세션 보관 후 즉각 초기화!
+    if (isNewChatIntent(text)) {
+      console.log(`[ChatCommand/Chat] 새 대화 명령 감지 -> 새 대화 실행`);
+      await handleNewChat();
       return;
     }
 
