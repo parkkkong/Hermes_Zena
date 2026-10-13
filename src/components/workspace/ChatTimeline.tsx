@@ -2,17 +2,13 @@ import React, { useRef, useEffect, useState } from "react";
 import { Message } from "@/features/messages/messages";
 import { Artifact } from "@/types/workspace";
 
+import { cleanDisplayMessage } from "@/utils/textSanitizer";
+
 /**
- * 감정/행동 태그([neutral], [happy], [relaxed] 등) 및 스트리밍 미완성 태그([neut...) 실시간 정제
+ * 감정/행동 태그([neutral], [happy] 등), 지문/의태어(*미소*, (웃음) 등) 및 스트리밍 미완성 태그 실시간 정제
  */
-export const cleanEmotionTags = (text: string): string => {
-  if (!text) return "";
-  return text
-    // 1. [happy], [neutral] 등 감정 태그 제거 (뒤에 마크다운 URL '('이 오는 링크는 제외)
-    .replace(/\[(neutral|happy|sad|angry|relaxed|surprised|thinking|[a-zA-Z]+)\](?!\()/gi, "")
-    // 2. 스트리밍 청크 끝부분에 아직 닫히지 않은 미완성 감정 태그 제거 (예: '[neut' 등)
-    .replace(/\[[a-zA-Z]*$/g, "")
-    .trimStart();
+export const cleanEmotionTags = (text: string, isStreaming = false): string => {
+  return cleanDisplayMessage(text, isStreaming);
 };
 
 type Props = {
@@ -84,7 +80,7 @@ export const ChatTimeline = ({
 
   // 텍스트에서 코드 블록(```language ... ```) 감지 및 분리 렌더러
   const renderMessageContent = (rawContent: string, msgIndex: number) => {
-    const content = cleanEmotionTags(rawContent);
+    const content = cleanEmotionTags(rawContent, msgIndex === 9999);
     const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
     const parts: React.ReactNode[] = [];
     let lastIndex = 0;

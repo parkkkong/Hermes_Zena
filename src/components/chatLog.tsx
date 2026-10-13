@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Message } from "@/features/messages/messages";
 import { TextButton } from "./textButton";
+import { cleanDisplayMessage } from "@/utils/textSanitizer";
 
 type SessionMeta = {
   id: string;
@@ -360,11 +361,10 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
 const Chat = ({ role, message }: { role: string; message: string }) => {
   const isAssistant = role === "assistant";
 
-  // URL 하이퍼링크 및 표정 태그 정제
+  // URL 하이퍼링크 및 표정/의태어 태그 정제
   const renderMessageWithLinks = (text: string) => {
     const urlRegex = /(https?:\/\/[^\s]+)/g;
-    // 표정 태그 [happy], [relaxed] 등 제거
-    const cleanText = text.replace(/\[(neutral|happy|sad|angry|relaxed|surprised|thinking|[a-zA-Z]+)\]/gi, "").trim();
+    const cleanText = cleanDisplayMessage(text);
 
     return cleanText.split(urlRegex).map((part, i) => {
       if (part.match(urlRegex)) {

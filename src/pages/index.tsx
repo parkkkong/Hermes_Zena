@@ -19,7 +19,9 @@ import { AssistantText } from "@/components/assistantText";
 import { VrmDb } from "@/utils/vrmDb";
 import { ZenaBusEvent, Artifact } from "@/types/workspace";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
-import { isNewChatIntent } from "@/utils/chatCommands";
+import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
+import { triggerMonitorOff } from "@/utils/systemControl";
+import { cleanDisplayMessage, cleanTtsSpeech } from "@/utils/textSanitizer";
 
 
 
@@ -414,6 +416,17 @@ export default function Home() {
         return;
       }
 
+      // [Fast-Path] 모니터 끄기 명령은 디스플레이 절전 스크립트를 조용히 즉각 실행!
+      if (isMonitorOffIntent(cleanText)) {
+        console.log(`[SystemControl] 모니터 끄기 명령 감지 -> 디스플레이 화면 끄기 실행`);
+        triggerMonitorOff().catch((err) =>
+          console.error("모니터 끄기 에러:", err)
+        );
+        setChatProcessing(false);
+        setAssistantMessage("");
+        return;
+      }
+
 
       setChatProcessing(true);
       setAssistantMessage("");
@@ -531,20 +544,10 @@ export default function Home() {
             delta: value,
           } as ZenaBusEvent);
 
-          // 1. 미완성 태그([...)가 문자열 끝에 있는지 확인하여 타이핑 유예
-          const lastOpenBracket = receivedMessage.lastIndexOf("[");
-          const lastCloseBracket = receivedMessage.lastIndexOf("]");
-          if (lastOpenBracket > lastCloseBracket) {
-            // 태그가 열렸지만 닫히지 않았으므로, 닫힐 때까지 이 덩어리는 처리하지 않음
-            continue;
-          }
-
-          // 2. 모든 완성된 태그 처리 및 제거
-          let cleanText = receivedMessage;
-          const tagMatches = cleanText.match(/\[(.*?)\]/g);
-          
+          // 1. 모든 완성된 태그 처리 (미디어 액션, 감정 표정)
+          const tagMatches = receivedMessage.match(/\[(.*?)\]/g);
           if (tagMatches) {
-            tagMatches.forEach(tag => {
+            tagMatches.forEach((tag) => {
               const rawTag = tag.replace(/[\[\]]/g, "").trim();
 
               // 미디어 액션 태그 처리 (예: action:media_next)
@@ -560,10 +563,11 @@ export default function Home() {
                 currentEmotion = rawTag;
                 emotionApplied = true;
               }
-              cleanText = cleanText.replace(tag, "");
             });
           }
-          cleanText = cleanText.trim();
+
+          // 2. 대화창 표시용 텍스트 정제 (태그, 의태어, 표정 지문 필터링 + 스트리밍 미완성 유예)
+          const cleanText = cleanDisplayMessage(receivedMessage, true);
 
 
           // 3. 새로 들어온 순수 텍스트만 타이핑 효과 적용
@@ -612,11 +616,10 @@ export default function Home() {
         setChatProcessing(false);
         abortControllerRef.current = null;
 
-        // 중지된 시점까지 타이핑/수신된 텍스트 추출 (미완성 감정 태그 제거)
-        const interruptedMessage = (
-          displayedMessage ||
-          receivedMessage.replace(/\[(.*?)\]/g, "")
-        ).trim();
+        // 중지된 시점까지 타이핑/수신된 텍스트 추출 (미완성 감정 태그 및 지문 제거)
+        const interruptedMessage = cleanDisplayMessage(
+          displayedMessage || receivedMessage
+        );
 
         if (interruptedMessage) {
           setAssistantMessage(interruptedMessage);
@@ -685,8 +688,8 @@ export default function Home() {
         return;
       }
 
-      // 최종 대화 로그 저장 (태그 제거)
-      const finalCleanMessage = receivedMessage.replace(/\[(.*?)\]/g, "").trim();
+      // 최종 대화 로그 저장 (태그 및 의태어/표정 지문 제거)
+      const finalCleanMessage = cleanDisplayMessage(receivedMessage);
 
       const messageLogAssistant: Message[] = [
         ...messageLog,
@@ -726,10 +729,9 @@ export default function Home() {
         } as ZenaBusEvent);
       }
 
-      // 3D 아바타 음성 발화: 최대 3문장까지 브리핑
-      let summaryTts = finalCleanMessage;
-      // 마크다운 코드블록이나 불필요 기호 제거 후 문장 추출
-      const cleanSummary = finalCleanMessage.replace(/```[\s\S]*?```/g, "").trim();
+      // 3D 아바타 음성 발화: 지문, 의태어, 코드, 마크다운 기호, 이모지 등을 배제하고 순수 대사만 최대 3문장까지 브리핑
+      const cleanSummary = cleanTtsSpeech(finalCleanMessage);
+      let summaryTts = cleanSummary;
       const sentences = cleanSummary
         .split(/(?<=[.?!])\s+|\n+/)
         .map((s) => s.trim())

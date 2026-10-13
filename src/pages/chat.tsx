@@ -8,7 +8,8 @@ import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
 import { TopNavbar } from "@/components/workspace/TopNavbar";
 import { getChatResponseStream } from "@/features/chat/openAiChat";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
-import { isNewChatIntent } from "@/utils/chatCommands";
+import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
+import { triggerMonitorOff } from "@/utils/systemControl";
 
 
 
@@ -520,6 +521,13 @@ if __name__ == "__main__":
     if (isNewChatIntent(text)) {
       console.log(`[ChatCommand/Chat] 새 대화 명령 감지 -> 새 대화 실행`);
       await handleNewChat();
+      return;
+    }
+
+    // [Fast-Path] 모니터 끄기 명령은 디스플레이 절전 스크립트를 조용히 즉각 실행!
+    if (isMonitorOffIntent(text)) {
+      console.log(`[SystemControl/Chat] 모니터 끄기 명령 감지 -> 디스플레이 화면 끄기 실행`);
+      await triggerMonitorOff();
       return;
     }
 

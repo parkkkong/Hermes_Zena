@@ -18,6 +18,7 @@ declare global {
   interface Window {
     electronAPI?: {
       mediaControl?: (action: string) => Promise<{ success: boolean; output?: string; error?: string }>;
+      turnOffMonitor?: () => Promise<{ success: boolean; output?: string; error?: string }>;
       onFocusInput?: (callback: () => void) => () => void;
       [key: string]: any;
     };

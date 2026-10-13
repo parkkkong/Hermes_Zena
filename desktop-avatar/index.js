@@ -691,6 +691,39 @@ ipcMain.handle('media-control', async (_event, action) => {
   });
 });
 
+// 시스템 모니터(화면) 끄기 IPC 핸들러
+ipcMain.handle('turn-off-monitor', async () => {
+  const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'monitor_off.ps1');
+
+  return new Promise((resolve) => {
+    const ps = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+      { windowsHide: true }
+    );
+
+    let stdout = '';
+    let stderr = '';
+    ps.stdout.on('data', (d) => { stdout += d.toString(); });
+    ps.stderr.on('data', (d) => { stderr += d.toString(); });
+
+    ps.on('close', (code) => {
+      if (code === 0) {
+        console.log(`[Electron System] 모니터 끄기 성공 (${stdout.trim()})`);
+        resolve({ success: true, output: stdout.trim() });
+      } else {
+        console.error(`[Electron System] 모니터 끄기 실패 (code ${code}):`, stderr);
+        resolve({ success: false, error: stderr });
+      }
+    });
+
+    ps.on('error', (err) => {
+      console.error('[Electron System] 프로세스 에러:', err);
+      resolve({ success: false, error: err.message });
+    });
+  });
+});
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });

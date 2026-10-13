@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { cleanDisplayMessage } from "@/utils/textSanitizer";
 
 export const AssistantText = ({ 
   message, 
@@ -55,7 +56,7 @@ export const AssistantText = ({
   // URL을 하이퍼링크로 변환하는 함수
   const renderMessageWithLinks = (text: string) => {
     const urlRegex = /(https?:\/\/[^\s]+)/g;
-    const cleanText = text.replace(/\[([a-zA-Z]*?)\]/g, "");
+    const cleanText = cleanDisplayMessage(text);
     
     return cleanText.split(urlRegex).map((part, i) => {
       if (part.match(urlRegex)) {
