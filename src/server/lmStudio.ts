@@ -21,67 +21,116 @@ const KNOWN_LM_MODELS: Record<string, string> = {
   "qwen-coder": "qwen/qwen3-coder-30b",
 };
 
-// config.yaml에서 모델 경로 및 프로바이더 파싱
+export function getHermesConfigPath(): string {
+  const localAppData = process.env.LOCALAPPDATA || "C:\\Users\\zenabyss\\AppData\\Local";
+  const zenaConfig = path.join(localAppData, "hermes", "profiles", "zena", "config.yaml");
+  if (fs.existsSync(zenaConfig)) {
+    return zenaConfig;
+  }
+  return path.join(localAppData, "hermes", "config.yaml");
+}
+
+// config.yaml에서 모델 경로 및 프로바이더 파싱 (루트 및 zena 프로필 모두 탐색)
 export function getModelTargetFromConfig(modelId: string): { target: string; provider?: string } {
   try {
-    const configPath = path.join(
-      process.env.LOCALAPPDATA || "C:\\Users\\zenabyss\\AppData\\Local",
-      "hermes",
-      "config.yaml"
-    );
-    if (!fs.existsSync(configPath)) {
+    const localAppData = process.env.LOCALAPPDATA || "C:\\Users\\zenabyss\\AppData\\Local";
+    const zenaConfig = path.join(localAppData, "hermes", "profiles", "zena", "config.yaml");
+    const rootConfig = path.join(localAppData, "hermes", "config.yaml");
+
+    const candidateFiles = [zenaConfig, rootConfig].filter((p) => fs.existsSync(p));
+    if (candidateFiles.length === 0) {
       return { target: modelId };
     }
 
-    const content = fs.readFileSync(configPath, "utf-8");
-    const lines = content.split(/\r?\n/);
-
-    // 1. aliases 섹션 확인
-    let inAliases = false;
     let aliasTarget = "";
-    for (const line of lines) {
-      if (/^\s*aliases:\s*$/.test(line)) {
-        inAliases = true;
-        continue;
-      }
-      if (inAliases) {
-        if (/^\S/.test(line)) {
-          inAliases = false;
-        } else {
-          const match = line.trim().match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
-          if (match && match[1].toLowerCase() === modelId.toLowerCase()) {
-            aliasTarget = match[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-            break;
-          }
-        }
-      }
-    }
-
-    // 2. model_routes에서 provider 확인
-    let inModelRoutes = false;
     let provider = "";
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (/model_routes:\s*$/.test(line)) {
-        inModelRoutes = true;
-        continue;
-      }
-      if (inModelRoutes) {
-        if (/^\s{0,6}\S/.test(line) && !line.includes("model_routes")) {
-          inModelRoutes = false;
+    const lowerId = modelId.toLowerCase();
+
+    for (const filePath of candidateFiles) {
+      const content = fs.readFileSync(filePath, "utf-8");
+      const lines = content.split(/\r?\n/);
+
+      // 1. aliases 섹션 확인
+      let inAliases = false;
+      let inModelAliases = false;
+      let currentModelAliasKey = "";
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const currentIndent = line.search(/\S/);
+
+        // A. model_aliases: (최상위)
+        if (/^model_aliases:\s*$/.test(trimmed) && currentIndent === 0) {
+          inModelAliases = true;
+          inAliases = false;
           continue;
         }
-        const routeMatch = line.trim().match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
-        if (routeMatch && routeMatch[1].toLowerCase() === modelId.toLowerCase()) {
-          for (let j = i + 1; j < Math.min(i + 10, lines.length); j++) {
-            const subLine = lines[j].trim();
-            if (subLine.startsWith("provider:")) {
-              provider = subLine.split(":")[1].replace(/^["']|["']$/g, "").trim();
+
+        if (inModelAliases) {
+          if (currentIndent === 0) {
+            inModelAliases = false;
+            currentModelAliasKey = "";
+          } else {
+            const aliasHeaderMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
+            if (aliasHeaderMatch) {
+              currentModelAliasKey = aliasHeaderMatch[1].toLowerCase();
+              continue;
+            }
+            if (currentModelAliasKey === lowerId) {
+              const modelMatch = trimmed.match(/^model:\s*(.+)$/);
+              if (modelMatch && !aliasTarget) {
+                aliasTarget = modelMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+              }
+              const provMatch = trimmed.match(/^provider:\s*(.+)$/);
+              if (provMatch && !provider) {
+                provider = provMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+              }
+            }
+            continue;
+          }
+        }
+
+        // B. aliases: (model.aliases 또는 최상위)
+        if (/^\s*aliases:\s*$/.test(line)) {
+          inAliases = true;
+          continue;
+        }
+        if (inAliases) {
+          if (/^\S/.test(line)) {
+            inAliases = false;
+          } else {
+            const match = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
+            if (match && match[1].toLowerCase() === lowerId && !aliasTarget) {
+              aliasTarget = match[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+            }
+          }
+        }
+
+        // C. model_routes:
+        if (/model_routes:\s*$/.test(line)) {
+          for (let j = i + 1; j < Math.min(i + 50, lines.length); j++) {
+            const routeLine = lines[j];
+            const routeTrim = routeLine.trim();
+            if (/^\s{0,4}\S/.test(routeLine) && !routeTrim.startsWith("#") && !routeLine.includes("model_routes")) {
               break;
+            }
+            const rMatch = routeTrim.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
+            if (rMatch && rMatch[1].toLowerCase() === lowerId) {
+              for (let k = j + 1; k < Math.min(j + 8, lines.length); k++) {
+                const sub = lines[k].trim();
+                if (sub.startsWith("provider:") && !provider) {
+                  provider = sub.split(":")[1].replace(/^["']|["']$/g, "").trim();
+                  break;
+                }
+              }
             }
           }
         }
       }
+
+      if (aliasTarget && provider) break;
     }
 
     return { target: aliasTarget || modelId, provider };

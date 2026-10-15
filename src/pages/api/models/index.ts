@@ -94,14 +94,24 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
   };
 }
 
-// config.yaml에서 model.aliases 블록만 정확히 파싱 (주석 및 model_aliases 제외)
+// config.yaml에서 model.aliases 블록 및 최상위 model_aliases 블록 파싱 (주석 제외)
 function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
   const lines = yamlText.split(/\r?\n/);
   const aliases: Record<string, string> = {};
+
+  // 1. model: 아래의 aliases: 섹션 탐색 상태
   let inModel = false;
   let modelIndent = 0;
-  let inAliases = false;
-  let aliasesIndent = 0;
+  let inModelSubAliases = false;
+  let modelSubAliasesIndent = 0;
+
+  // 2. 최상위 aliases: 섹션 탐색 상태
+  let inRootAliases = false;
+  let rootAliasesIndent = 0;
+
+  // 3. 최상위 model_aliases: 섹션 탐색 상태 (하위 구조: alias -> model: target)
+  let inModelAliases = false;
+  let currentModelAliasKey = "";
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -112,7 +122,69 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
 
     const currentIndent = line.search(/\S/);
 
-    // 1. 최상위/부모 model: 섹션 진입 검사
+    // [A] 최상위 model_aliases: 섹션 감지 (들여쓰기 0)
+    if (/^model_aliases:\s*$/.test(trimmed) && currentIndent === 0) {
+      inModelAliases = true;
+      inModel = false;
+      inModelSubAliases = false;
+      inRootAliases = false;
+      continue;
+    }
+
+    if (inModelAliases) {
+      if (currentIndent === 0) {
+        // 최상위 다른 키로 빠져나감
+        inModelAliases = false;
+        currentModelAliasKey = "";
+      } else {
+        // model_aliases 하위 항목 파싱
+        // 예: "coder:" (들여쓰기 2)
+        //       "model: qwen/qwen3-coder-30b" (들여쓰기 4)
+        const aliasHeaderMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
+        if (aliasHeaderMatch) {
+          currentModelAliasKey = aliasHeaderMatch[1];
+          continue;
+        }
+
+        if (currentModelAliasKey) {
+          const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
+          if (modelTargetMatch) {
+            let val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+            if (val) {
+              aliases[currentModelAliasKey] = val;
+            }
+          }
+        }
+        continue;
+      }
+    }
+
+    // [B] 최상위 aliases: 섹션 감지 (들여쓰기 0)
+    if (/^aliases:\s*$/.test(trimmed) && currentIndent === 0) {
+      inRootAliases = true;
+      rootAliasesIndent = currentIndent;
+      inModel = false;
+      inModelSubAliases = false;
+      continue;
+    }
+
+    if (inRootAliases) {
+      if (currentIndent <= rootAliasesIndent) {
+        inRootAliases = false;
+      } else {
+        const entry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
+        if (entry) {
+          const key = entry[1];
+          let val = entry[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+          if (val && !val.endsWith(":")) {
+            aliases[key] = val;
+          }
+        }
+        continue;
+      }
+    }
+
+    // [C] model: 블록 내부의 aliases: 파싱
     if (!inModel) {
       const modelMatch = line.match(/^(\s*)model:\s*$/);
       if (modelMatch) {
@@ -122,11 +194,10 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
       continue;
     }
 
-    // 2. model 섹션 범위를 벗어났는지 확인 (현재 들여쓰기가 model 들여쓰기 이하인 경우)
+    // model 블록 범위를 벗어났는지 확인
     if (currentIndent <= modelIndent) {
       inModel = false;
-      inAliases = false;
-      // 새로운 model: 섹션 시작인지 재확인
+      inModelSubAliases = false;
       const modelMatch = line.match(/^(\s*)model:\s*$/);
       if (modelMatch) {
         inModel = true;
@@ -135,30 +206,28 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
       continue;
     }
 
-    // 3. model 블록 내부에서 aliases: 섹션 탐색 (model_aliases 등은 절대 매칭되지 않음)
-    if (!inAliases) {
+    // model 블록 내부에서 aliases: 섹션 탐색
+    if (!inModelSubAliases) {
       const aliasMatch = line.match(/^(\s+)aliases:\s*$/);
       if (aliasMatch) {
-        inAliases = true;
-        aliasesIndent = aliasMatch[1].length;
+        inModelSubAliases = true;
+        modelSubAliasesIndent = aliasMatch[1].length;
       }
       continue;
     }
 
-    // 4. aliases 블록 범위를 벗어났는지 확인
-    if (currentIndent <= aliasesIndent) {
-      inAliases = false;
+    // model.aliases 범위를 벗어났는지 확인
+    if (currentIndent <= modelSubAliasesIndent) {
+      inModelSubAliases = false;
       continue;
     }
 
-    // 5. aliases 엔트리 파싱 (예: "spacebunny: openrouter/stealth/space-bunny-alpha")
-    const entry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
-    if (entry) {
-      const key = entry[1];
-      let val = entry[2].replace(/^["']|["']$/g, "").trim();
-      // 인라인 주석 제거
-      val = val.split(/\s+#/)[0].trim();
-      if (val) {
+    // model.aliases 엔트리 파싱
+    const subEntry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
+    if (subEntry) {
+      const key = subEntry[1];
+      let val = subEntry[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+      if (val && !val.endsWith(":")) {
         aliases[key] = val;
       }
     }
@@ -167,25 +236,33 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
   return aliases;
 }
 
+// 기본 권장 별칭 화이트리스트 (설정이나 게이트웨이 어디서도 별칭을 못 찾았을 때의 안전 폴백)
+const DEFAULT_KNOWN_ALIASES = ["solar", "qwen", "gemma", "coder"];
+
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<Data>
 ) {
   try {
-    const configPath = path.join(
-      process.env.LOCALAPPDATA || "C:\\Users\\zenabyss\\AppData\\Local",
-      "hermes",
-      "config.yaml"
-    );
+    const localAppData = process.env.LOCALAPPDATA || "C:\\Users\\zenabyss\\AppData\\Local";
+    const zenaConfigPath = path.join(localAppData, "hermes", "profiles", "zena", "config.yaml");
+    const rootConfigPath = path.join(localAppData, "hermes", "config.yaml");
 
     let parsedAliases: Record<string, string> = {};
 
-    if (fs.existsSync(configPath)) {
-      const content = fs.readFileSync(configPath, "utf-8");
-      parsedAliases = parseModelAliasesFromConfig(content);
+    // 1. 루트 config.yaml의 별칭을 베이스로 로드
+    if (fs.existsSync(rootConfigPath)) {
+      const rootContent = fs.readFileSync(rootConfigPath, "utf-8");
+      parsedAliases = { ...parsedAliases, ...parseModelAliasesFromConfig(rootContent) };
     }
 
-    // 만약 사용자가 config.yaml에 등록한 별칭(aliases)이 있다면 별칭 모델만 리스팅!
+    // 2. zena 프로필의 config.yaml에 등록된 별칭이 있다면 병합/오버라이드
+    if (fs.existsSync(zenaConfigPath)) {
+      const zenaContent = fs.readFileSync(zenaConfigPath, "utf-8");
+      parsedAliases = { ...parsedAliases, ...parseModelAliasesFromConfig(zenaContent) };
+    }
+
+    // 사용자가 config.yaml에 등록한 별칭(aliases)이 있다면 별칭 모델만 리스팅!
     const aliasKeys = Object.keys(parsedAliases);
     if (aliasKeys.length > 0) {
       const models: ModelOption[] = aliasKeys.map((alias) => {
@@ -202,7 +279,8 @@ export default async function handler(
       return res.status(200).json({ models });
     }
 
-    // 별칭이 아직 등록되어 있지 않은 경우에만 Gateway 원본 모델 목록 폴백
+    // 3. 파일 파싱에서 별칭을 못 찾은 경우 게이트웨이 호출하되,
+    // 무차별 노출이 아니라 DEFAULT_KNOWN_ALIASES 화이트리스트에 부합하는 별칭만 선별 리스팅!
     const response = await fetch("http://localhost:8643/p/zena/v1/models", {
       headers: {
         Authorization: "Bearer zena-local-api-key-2026",
@@ -215,9 +293,11 @@ export default async function handler(
 
     const json = await response.json();
     const rawList: Array<{ id: string; root: string }> = json.data || [];
-    const filtered = rawList.filter((m) => m.id !== "zena");
+    
+    // 별칭 화이트리스트 필터링: 임의의 직결 라우트(gemini, claude, gpt 등)는 제외하고 별칭만 노출
+    const filtered = rawList.filter((m) => DEFAULT_KNOWN_ALIASES.includes(m.id.toLowerCase()));
 
-    const models: ModelOption[] = filtered.map((m) => {
+    const models: ModelOption[] = (filtered.length > 0 ? filtered : rawList.slice(0, 4)).map((m) => {
       const formatted = formatAliasName(m.id, m.root || m.id);
       return {
         id: m.id,
@@ -230,13 +310,13 @@ export default async function handler(
     res.status(200).json({ models });
   } catch (error) {
     console.error("Failed to load model aliases / gateway models:", error);
-    // 긴급 폴백
+    // 긴급 폴백: 등록된 기본 4대 별칭만 리턴
     res.status(200).json({
       models: [
         { id: "solar", name: "☀️ solar (Upstage Solar Mini 4)", root: "openrouter/upstage/solar-mini4" },
         { id: "qwen", name: "🖥️ qwen (LM Studio Qwen 3.8 27B)", root: "lmstudio/qwen/qwen3.8-27b" },
         { id: "gemma", name: "💎 gemma (LM Studio Gemma 4 26B)", root: "lmstudio/google/gemma-4-26b-a4b" },
-        { id: "spacebunny", name: "🐰 spacebunny (OpenRouter Space Bunny)", root: "openrouter/stealth/space-bunny-alpha" },
+        { id: "coder", name: "💻 coder (LM Studio Qwen Coder 30B)", root: "lmstudio/qwen/qwen3-coder-30b" },
       ],
     });
   }

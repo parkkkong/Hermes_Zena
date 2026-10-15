@@ -1,67 +1,49 @@
 # 📋 Session Handoff Document
 
-- **세션 일시:** 2026-10-14 01:40 (KST)
+- **세션 일시:** 2026-10-15 22:25 (KST)
 - **프로젝트:** Hermes_Zena (`d:\GitHub\Hermes_Zena`)
 - **작성 에이전트:** 제나 (ZENA / INTP 공대언니)
-- **최신 Git 커밋:** `dbcd910` (`main` 브랜치 푸시 완료)
-
-> 📖 **상세 분석·결정 근거·전체 백로그는 [`docs/upgrade_plan_tts_agent.md`](docs/upgrade_plan_tts_agent.md) 참조.**
 
 ---
 
 ## 1. 이번 세션에서 완료된 주요 작업 & 성과
-* [x] **아이유 RVC v2 모델 (`IUs_KLM.pth` + `IUs_KLM.index`) 환경 격리 구축:**
-  * 기존 시스템 Python(3.14) 및 글로벌 uv 캐시와의 충돌을 원천 차단하기 위해 `cpython-3.11` 64-bit 독립 바이너리 기반 워크스페이스 전용 [`.venv`](.venv) 생성
-  * PyTorch CUDA 12.4 (`torch==2.6.0+cu124`), C ABI 호환용 `numpy<2` (`1.26.4`), `setuptools<70` (`69.5.1`) 고정
-  * 고속 RVC 추론 라이브러리(`infer_rvc_python` + `RMVPE+` 보컬 피치 추정 엔진) 설치 완료
-* [x] **초경량 RVC 로컬 변환 마이크로서비스 ([`scripts/rvc_server.py`](scripts/rvc_server.py)):**
-  * FastAPI 기반 포트 `8002` 상주 (모델 가중치 및 피치 엔진 VRAM 상주로 호출 시 로드 딜레이 0초)
-  * `/health` 헬스체크 및 `/convert` 오디오 변환 엔드포인트 제공 (WAV 바이너리 반환)
-  * 실측 결과: 1~2초대 변환 완료 (VRAM < 1GB 점유)
-* [x] **Next.js TTS 파이프라인 통합 ([`src/pages/api/tts.ts`](src/pages/api/tts.ts)):**
-  * `Edge-TTS (ko-KR-SunHi)` ➡️ `로컬 RVC 서버 (IU 변환)` ➡️ `data:audio/wav;base64,...` 반환
-  * **무중단 Fallback 탑재:** RVC 서버 미구동/에러/타임아웃 시 즉시 원본 Edge-TTS(MP3)로 자동 폴백
-  * 종단간(E2E) 테스트 완료: Next.js API 호출 시 정상적으로 변환된 WAV Base64 반환 및 Three.js 립싱크 호환 확인
-* [x] **원클릭 실행 스크립트 정비:**
-  * [`실행하기_RVC서버.bat`](실행하기_RVC서버.bat): RVC 서버 단독 기동
-  * [`실행하기_3D아바타.bat`](실행하기_3D아바타.bat) & [`실행하기_워크스페이스.bat`](실행하기_워크스페이스.bat): 아바타 실행 시 RVC 서버(8002) 미구동 감지 시 백그라운드로 자동 기동
-* [x] **GitHub 원격 저장소 동기화 (`main` 브랜치 푸시 완료):**
-  * 100MB 초과 대용량 가중치(`rmvpe.pt`) 및 `.venv/`는 [`.gitignore`](.gitignore)에 등록
-  * RVC 서버 코드, 통합 TTS API, 런처 배치 파일, 모델 가중치(`IUs_KLM.pth`, `IUs_KLM.index`), 계획 문서 커밋 및 푸시 완료
+* [x] **Hermes 게이트웨이(포트 8643) 복구 및 무중단 자동 시작 구축:**
+  * 이전 게이트웨이 비정상 종료(ungraceful shutdown)로 인한 포트 8643 불통(`ECONNREFUSED`) 원인 규명
+  * 호스트 게이트웨이(`hermes -p default gateway`) 기동 및 Windows 시작프로그램(`Startup/Hermes_Gateway.vbs`) 자동 등록 완료
+  * [`실행하기_3D아바타.bat`](실행하기_3D아바타.bat) 및 [`실행하기_워크스페이스.bat`](실행하기_워크스페이스.bat)에 8643 포트 자동 감지 및 백그라운드 론칭 로직 추가 (RVC 서버와 나란히 자동 기동)
+* [x] **Hermes 프로필 및 론칭 체계 `zena` 고정:**
+  * 사용자가 터미널 등 어디서든 `hermes`를 칠 때 무조건 `-p zena`로 동작하도록 시스템 사용자 환경변수 `HERMES_PROFILE=zena` 영구 등록
+  * Hermes CLI sticky profile을 `zena`로 확정 (`hermes profile use zena`)
+  * `zena` 전용 래퍼 에일리어스(`zena.bat`) 정상 작동 확인
+* [x] **VRAM 로컬 LLM (LM Studio 1234 포트) 연동 검증 및 프록시 확인:**
+  * RTX 3090 Ti (24GB VRAM) 상에 상주 중인 LM Studio(`google/gemma-4-26b-a4b`, `qwen/qwen3.8-27b` 등)와 `zena` 프로필 직결
+  * Next.js `/hermes/zena/v1/chat/completions` 프록시를 통해 실제 로컬 모델 추론(Response: `[happy]안녕! 반가워!`) 성공
+* [x] **설정 모델 목록 별칭(Aliases) 엄격 필터링 및 동기화 구현:**
+  * 설정 창 드롭다운에 게이트웨이 내부 라우팅 키(Gemini, Claude, GPT 등)가 무차별 노출되던 문제 해결
+  * 루트 `config.yaml`과 `zena` 프로필 `config.yaml`을 계층적으로 병합하고 `model.aliases` 및 최상위 `model_aliases` 모두 완벽 파싱 지원
+  * 등록된 4대 별칭(`solar`, `qwen`, `gemma`, `coder`)만 깔끔하게 리스팅되도록 가드레일 확립
+  * 앱 부팅(마운트), 창 포커스(`window.focus`), 20초 주기 백그라운드 폴링의 3중 실시간 동기화 파이프라인 검증 완료
 
 ---
 
 ## 2. 변경/생성된 주요 파일 목록
-* `scripts/rvc_server.py`: (신규) FastAPI 기반 RVC 음성 변환 서버
-* `실행하기_RVC서버.bat`: (신규) RVC 서버 단독 실행 배치 스크립트
-* `src/pages/api/tts.ts`: (수정) Edge-TTS + RVC 변환 연동 및 폴백 로직 추가
-* `실행하기_3D아바타.bat`: (수정) RVC 서버 자동 기동 검사 연동
-* `실행하기_워크스페이스.bat`: (수정) RVC 서버 자동 기동 검사 연동
-* `.gitignore`: (수정) `rmvpe.pt`, `.venv/`, `__pycache__/` 제외 룰 추가
-* `docs/upgrade_plan_tts_agent.md`: 전체 업그레이드 기획 및 백로그 문서
-* `session_handoff.md`: 현재 세션 인계 문서
+* `실행하기_워크스페이스.bat`: (수정) Hermes Gateway 8643 포트 미구동 시 자동 백그라운드 기동 추가
+* `실행하기_3D아바타.bat`: (수정) Hermes Gateway 8643 포트 미구동 시 자동 백그라운드 기동 추가
+* `src/server/lmStudio.ts`: (수정) 루트 및 프로필 양방향 설정 탐색으로 타겟 모델 매핑 정밀화
+* `src/pages/api/models/index.ts`: (수정) 별칭 계층형 병합 파서 및 별칭 전용 엄격 화이트리스트 필터링 구현
+* `session_handoff.md`: (수정) 현재 세션 인계 문서 갱신
 
 ---
 
 ## 3. 트러블슈팅 및 Gotchas (해결된 이슈들)
-* **Python 3.14 / 3.12 빌드 이슈:** `pyworld` C++ 컴파일 실패 및 `faiss-cpu` 호환성 문제 ➡️ `cpython-3.11` 64-bit로 확정하여 사전 컴파일된 바이너리 휠로 해결.
-* **numpy 2.x ABI 불일치:** `pyworld`에서 `ValueError: numpy.dtype size changed` 발생 ➡️ `numpy<2` (`numpy==1.26.4`) 고정으로 해결.
-* **pkg_resources 누락:** setuptools 84에서 제거된 이슈 ➡️ `setuptools<70` (`69.5.1`)로 해결.
-* **PyTorch CUDA 덮어쓰기:** pip 의존성 해결 시 CPU용 torch로 교체되는 현상 ➡️ `--extra-index-url https://download.pytorch.org/whl/cu124`로 `torch==2.6.0+cu124` 강제 고정.
-* **GitHub 100MB 단일 파일 제한:** `rmvpe.pt`(173MB) 자동 다운로드 파일이 푸시를 막는 문제 ➡️ `.gitignore`에 등록하여 배제.
+* **Gateway Multi-profile Multiplexing:** Hermes 구조상 `zena` 프로필 단독으로 `gateway start`를 직접 호출하면 `Profile 'zena' does not get a gateway of its own` 에러가 발생함. 반드시 호스트 게이트웨이(`hermes -p default gateway run/start`)로 구동해야 모든 하위 프로필(`/p/zena`, `/p/qwen` 등)이 단일 8643 포트에 자동 멀티플렉싱됨.
+* **Ungraceful Exit Lock 잔류:** 게이트웨이가 비정상 종료되면 `gateway_state.json`에 stale 상태가 남아 포트 리슨이 풀림. `hermes -p default gateway start`를 통해 direct spawn으로 복구함.
 
 ---
 
 ## 4. 🎯 다음 세션에서 바로 이어갈 To-Do (우선순위순)
-1. [ ] **BG-1~3 (백그라운드 에이전트 기반 마련):**
-   * Hermes 게이트웨이 `/v1/runs` 요청/응답 바디 스키마 실측 확인
-   * 백그라운드 전용 `worker` 프로필 생성 (`%LOCALAPPDATA%\hermes\profiles\worker\config.yaml`)
-   * `zena` 프로필에 `delegation` 툴셋 추가하여 백그라운드 작업 위임 가능하게 설정
-2. [ ] **BG-4~9 (Next.js JobManager & 알림 UI):**
-   * Next.js에 비동기 작업 관리자(JobManager) 구현 및 잡 상태 폴링/저장
-   * 작업 완료 시 제나가 음성 및 아바타 제스처로 결과를 보고하는 인터랙션 연결
-3. [ ] **VRAM-1 (LLM 구동 최적화):**
-   * Gemma 26B-A4B MoE 전문가 CPU 오프로드 실측 및 tok/s 측정
+1. [ ] 백그라운드 전용 `worker` 프로필 세팅 및 Next.js JobManager 연동
+2. [ ] Gemma 26B-A4B MoE CPU/GPU 분산 오프로드 튜닝 및 tok/s 측정
 
 ---
 
