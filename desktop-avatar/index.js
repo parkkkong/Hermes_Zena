@@ -356,6 +356,11 @@ function openWorkspaceWindow() {
   if (workspaceWin && !workspaceWin.isDestroyed()) {
     workspaceWin.show();
     workspaceWin.focus();
+    // 워크스페이스 활성화 시 아바타 창 자동 숨김 (GPU 0% 완전 절약)
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      win.hide();
+      console.log('[Workspace] 워크스페이스 활성화됨 -> 아바타 창 자동 숨김 (GPU 0% 절약)');
+    }
     return;
   }
 
@@ -385,6 +390,15 @@ function openWorkspaceWindow() {
   workspaceWin.setMenuBarVisibility(false);
   workspaceWin.removeMenu();
 
+  // F5 또는 Ctrl+R / Cmd+R 누를 때 새로고침 지원
+  workspaceWin.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r'))) {
+      console.log('[Workspace] 워크스페이스 창 새로고침 (F5 / Ctrl+R)');
+      workspaceWin.webContents.reload();
+      event.preventDefault();
+    }
+  });
+
   workspaceWin.setBounds({ x: wX, y: wY, width: wWidth, height: wHeight });
 
   workspaceWin.on('move', scheduleSaveWorkspaceBounds);
@@ -395,9 +409,36 @@ function openWorkspaceWindow() {
     workspaceWin.setBounds({ x: wX, y: wY, width: wWidth, height: wHeight });
     workspaceWin.show();
     workspaceWin.focus();
+    // 워크스페이스 창 열림 -> 아바타 창 자동 숨김 (GPU 0% 완전 절약)
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      win.hide();
+      console.log('[Workspace] 워크스페이스 창 열림 -> 아바타 창 자동 숨김 (GPU 0% 절약)');
+    }
   });
+
+  workspaceWin.on('minimize', () => {
+    // 워크스페이스 최소화 시 아바타 창 다시 복원
+    if (win && !win.isDestroyed() && !win.isVisible()) {
+      showAndFocusAvatar();
+      console.log('[Workspace] 워크스페이스 최소화됨 -> 아바타 창 자동 복원');
+    }
+  });
+
+  workspaceWin.on('restore', () => {
+    // 워크스페이스 복원 시 아바타 창 다시 숨김
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      win.hide();
+      console.log('[Workspace] 워크스페이스 복원됨 -> 아바타 창 자동 숨김 (GPU 0% 절약)');
+    }
+  });
+
   workspaceWin.on('closed', () => {
     workspaceWin = null;
+    // 워크스페이스 창 닫힘 -> 아바타 창 자동 복원
+    if (win && !win.isDestroyed() && !win.isVisible()) {
+      showAndFocusAvatar();
+      console.log('[Workspace] 워크스페이스 창 닫힘 -> 아바타 창 자동 복원');
+    }
   });
 }
 
@@ -419,7 +460,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      backgroundThrottling: false
+      backgroundThrottling: true
     }
   });
 
@@ -445,6 +486,16 @@ function createWindow() {
   });
 
   win.setMenuBarVisibility(false);
+
+  // F5 또는 Ctrl+R / Cmd+R 누를 때 새로고침 지원
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r'))) {
+      console.log('[Main] 아바타 창 새로고침 (F5 / Ctrl+R)');
+      win.webContents.reload();
+      event.preventDefault();
+    }
+  });
+
   win.loadURL(`http://localhost:${NEXT_DEV_PORT}`);
 
   win.once('ready-to-show', () => {

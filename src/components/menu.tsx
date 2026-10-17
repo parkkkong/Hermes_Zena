@@ -39,11 +39,20 @@ type Props = {
   onChangeAvatarOpacity: (opacity: number) => void;
   chatBoxOpacity: number;
   onChangeChatBoxOpacity: (opacity: number) => void;
+  chatFadeTimeout?: number;
+  onChangeChatFadeTimeout?: (timeout: number) => void;
   selectedModel: string;
   onChangeSelectedModel: (model: string) => void;
   onSaveAndNewChat: () => Promise<void>;
   onLoadSession: (messages: Message[]) => void;
   onSaveCameraState?: () => void;
+  is2dMode?: boolean;
+  onToggle2dMode?: () => void;
+  customPrompt?: string;
+  onChangeCustomPrompt?: (prompt: string) => void;
+  onClickResetCustomPrompt?: () => void;
+  customPromptMode?: "append" | "replace";
+  onChangeCustomPromptMode?: (mode: "append" | "replace") => void;
 };
 export const Menu = ({
   openAiKey,
@@ -78,9 +87,18 @@ export const Menu = ({
   onChangeAvatarOpacity,
   chatBoxOpacity,
   onChangeChatBoxOpacity,
+  chatFadeTimeout = 5,
+  onChangeChatFadeTimeout,
   onSaveAndNewChat,
   onLoadSession,
   onSaveCameraState,
+  is2dMode,
+  onToggle2dMode,
+  customPrompt = "",
+  onChangeCustomPrompt,
+  onClickResetCustomPrompt,
+  customPromptMode = "append",
+  onChangeCustomPromptMode,
 }: Props) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showChatLog, setShowChatLog] = useState(false);
@@ -206,51 +224,53 @@ export const Menu = ({
 
   return (
     <>
-      <div className="absolute z-10 top-0 left-0 right-0 m-24 flex justify-center items-center gap-8" style={{ WebkitAppRegion: 'no-drag' }}>
-        <IconButton
-          iconName="24/Menu"
-          label="설정"
-          isProcessing={false}
-          onClick={() => setShowSettings(true)}
-          className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10 mr-0"
-        />
+      <div className="absolute z-10 top-0 left-0 right-0 flex justify-center pointer-events-none" style={{ WebkitAppRegion: 'no-drag' }}>
+        <div className="pt-16 pb-24 px-20 flex items-center gap-12 group pointer-events-auto">
+          <IconButton
+            iconName="24/Menu"
+            label="설정"
+            isProcessing={false}
+            onClick={() => setShowSettings(true)}
+            className="!bg-[#FF617F]/50 hover:!bg-[#FF4A6E] backdrop-blur-sm text-white shadow-md hover:shadow-xl border border-white/20 hover:border-white/40 opacity-0 group-hover:opacity-100 hover:scale-110 hover:z-20 relative !py-6 !px-12 !rounded-12 !text-13 font-bold transition-all duration-200 mr-0 cursor-pointer"
+          />
 
-        <IconButton
-          iconName="24/ViewGrid2Columns"
-          label="워크스페이스"
-          isProcessing={false}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (typeof window !== "undefined") {
-              const api = (window as any).electronAPI;
-              if (api && typeof api.openWorkspace === "function") {
-                api.openWorkspace();
-              } else {
-                window.open('/chat', '_blank');
+          <IconButton
+            iconName="24/ViewGrid2Columns"
+            label="워크스페이스"
+            isProcessing={false}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (typeof window !== "undefined") {
+                const api = (window as any).electronAPI;
+                if (api && typeof api.openWorkspace === "function") {
+                  api.openWorkspace();
+                } else {
+                  window.open('/chat', '_blank');
+                }
               }
-            }
-          }}
-          className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10 mr-0"
-          title="고성능 에이전트 워크스페이스 열기"
-        />
+            }}
+            className="!bg-[#FF617F]/50 hover:!bg-[#FF4A6E] backdrop-blur-sm text-white shadow-md hover:shadow-xl border border-white/20 hover:border-white/40 opacity-0 group-hover:opacity-100 hover:scale-110 hover:z-20 relative !py-6 !px-12 !rounded-12 !text-13 font-bold transition-all duration-200 mr-0 cursor-pointer"
+            title="고성능 에이전트 워크스페이스 열기"
+          />
 
-        {showChatLog ? (
-          <IconButton
-            iconName="24/CommentOutline"
-            label="기록"
-            isProcessing={false}
-            onClick={() => setShowChatLog(false)}
-            className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10 mr-0"
-          />
-        ) : (
-          <IconButton
-            iconName="24/CommentFill"
-            label="기록"
-            isProcessing={false}
-            onClick={() => setShowChatLog(true)}
-            className="bg-black/10 backdrop-blur-sm opacity-20 hover:opacity-100 transition-all duration-300 border border-white/10 mr-0"
-          />
-        )}
+          {showChatLog ? (
+            <IconButton
+              iconName="24/CommentOutline"
+              label="기록"
+              isProcessing={false}
+              onClick={() => setShowChatLog(false)}
+              className="!bg-[#E03A60]/70 hover:!bg-[#D02850] backdrop-blur-sm text-white shadow-inner hover:shadow-xl border border-white/30 hover:border-white/50 opacity-0 group-hover:opacity-100 hover:scale-110 hover:z-20 relative !py-6 !px-12 !rounded-12 !text-13 font-bold transition-all duration-200 mr-0 cursor-pointer"
+            />
+          ) : (
+            <IconButton
+              iconName="24/CommentFill"
+              label="기록"
+              isProcessing={false}
+              onClick={() => setShowChatLog(true)}
+              className="!bg-[#FF617F]/50 hover:!bg-[#FF4A6E] backdrop-blur-sm text-white shadow-md hover:shadow-xl border border-white/20 hover:border-white/40 opacity-0 group-hover:opacity-100 hover:scale-110 hover:z-20 relative !py-6 !px-12 !rounded-12 !text-13 font-bold transition-all duration-200 mr-0 cursor-pointer"
+            />
+          )}
+        </div>
       </div>
 
       {showChatLog && (
@@ -295,11 +315,20 @@ export const Menu = ({
           onChangeAvatarOpacity={onChangeAvatarOpacity}
           chatBoxOpacity={chatBoxOpacity}
           onChangeChatBoxOpacity={onChangeChatBoxOpacity}
+          chatFadeTimeout={chatFadeTimeout}
+          onChangeChatFadeTimeout={onChangeChatFadeTimeout}
           selectedModel={selectedModel}
           onChangeSelectedModel={onChangeSelectedModel}
           onClickCompositionMode={handleEnterCompositionMode}
           onSelectVrmModel={handleSelectVrmModel}
           onClickOpenVrmFolder={handleOpenVrmFolder}
+          is2dMode={is2dMode}
+          onToggle2dMode={onToggle2dMode}
+          customPrompt={customPrompt}
+          onChangeCustomPrompt={onChangeCustomPrompt}
+          onClickResetCustomPrompt={onClickResetCustomPrompt}
+          customPromptMode={customPromptMode}
+          onChangeCustomPromptMode={onChangeCustomPromptMode}
         />
       )}
       <input

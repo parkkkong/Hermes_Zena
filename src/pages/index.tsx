@@ -30,6 +30,8 @@ export default function Home() {
   const { viewer } = useContext(ViewerContext);
 
   const [systemPrompt, setSystemPrompt] = useState(SYSTEM_PROMPT);
+  const [customPrompt, setCustomPrompt] = useState("");
+  const [customPromptMode, setCustomPromptMode] = useState<"append" | "replace">("append");
   const [openAiKey, setOpenAiKey] = useState("zena-local-api-key-2026");
   const [koeiromapKey, setKoeiromapKey] = useState("");
   const [koeiroParam, setKoeiroParam] = useState<KoeiroParam>(DEFAULT_PARAM);
@@ -45,12 +47,108 @@ export default function Home() {
   const [voiceRate, setVoiceRate] = useState(0);
   const [avatarOpacity, setAvatarOpacity] = useState(1.0);
   const [chatBoxOpacity, setChatBoxOpacity] = useState(1.0);
+  const [chatFadeTimeout, setChatFadeTimeout] = useState(5);
+  const [currentTps, setCurrentTps] = useState<number | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [selectedModel, setSelectedModel] = useState("solar");
   const [models, setModels] = useState<Array<{ id: string; name: string; root: string; description?: string }>>([]);
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const isTtsEnabledRef = useRef(isTtsEnabled);
   const [savedCameraState, setSavedCameraState] = useState<{px:number;py:number;pz:number;tx:number;ty:number;tz:number;zoom:number} | null>(null);
+  const [is2dMode, setIs2dMode] = useState<boolean>(false);
+  const [staticImageUrl, setStaticImageUrl] = useState<string | null>(null);
+
+  // 사용자 지정 프롬프트를 기존 기본 시스템 프롬프트에 더하거나(append) 대체(replace)하는 헬퍼
+  const getEffectiveSystemPrompt = useCallback(() => {
+    let currentCustom = customPrompt;
+    if (!currentCustom && typeof window !== "undefined") {
+      currentCustom = window.localStorage.getItem("zena_custom_prompt") || "";
+    }
+    const trimmed = currentCustom.trim();
+
+    let currentMode = customPromptMode;
+    if (typeof window !== "undefined") {
+      const savedMode = window.localStorage.getItem("zena_custom_prompt_mode");
+      if (savedMode === "append" || savedMode === "replace") {
+        currentMode = savedMode as "append" | "replace";
+      }
+    }
+
+    if (currentMode === "replace") {
+      // 대체하기 모드: 기본 시스템 프롬프트를 무시하고 사용자 프롬프트만 단독 전송 (비어있을 시만 기본값 유지)
+      if (trimmed) {
+        console.log(`[ZENA] 🔄 [대체하기] 기본 시스템 프롬프트 무시하고 사용자 프롬프트 단독 전송:\n${trimmed.slice(0, 60)}...`);
+        return trimmed;
+      }
+      return systemPrompt;
+    }
+
+    // 더하기 모드 (기본): 기존 시스템 프롬프트 앞단에 우선 합성
+    if (trimmed) {
+      console.log(`[ZENA] ✨ [더하기] 사용자 지정 프롬프트가 기존 시스템 프롬프트 최상단에 합성됨:\n${trimmed.slice(0, 60)}...`);
+      return `${trimmed}\n\n${systemPrompt}`;
+    }
+    return systemPrompt;
+  }, [customPrompt, systemPrompt, customPromptMode]);
+
+  const handleChangeCustomPrompt = useCallback((prompt: string) => {
+    setCustomPrompt(prompt);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("zena_custom_prompt", prompt);
+    }
+  }, []);
+
+  const handleChangeCustomPromptMode = useCallback((mode: "append" | "replace") => {
+    setCustomPromptMode(mode);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("zena_custom_prompt_mode", mode);
+    }
+  }, []);
+
+  const handleResetCustomPrompt = useCallback(() => {
+    setCustomPrompt("");
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("zena_custom_prompt");
+    }
+  }, []);
+
+  // 2D 정적 이미지 모드 초기 상태 복원 및 뷰어 연동
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const saved2d = localStorage.getItem("zena_2d_mode") === "true";
+      const savedSnapshot = localStorage.getItem("zena_2d_snapshot");
+      setIs2dMode(saved2d);
+      if (savedSnapshot) {
+        setStaticImageUrl(savedSnapshot);
+      }
+      if (viewer) {
+        viewer.set2dMode(saved2d);
+      }
+    }
+  }, [viewer]);
+
+  const handleToggle2dMode = useCallback(() => {
+    setIs2dMode((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        localStorage.setItem("zena_2d_mode", String(next));
+      }
+      if (viewer) {
+        if (next) {
+          // 2D 모드 켤 때 현재 화면을 고화질 정적 이미지로 즉시 캡처 (눈/입/몸 일체 고정)
+          const snapshot = viewer.captureImage();
+          if (snapshot) {
+            setStaticImageUrl(snapshot);
+            try {
+              localStorage.setItem("zena_2d_snapshot", snapshot);
+            } catch (_) {}
+          }
+        }
+        viewer.set2dMode(next);
+      }
+      return next;
+    });
+  }, [viewer]);
 
   // Hermes Gateway / config.yaml 모델 목록 로드 및 동기화
   const fetchModels = useCallback(async () => {
@@ -93,7 +191,7 @@ export default function Home() {
   const preloadAndWarmupModel = useCallback(async (modelId: string, customPrompt?: string) => {
     try {
       console.log(`[ZENA] 모델(${modelId}) 백그라운드 사전 로드 및 워밍업 요청...`);
-      setAssistantMessage(`⚙️ [${modelId}] 모델 준비 및 시스템 프롬프트 적재 중...`);
+      setAssistantMessage(`⚙️ [${modelId}] 모델 변경 중입니다...`);
 
       // 1. VRAM 사전 로드 (필요시 기존 모델 언로드 후 대상 모델 적재)
       const preloadRes = await fetch("/api/models/preload", {
@@ -103,22 +201,19 @@ export default function Home() {
       });
 
       if (!preloadRes.ok) {
-        setAssistantMessage("");
+        setAssistantMessage(`⚠️ [${modelId}] 모델 변경 실패`);
         return;
       }
 
       const preloadData = await preloadRes.json();
       if (!preloadData.isLmStudio) {
-        // 외부 API 모델은 워밍업 생략 및 간단 완료 안내
-        setAssistantMessage(`✨ [${modelId}] 모델 전환 완료`);
-        setTimeout(() => {
-          setAssistantMessage((prev) => prev.includes("전환 완료") ? "" : prev);
-        }, 2000);
+        // 외부 API 모델은 워밍업 생략 및 상시 대기
+        setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
         return;
       }
 
       // 2. '시작' 트리거로 시스템 프롬프트 KV 캐시 워밍업 (대화기록 저장 X, TTS 재생 X)
-      const promptToUse = customPrompt || systemPrompt;
+      const promptToUse = getEffectiveSystemPrompt();
       const warmupRes = await fetch("/api/models/warmup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -127,23 +222,16 @@ export default function Home() {
 
       if (warmupRes.ok) {
         const warmupData = await warmupRes.json();
-        if (warmupData.success) {
-          // 트리거 응답 본문은 버리고, '모델 교체 완료' 알림만 대화창(자막)에 표시 (대화기록엔 저장 안 함)
-          setAssistantMessage(`✨ [${modelId}] 모델 교체 완료! 바로 말씀해 주세요.`);
-          setTimeout(() => {
-            setAssistantMessage((prev) => prev.includes("교체 완료") ? "" : prev);
-          }, 3500);
-        } else {
-          setAssistantMessage("");
-        }
+        // 트리거 응답 본문은 버리고, '모델 변경 완료' 알림만 대화창에 상시 표시 대기
+        setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
       } else {
-        setAssistantMessage("");
+        setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
       }
     } catch (e) {
       console.warn(`[ZENA] 모델(${modelId}) 사전 로드/워밍업 실패:`, e);
-      setAssistantMessage("");
+      setAssistantMessage(`⚠️ [${modelId}] 모델 변경 중 오류가 발생했습니다.`);
     }
-  }, [systemPrompt]);
+  }, [getEffectiveSystemPrompt]);
 
   const handleChangeSelectedModel = useCallback((model: string) => {
     setSelectedModel(model);
@@ -201,6 +289,24 @@ export default function Home() {
       } else {
         setSystemPrompt(cachedPrompt);
       }
+
+      if (typeof params.customPrompt === "string") {
+        setCustomPrompt(params.customPrompt);
+      } else if (typeof window !== "undefined") {
+        const savedCustom = window.localStorage.getItem("zena_custom_prompt");
+        if (savedCustom) {
+          setCustomPrompt(savedCustom);
+        }
+      }
+
+      if (params.customPromptMode === "append" || params.customPromptMode === "replace") {
+        setCustomPromptMode(params.customPromptMode);
+      } else if (typeof window !== "undefined") {
+        const savedMode = window.localStorage.getItem("zena_custom_prompt_mode");
+        if (savedMode === "append" || savedMode === "replace") {
+          setCustomPromptMode(savedMode as "append" | "replace");
+        }
+      }
       setKoeiroParam(params.koeiroParam ?? DEFAULT_PARAM);
 
       setChatLog(params.chatLog ?? []);
@@ -234,6 +340,9 @@ export default function Home() {
       if (typeof params.chatBoxOpacity === "number") {
         setChatBoxOpacity(params.chatBoxOpacity);
       }
+      if (typeof params.chatFadeTimeout === "number") {
+        setChatFadeTimeout(params.chatFadeTimeout);
+      }
       if (params.cameraState) {
         setSavedCameraState(params.cameraState);
         // VRM 로드 완료 후 자동 적용되도록 예약
@@ -257,6 +366,8 @@ export default function Home() {
         "chatVRMParams",
         JSON.stringify({
           systemPrompt,
+          customPrompt,
+          customPromptMode,
           koeiroParam,
           chatLog,
           chatTextColor,
@@ -266,6 +377,7 @@ export default function Home() {
           voiceRate,
           avatarOpacity,
           chatBoxOpacity,
+          chatFadeTimeout,
           selectedModel,
           isTtsEnabled,
           cameraState: savedCameraState,
@@ -274,6 +386,8 @@ export default function Home() {
     );
   }, [
     systemPrompt,
+    customPrompt,
+    customPromptMode,
     koeiroParam,
     chatLog,
     chatTextColor,
@@ -283,6 +397,7 @@ export default function Home() {
     voiceRate,
     avatarOpacity,
     chatBoxOpacity,
+    chatFadeTimeout,
     selectedModel,
     isTtsEnabled,
     savedCameraState,
@@ -429,6 +544,7 @@ export default function Home() {
 
 
       setChatProcessing(true);
+    setCurrentTps(null);
       setAssistantMessage("");
 
 
@@ -469,7 +585,7 @@ export default function Home() {
       const messages: Message[] = [
         {
           role: "system",
-          content: systemPrompt,
+          content: getEffectiveSystemPrompt(),
         },
         ...recentMessages,
       ];
@@ -510,7 +626,16 @@ export default function Home() {
         return;
       }
 
-      const stream = await getChatResponseStream(messages, validKey, selectedModel, abortController.signal).catch(
+      const stream = await getChatResponseStream(
+        messages,
+        validKey,
+        selectedModel,
+        abortController.signal,
+        undefined,
+        (tps) => {
+          setCurrentTps(tps);
+        }
+      ).catch(
         (e) => {
           if (e?.name !== "AbortError") console.error(e);
           return null;
@@ -530,6 +655,46 @@ export default function Home() {
       let currentEmotion = "neutral";
       const executedActions = new Set<string>();
       
+      // 아바타 말풍선 타이핑 효과 비동기 큐 러너 (네트워크 스트림 수신 블로킹 완전 방지)
+      let targetText = "";
+      let isTypingRunning = false;
+
+      const runTypingQueue = async () => {
+        if (isTypingRunning) return;
+        isTypingRunning = true;
+
+        while (displayedMessage.length < targetText.length) {
+          if (abortController.signal.aborted) break;
+
+          // 사용자가 설정한 텍스트 출력 속도(textSpeed ms)를 그대로 존중
+          const currentSpeed = textSpeed;
+
+          const char = targetText[displayedMessage.length];
+          displayedMessage += char;
+          setAssistantMessage(displayedMessage);
+
+          if (currentSpeed > 0) {
+            let charDelay = currentSpeed;
+            // 문장 부호(마침표, 쉼표 등)에서는 자연스러운 쉼 호흡 부여
+            if (/[.。！？\?\!，,、\n]/.test(char)) {
+              charDelay = Math.min(currentSpeed * 1.5, 300);
+            }
+
+            if (viewer.model) {
+              if (char.trim()) {
+                viewer.model.visualSpeak(char, charDelay * 0.7);
+              } else {
+                viewer.model.stopVisualSpeak();
+              }
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, charDelay));
+          }
+        }
+
+        isTypingRunning = false;
+      };
+
       try {
         while (true) {
           if (abortController.signal.aborted) break;
@@ -538,7 +703,7 @@ export default function Home() {
 
           receivedMessage += value;
           
-          // 와이드 워크스페이스 창으로 실시간 델타 브로드캐스트
+          // 와이드 워크스페이스 창으로 0ms 지연 없이 즉각 실시간 델타 브로드캐스트 (네이티브 TPS 보장 - 무조건 한번에 출력)
           busRef.current?.postMessage({
             type: "STREAM_DELTA",
             delta: value,
@@ -566,39 +731,42 @@ export default function Home() {
             });
           }
 
-          // 2. 대화창 표시용 텍스트 정제 (태그, 의태어, 표정 지문 필터링 + 스트리밍 미완성 유예)
+          // 2. 대화창 표시용 텍스트 정제
           const cleanText = cleanDisplayMessage(receivedMessage, true);
+          targetText = cleanText;
 
-
-          // 3. 새로 들어온 순수 텍스트만 타이핑 효과 적용
-          const newChars = cleanText.slice(displayedMessage.length);
-          
+          // 3. 아바타 말풍선 타이핑 효과
           if (textSpeed === 0) {
             displayedMessage = cleanText;
             setAssistantMessage(displayedMessage);
             viewer.model?.stopVisualSpeak();
           } else {
-            for (const char of newChars) {
-              if (abortController.signal.aborted) break;
-              displayedMessage += char;
-              setAssistantMessage(displayedMessage);
-              
-              let delay = textSpeed;
-              if (/[.。！？\?\!，,、\n]/.test(char)) {
-                delay = textSpeed * 6.25;
-              }
-
-              if (viewer.model) {
-                if (char.trim()) {
-                  viewer.model.visualSpeak(char, delay * 0.7);
-                } else {
-                  viewer.model.stopVisualSpeak();
-                }
-              }
-              
-              await new Promise(resolve => setTimeout(resolve, delay));
-            }
+            runTypingQueue();
           }
+        }
+
+        // 스트림 수신 종료 즉시 워크스페이스로 먼저 STREAM_END 브로드캐스트
+        // -> 워크스페이스는 아바타 텍스트 출력 속도에 영향받지 않고 즉시 100% 한 번에 출력 완료!
+        const finalCleanForWorkspace = cleanDisplayMessage(receivedMessage, false);
+        busRef.current?.postMessage({
+          type: "STREAM_END",
+          fullText: finalCleanForWorkspace,
+        } as ZenaBusEvent);
+
+        targetText = finalCleanForWorkspace;
+
+        if (textSpeed === 0) {
+          displayedMessage = targetText;
+          setAssistantMessage(displayedMessage);
+          viewer.model?.stopVisualSpeak();
+        } else {
+          // textSpeed > 0: 스트림이 끝나도 아바타 말풍선은 사용자가 설정한 속도 그대로 끝까지 또박또박 타이핑 진행
+          while (displayedMessage.length < targetText.length && !abortController.signal.aborted) {
+            await runTypingQueue();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          displayedMessage = targetText;
+          setAssistantMessage(displayedMessage);
         }
       } catch (e: any) {
         setChatProcessing(false);
@@ -786,7 +954,7 @@ export default function Home() {
       }
 
     },
-    [systemPrompt, chatLog, openAiKey, selectedModel, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate]
+    [getEffectiveSystemPrompt, chatLog, openAiKey, selectedModel, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate]
   );
 
   const handleChangeAvatarZoom = useCallback((zoom: number) => {
@@ -903,11 +1071,13 @@ export default function Home() {
     : selectedModel;
 
   return (
-    <div className={"font-M_PLUS_2 relative w-screen h-screen overflow-hidden"} style={{ WebkitAppRegion: 'drag', userSelect: 'none' }}>
+    <div id="zena-app-container" className={"font-M_PLUS_2 relative w-screen h-screen overflow-hidden"} style={{ WebkitAppRegion: 'drag', userSelect: 'none' }}>
       <Meta />
       <VrmViewer 
         isControlsLocked={isControlsLocked} 
         avatarOpacity={avatarOpacity}
+        is2dMode={is2dMode}
+        staticImageUrl={staticImageUrl}
       />
 
 
@@ -921,6 +1091,7 @@ export default function Home() {
             isSpeaking={isSpeaking}
             textSpeed={textSpeed}
             chatBoxOpacity={chatBoxOpacity}
+            chatFadeTimeout={chatFadeTimeout}
             onFadeOut={handleFadeOut}
           />
           <MessageInputContainer
@@ -931,6 +1102,7 @@ export default function Home() {
             onChatCancel={handleCancelChat}
             selectedModel={selectedModel}
             modelDisplayName={modelDisplayName}
+            tps={currentTps}
           />
         </div>
         <Menu
@@ -965,10 +1137,19 @@ export default function Home() {
           onChangeAvatarOpacity={setAvatarOpacity}
           chatBoxOpacity={chatBoxOpacity}
           onChangeChatBoxOpacity={setChatBoxOpacity}
+          chatFadeTimeout={chatFadeTimeout}
+          onChangeChatFadeTimeout={setChatFadeTimeout}
           selectedModel={selectedModel}
           onChangeSelectedModel={handleChangeSelectedModel}
           onSaveAndNewChat={handleSaveAndNewChat}
           onLoadSession={handleLoadSession}
+          is2dMode={is2dMode}
+          onToggle2dMode={handleToggle2dMode}
+          customPrompt={customPrompt}
+          onChangeCustomPrompt={handleChangeCustomPrompt}
+          onClickResetCustomPrompt={handleResetCustomPrompt}
+          customPromptMode={customPromptMode}
+          onChangeCustomPromptMode={handleChangeCustomPromptMode}
         />
       </div>
     </div>

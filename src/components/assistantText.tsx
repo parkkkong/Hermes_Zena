@@ -8,6 +8,7 @@ export const AssistantText = ({
   isSpeaking,
   textSpeed,
   chatBoxOpacity = 1.0,
+  chatFadeTimeout = 5,
   onFadeOut
 }: { 
   message: string, 
@@ -16,6 +17,7 @@ export const AssistantText = ({
   isSpeaking?: boolean,
   textSpeed: number,
   chatBoxOpacity?: number,
+  chatFadeTimeout?: number,
   onFadeOut?: () => void
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -30,15 +32,27 @@ export const AssistantText = ({
 
     if (!message) return;
 
-    // TTS 음성 및 타이핑이 모두 종료된 후 4초 동안 대화창 유지 후 페이드아웃
-    const timeoutDuration = textSpeed === 0 ? 6000 : 4000;
+    // 대화창 꺼짐 시간이 0이면 대화가 끝나도 꺼지지 않고 상시 유지!
+    if (chatFadeTimeout === 0) {
+      setIsVisible(true);
+      return;
+    }
+
+    // '모델 변경 중입니다', '모델 변경 완료' 등 모델 상태 안내문일 때도 대화창이 꺼지지 않고 항상 표시 대기!
+    if (message.includes("모델 변경") || message.includes("모델 준비") || message.includes("모델 교체") || message.includes("모델 전환")) {
+      setIsVisible(true);
+      return;
+    }
+
+    // 사용자가 설정한 대화창 꺼짐 시간(초 단위) 후 페이드아웃
+    const timeoutDuration = chatFadeTimeout * 1000;
     const timeout = setTimeout(() => {
       setIsVisible(false);
       onFadeOut?.();
     }, timeoutDuration);
 
     return () => clearTimeout(timeout);
-  }, [isChatProcessing, isSpeaking, message, textSpeed, onFadeOut]);
+  }, [isChatProcessing, isSpeaking, message, textSpeed, chatFadeTimeout, onFadeOut]);
 
   // 메시지가 업데이트될 때마다 자동으로 스크롤 제어
   useEffect(() => {

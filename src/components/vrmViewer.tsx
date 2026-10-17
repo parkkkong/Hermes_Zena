@@ -5,10 +5,14 @@ import { VrmDb } from "@/utils/vrmDb";
 
 export default function VrmViewer({ 
   isControlsLocked = true,
-  avatarOpacity = 1.0
+  avatarOpacity = 1.0,
+  is2dMode = false,
+  staticImageUrl = null
 }: { 
   isControlsLocked?: boolean;
   avatarOpacity?: number;
+  is2dMode?: boolean;
+  staticImageUrl?: string | null;
 }) {
   const { viewer } = useContext(ViewerContext);
 
@@ -66,10 +70,24 @@ export default function VrmViewer({
 
   return (
     <div className={"absolute top-0 left-0 w-full h-full z-0 pointer-events-none"}>
+      {/* 2D 정적 모드일 때 눈/입/몸 일체 움직임 없는 정적 이미지 렌더링 */}
+      {is2dMode && (
+        <img
+          src={staticImageUrl || buildUrl("/zena-avatar.png")}
+          alt="2D Static Avatar"
+          className="absolute top-0 left-0 w-full h-full object-contain pointer-events-auto transition-opacity duration-200 select-none"
+          style={{
+            opacity: avatarOpacity,
+            WebkitAppRegion: isControlsLocked ? 'drag' : 'no-drag' 
+          } as any}
+          draggable={false}
+        />
+      )}
       <canvas 
         ref={canvasRef} 
         className={"h-full w-full block pointer-events-auto transition-opacity duration-200"}
         style={{ 
+          display: is2dMode ? 'none' : 'block',
           opacity: avatarOpacity,
           WebkitAppRegion: isControlsLocked ? 'drag' : 'no-drag' 
         } as any}

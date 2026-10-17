@@ -9,6 +9,7 @@ type Props = {
   onChatCancel?: () => void;
   selectedModel?: string;
   modelDisplayName?: string;
+  tps?: number | null;
 };
 
 /**
@@ -25,6 +26,7 @@ export const MessageInputContainer = ({
   onChatCancel,
   selectedModel,
   modelDisplayName,
+  tps,
 }: Props) => {
   const [userMessage, setUserMessage] = useState("");
   const [speechRecognition, setSpeechRecognition] =
@@ -108,6 +110,7 @@ export const MessageInputContainer = ({
       onClickCancelButton={onChatCancel}
       selectedModel={selectedModel}
       modelDisplayName={modelDisplayName}
+      tps={tps}
     />
   );
 };

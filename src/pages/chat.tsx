@@ -83,25 +83,8 @@ export default function ChatWorkspacePage() {
               : data.models[0].id;
 
             setSelectedModel(validModel);
-            // 시작 시 저장된 모델이 있을 때만 LM Studio 모델 사전 로드 및 워밍업
-            fetch("/api/models/preload", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ modelId: validModel }),
-            })
-              .then((res) => res.json())
-              .then((resData) => {
-                if (resData.isLmStudio) {
-                  fetch("/api/models/warmup", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ modelId: validModel }),
-                  }).catch(() => {});
-                }
-              })
-              .catch(() => {});
           } else {
-            // 저장된 모델이 없으면 목록의 첫 번째 모델을 선택하고 프리로드는 호출하지 않고 내버려 둠
+            // 저장된 모델이 없으면 목록의 첫 번째 모델을 선택
             setSelectedModel(data.models[0].id);
           }
         }

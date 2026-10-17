@@ -13,6 +13,7 @@ type Props = {
   onClickCancelButton?: () => void;
   selectedModel?: string;
   modelDisplayName?: string;
+  tps?: number | null;
 };
 export const MessageInput = ({
   userMessage,
@@ -24,6 +25,7 @@ export const MessageInput = ({
   onClickCancelButton,
   selectedModel,
   modelDisplayName,
+  tps,
 }: Props) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -34,14 +36,26 @@ export const MessageInput = ({
     }
   }, [isChatProcessing]);
 
-  // 일렉트론 트레이 활성화 및 창 포커스 시 항상 입력창에 자동 포커스
+  // 일렉트론 트레이 활성화 및 창 포커스 시 항상 입력창에 자동 포커스 (단, 설정창 textarea 등 다른 입력 필드 조작 중일 때는 강탈 방지)
   useEffect(() => {
+    const isOtherInputFocused = () => {
+      const activeEl = document.activeElement;
+      return (
+        activeEl &&
+        (activeEl.tagName === "TEXTAREA" ||
+          (activeEl.tagName === "INPUT" && activeEl !== inputRef.current) ||
+          activeEl.getAttribute("contenteditable") === "true")
+      );
+    };
+
     const focusInput = () => {
-      // 렌더링 타이밍을 고려해 requestAnimationFrame과 setTimeout 2단계로 확실하게 포커스 주입
+      if (isOtherInputFocused()) return;
       requestAnimationFrame(() => {
+        if (isOtherInputFocused()) return;
         inputRef.current?.focus();
       });
       setTimeout(() => {
+        if (isOtherInputFocused()) return;
         inputRef.current?.focus();
       }, 50);
     };
@@ -137,25 +151,40 @@ export const MessageInput = ({
           </div>
         </div>
         <div className="py-[8px] px-[16px] bg-[#413D43] text-white font-Montserrat flex items-center justify-between text-xs select-none min-h-[38px] w-full">
-          {/* 좌우 대칭을 위한 좌측 공간 (우측 뱃지와 동일 폭 확보) */}
-          <div className="w-[110px] flex-shrink-0" />
-
-          {/* 중앙 고정 텍스트 */}
-          <span className="font-medium tracking-wide text-center flex-1 truncate">
-            My Name Is ZENA
-          </span>
-
-          {/* 창 맨 우측에 딱 붙는 모델명 뱃지 */}
-          <div className="w-[110px] flex justify-end flex-shrink-0">
+          {/* 창 맨 좌측: 모델명 뱃지 (좌측 정렬) */}
+          <div className="flex-1 flex items-center justify-start">
             {selectedModel && (
               <div
-                className="inline-flex items-center gap-[6px] px-[8px] py-[2px] rounded-full bg-black/40 border border-white/10 text-white/90 text-xs font-sans shadow-sm transition-all duration-300 hover:bg-black/60 max-w-[110px]"
+                className="inline-flex items-center gap-[6px] px-[8px] py-[2px] rounded-full bg-black/40 border border-white/10 text-white/90 text-xs font-sans shadow-sm transition-all duration-300 hover:bg-black/60 max-w-[130px]"
                 title={`현재 Hermes 연결 모델: ${modelDisplayName || selectedModel}`}
               >
                 <span className="w-[6px] h-[6px] rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
                 <span className="truncate font-medium text-emerald-300 text-[11px]">
                   {modelDisplayName || selectedModel}
                 </span>
+              </div>
+            )}
+          </div>
+
+          {/* 중앙 고정 텍스트 */}
+          <span className="font-medium tracking-wide text-center flex-shrink-0 px-8 text-white/75 truncate">
+            My Name Is ZENA
+          </span>
+
+          {/* 창 맨 우측: TPS 뱃지 (우측 끝 출력) */}
+          <div className="flex-1 flex items-center justify-end">
+            {typeof tps === "number" && tps > 0 && (
+              <div
+                className={`inline-flex items-center gap-[4px] px-[8px] py-[2px] rounded-full border text-xs font-sans font-medium transition-all duration-300 shadow-sm ${
+                  isChatProcessing
+                    ? "bg-amber-500/20 border-amber-400/40 text-amber-300 animate-pulse"
+                    : "bg-black/40 border-white/10 text-amber-300/90"
+                }`}
+                title={isChatProcessing ? "실시간 토큰 생성 속도" : "마지막 대화 토큰 생성 속도"}
+              >
+                <span className="text-[10px] text-amber-400">⚡</span>
+                <span className="font-mono text-[11px] font-semibold">{tps.toFixed(1)}</span>
+                <span className="text-[9px] text-amber-300/70 font-sans tracking-tight">TPS</span>
               </div>
             )}
           </div>

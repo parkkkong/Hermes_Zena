@@ -40,11 +40,20 @@ type Props = {
   onChangeAvatarOpacity: (opacity: number) => void;
   chatBoxOpacity: number;
   onChangeChatBoxOpacity: (opacity: number) => void;
+  chatFadeTimeout?: number;
+  onChangeChatFadeTimeout?: (timeout: number) => void;
   selectedModel: string;
   onChangeSelectedModel: (model: string) => void;
   onSelectVrmModel?: (url: string) => Promise<void>;
   onClickOpenVrmFolder?: () => Promise<void>;
   onClickCompositionMode?: () => void;
+  is2dMode?: boolean;
+  onToggle2dMode?: () => void;
+  customPrompt?: string;
+  onChangeCustomPrompt?: (prompt: string) => void;
+  onClickResetCustomPrompt?: () => void;
+  customPromptMode?: "append" | "replace";
+  onChangeCustomPromptMode?: (mode: "append" | "replace") => void;
 };
 export const Settings = ({
   openAiKey,
@@ -76,11 +85,20 @@ export const Settings = ({
   onChangeAvatarOpacity,
   chatBoxOpacity,
   onChangeChatBoxOpacity,
+  chatFadeTimeout = 5,
+  onChangeChatFadeTimeout,
   selectedModel = "zena",
   onChangeSelectedModel,
   onSelectVrmModel,
   onClickOpenVrmFolder,
   onClickCompositionMode,
+  is2dMode = false,
+  onToggle2dMode,
+  customPrompt = "",
+  onChangeCustomPrompt,
+  onClickResetCustomPrompt,
+  customPromptMode = "append",
+  onChangeCustomPromptMode,
 }: Props) => {
   const [vrmList, setVrmList] = React.useState<Array<{ name: string; url: string; size: number; thumbnailUrl?: string }>>([]);
   const [isLoadingVrms, setIsLoadingVrms] = React.useState(false);
@@ -90,6 +108,48 @@ export const Settings = ({
   const [hoverPos, setHoverPos] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isUnloading, setIsUnloading] = React.useState(false);
   const [unloadStatus, setUnloadStatus] = React.useState<string | null>(null);
+
+  // 초기 커스텀 프롬프트 로드 (비제어 컴포넌트로 브라우저 네이티브 타이핑 100% 보장)
+  const initialCustomPrompt = React.useMemo(() => {
+    if (customPrompt) return customPrompt;
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("zena_custom_prompt") || "";
+    }
+    return "";
+  }, []);
+
+  // 더하기/대체하기 모드 상태 (외부 prop 리셋 간섭 차단, localStorage 직접 연동)
+  const [localPromptMode, setLocalPromptMode] = React.useState<"append" | "replace">(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("zena_custom_prompt_mode");
+      if (saved === "append" || saved === "replace") return saved;
+    }
+    return customPromptMode || "append";
+  });
+
+  const handleToggleMode = React.useCallback((mode: "append" | "replace") => {
+    setLocalPromptMode(mode);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("zena_custom_prompt_mode", mode);
+    }
+    onChangeCustomPromptMode?.(mode);
+  }, [onChangeCustomPromptMode]);
+
+  // 설정창이 열려 있는 동안은 Electron 창 전체의 WebkitAppRegion을 no-drag로 해제하여 텍스트박스 포커스 및 타이핑 100% 보장
+  React.useEffect(() => {
+    const appContainer = document.getElementById("zena-app-container") || (document.querySelector(".font-M_PLUS_2") as HTMLElement | null);
+    if (appContainer) {
+      const prevRegion = (appContainer.style as any).WebkitAppRegion;
+      const prevUserSelect = appContainer.style.userSelect;
+      (appContainer.style as any).WebkitAppRegion = "no-drag";
+      appContainer.style.userSelect = "auto";
+
+      return () => {
+        (appContainer.style as any).WebkitAppRegion = prevRegion || "drag";
+        appContainer.style.userSelect = prevUserSelect || "none";
+      };
+    }
+  }, []);
 
   const handleUnloadAll = async () => {
     setIsUnloading(true);
@@ -163,7 +223,7 @@ export const Settings = ({
   }, [fetchVrmList, fetchModelList]);
 
   return (
-    <div className="absolute z-40 w-full h-full bg-white/80 backdrop-blur " style={{ WebkitAppRegion: 'no-drag' }}>
+    <div className="fixed inset-0 z-50 w-full h-full bg-white/95 backdrop-blur select-text" style={{ WebkitAppRegion: 'no-drag', userSelect: 'text' }}>
       {/* 마우스 호버 시 화면 어디서든 잘림 없이 선명하게 뜨는 2D 고화질 미리보기 팝오버 */}
       {hoveredVrm && (
         <div 
@@ -201,7 +261,7 @@ export const Settings = ({
           onClick={onClickClose}
         ></IconButton>
       </div>
-      <div className="max-h-full overflow-auto">
+      <div className="max-h-full overflow-auto select-text" style={{ WebkitAppRegion: 'no-drag', userSelect: 'text' }}>
         <div className="text-text1 max-w-3xl mx-auto px-24 py-64 ">
           <div className="my-24 typography-32 font-bold">설정</div>
 
@@ -210,10 +270,16 @@ export const Settings = ({
             <div className="my-16 typography-20 font-bold">
               모델 변경
             </div>
+
             <select
               value={selectedModel}
-              onChange={(e) => {
-                onChangeSelectedModel(e.target.value);
+              onChange={async (e) => {
+                const val = e.target.value;
+                if (val === "__UNLOAD_VRAM__") {
+                  await handleUnloadAll();
+                  return;
+                }
+                onChangeSelectedModel(val);
                 onClickClose();
               }}
               className="w-full px-16 py-10 bg-surface1 hover:bg-surface1-hover border border-primary/30 rounded-8 font-bold typography-16 text-text1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary"
@@ -227,27 +293,127 @@ export const Settings = ({
               ) : (
                 <option value={selectedModel}>로딩 중...</option>
               )}
+              <option disabled>──────────</option>
+              <option value="__UNLOAD_VRAM__">
+                🧹 VRAM 비우기 (모델 언로드)
+              </option>
             </select>
 
-            <div className="mt-12 flex items-center justify-between gap-12">
-              <span className="text-12 text-text2">
-                * 모델 전환 시 VRAM 보호를 위해 기존 모델 언로드 후 2초 뒤 자동 로드됩니다.
-              </span>
-              <button
-                type="button"
-                onClick={handleUnloadAll}
-                disabled={isUnloading}
-                className="px-12 py-6 text-12 font-bold rounded-6 bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/30 transition disabled:opacity-50 whitespace-nowrap cursor-pointer"
-              >
-                {isUnloading ? "비우는 중..." : "🧹 GPU VRAM 비우기"}
-              </button>
-            </div>
             {unloadStatus && (
-              <div className="mt-8 text-12 font-bold text-primary animate-fade-in">
+              <div className="mt-8 text-13 font-bold text-primary animate-fade-in">
                 {unloadStatus}
               </div>
             )}
           </div>
+
+          {/* 2D / 3D 전환 토글 */}
+          <div className="my-40 flex items-center justify-between">
+            <span className="typography-20 font-bold text-text1">모드</span>
+            <div 
+              className="w-[190px] h-[44px] flex items-center p-4 bg-surface1 rounded-12 border border-black/10 select-none shadow-inner"
+              style={{ gap: '4px' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (!is2dMode) onToggle2dMode?.();
+                }}
+                className={`flex-1 h-full flex items-center justify-center font-bold typography-15 rounded-8 transition-all cursor-pointer ${
+                  is2dMode 
+                    ? "bg-[#FF617F] text-white shadow-md" 
+                    : "text-text2 hover:text-text1 hover:bg-black/5"
+                }`}
+              >
+                2D
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (is2dMode) onToggle2dMode?.();
+                }}
+                className={`flex-1 h-full flex items-center justify-center font-bold typography-15 rounded-8 transition-all cursor-pointer ${
+                  !is2dMode 
+                    ? "bg-[#FF617F] text-white shadow-md" 
+                    : "text-text2 hover:text-text1 hover:bg-black/5"
+                }`}
+              >
+                3D
+              </button>
+            </div>
+          </div>
+
+          {/* 사용자 지정 프롬프트 (대화창 글자 색상 위쪽) */}
+          <div className="my-40">
+            <div className="flex items-center justify-between mb-8">
+              <div className="my-16 typography-20 font-bold text-text1">
+                사용자 지정 프롬프트
+              </div>
+              {/* 모드 토글: 더하기 (기존 앞단 합성) vs 대체하기 (기본 프롬프트 무시하고 사용자 지정만 사용) */}
+              <div 
+                className="w-[190px] h-[44px] flex items-center p-4 bg-surface1 rounded-12 border border-black/10 select-none shadow-inner"
+                style={{ gap: '4px', WebkitAppRegion: 'no-drag' }}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleToggleMode("append");
+                  }}
+                  className={`flex-1 h-full flex items-center justify-center font-bold typography-15 rounded-8 transition-all cursor-pointer ${
+                    localPromptMode === "append"
+                      ? "bg-[#FF617F] text-white shadow-md"
+                      : "text-text2 hover:text-text1 hover:bg-black/5"
+                  }`}
+                  title="기존 시스템 프롬프트 앞쪽에 우선 합성하여 전송"
+                >
+                  더하기
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleToggleMode("replace");
+                  }}
+                  className={`flex-1 h-full flex items-center justify-center font-bold typography-15 rounded-8 transition-all cursor-pointer ${
+                    localPromptMode === "replace"
+                      ? "bg-[#FF617F] text-white shadow-md"
+                      : "text-text2 hover:text-text1 hover:bg-black/5"
+                  }`}
+                  title="기본 시스템 프롬프트를 무시하고 사용자 프롬프트만 단독 전송"
+                >
+                  대체하기
+                </button>
+              </div>
+            </div>
+            <textarea
+              id="custom-prompt-textarea"
+              defaultValue={initialCustomPrompt}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (typeof window !== "undefined") {
+                  localStorage.setItem("zena_custom_prompt", val);
+                }
+                onChangeCustomPrompt?.(val);
+              }}
+              onBlur={(e) => {
+                const val = e.target.value;
+                if (typeof window !== "undefined") {
+                  localStorage.setItem("zena_custom_prompt", val);
+                }
+                onChangeCustomPrompt?.(val);
+              }}
+              placeholder={
+                localPromptMode === "replace"
+                  ? "기본 시스템 프롬프트를 무시하고 단독으로 적용할 지침을 입력하세요."
+                  : "기존 프롬프트보다 앞쪽에 우선 적용할 지침을 입력하세요."
+              }
+              className="px-16 py-12 bg-white hover:bg-white focus:bg-white h-110 rounded-8 w-full border border-black/15 focus:border-primary focus:outline-none transition-all text-[#111111] typography-13 resize-y select-text cursor-text shadow-sm"
+              style={{ WebkitAppRegion: 'no-drag', userSelect: 'text', pointerEvents: 'auto' }}
+            ></textarea>
+          </div>
+
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
               대화창 글자 색상
@@ -296,39 +462,76 @@ export const Settings = ({
             <div className="my-16 typography-20 font-bold">
               대화창 투명도
             </div>
+            {(() => {
+              const chatTransparency = Math.round((1 - chatBoxOpacity) * 100);
+              return (
+                <div className="flex flex-col gap-8">
+                  <div className="flex justify-between items-center mb-4">
+                    <span className="typography-16 font-medium">
+                      {chatTransparency === 0
+                        ? "투명도: 0% (불투명)"
+                        : chatTransparency === 100
+                        ? "투명도: 100% (완전 투명)"
+                        : `투명도: ${chatTransparency}%`}
+                    </span>
+                    <TextButton onClick={() => onChangeChatBoxOpacity(1.0)}>
+                      0%로 초기화
+                    </TextButton>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={chatTransparency}
+                    className="input-range my-4"
+                    onChange={(e) => {
+                      const trans = Number(e.target.value);
+                      const newOpacity = Number(((100 - trans) / 100).toFixed(2));
+                      onChangeChatBoxOpacity(newOpacity);
+                    }}
+                  />
+                  <div className="typography-14 text-text2">
+                    대화창(자막 말풍선)의 투명도를 0%(불투명) ~ 100%(완전 투명)까지 조절할 수 있습니다.
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+          <div className="my-40">
+            <div className="my-16 typography-20 font-bold">
+              대화창 꺼짐
+            </div>
             <div className="flex flex-col gap-8">
               <div className="flex justify-between items-center">
                 <span className="typography-16">
-                  불투명도: {Math.round(chatBoxOpacity * 100)}%
+                  {chatFadeTimeout === 0 ? "꺼지지 않음 (상시 유지)" : `${chatFadeTimeout}초`}
                 </span>
-                <TextButton onClick={() => onChangeChatBoxOpacity(1.0)}>
-                  100%로 초기화
+                <TextButton onClick={() => onChangeChatFadeTimeout?.(5)}>
+                  5초로 초기화
                 </TextButton>
               </div>
               <input
                 type="range"
-                min={0.1}
-                max={1.0}
-                step={0.05}
-                value={chatBoxOpacity}
+                min={0}
+                max={30}
+                step={1}
+                value={chatFadeTimeout}
                 className="input-range"
-                onChange={(e) => onChangeChatBoxOpacity(Number(e.target.value))}
+                onChange={(e) => onChangeChatFadeTimeout?.(Number(e.target.value))}
               />
               <div className="typography-14 text-text2">
-                대화창(자막 말풍선)의 투명도를 10% ~ 100%까지 조절할 수 있습니다.
+                대화 종료 후 대화창이 꺼지는 시간을 0 ~ 30초까지 조절할 수 있습니다. 0으로 설정하면 꺼지지 않고 유지됩니다.
               </div>
             </div>
           </div>
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
-              캐릭터 모델 보관함
+              캐릭터 모델
             </div>
 
             {/* 보관함 VRM 목록 카드 그리드 */}
             <div className="mt-16 flex flex-col gap-8">
-              <div className="typography-14 font-bold text-text1">
-                보관된 모델 목록 ({vrmList.length}개):
-              </div>
               {isLoadingVrms ? (
                 <div className="typography-14 text-text2 py-8">목록을 불러오는 중...</div>
               ) : vrmList.length === 0 ? (
@@ -375,7 +578,7 @@ export const Settings = ({
           </div>
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
-              아바타 크기 및 투명도
+              아바타
             </div>
             
             {/* 크기(줌) 조절 슬라이더 */}
@@ -421,11 +624,11 @@ export const Settings = ({
             </div>
           </div>
 
-          {/* 구도 설정 (메인 화면에서 직접 조작) */}
+          {/* 구도 */}
           <div className="my-40">
             <div className="my-8">
               <div className="my-16 typography-20 font-bold">
-                구도 설정 (메인 화면에서 직접 조작)
+                구도
               </div>
               <div className="flex gap-8">
                 <TextButton onClick={() => onClickCompositionMode?.()}>
@@ -439,59 +642,11 @@ export const Settings = ({
               </div>
             </div>
             <div className="typography-14 text-text2">
-              클릭하면 설정창이 닫히고 메인 화면에서 아바타를 직접 마우스로 조작(이동, 회전, 줌)할 수 있습니다.
+              클릭하면 설정창이닫히고 메인 화면에서 아바타를 직접 마우스로 조작(이동, 회전, 줌)할 수 있습니다.
             </div>
           </div>
           <div className="my-40">
-            <div className="my-8">
-              <div className="my-16 typography-20 font-bold">
-                캐릭터 설정 (시스템 프롬프트)
-              </div>
-              <TextButton onClick={onClickResetSystemPrompt}>
-                캐릭터 설정 초기화
-              </TextButton>
-            </div>
-
-            <textarea
-              value={systemPrompt}
-              onChange={onChangeSystemPrompt}
-              className="px-16 py-8  bg-surface1 hover:bg-surface1-hover h-168 rounded-8 w-full"
-            ></textarea>
-          </div>
-          <div className="my-40">
-            <div className="my-16 typography-20 font-bold">목소리 설정 (Edge-TTS)</div>
-            <div className="typography-14 text-text2 mb-16">
-              Microsoft 고품질 신경망 한국어 음성(SunHi)을 사용합니다. 목소리 톤(피치)과 말하기 속도를 취향에 맞게 조절하세요.
-            </div>
-
-            {/* 빠른 프리셋 버튼 */}
-            <div className="mt-16 font-bold typography-14">톤 프리셋</div>
-            <div className="my-8 grid grid-cols-3 gap-[8px]">
-              <TextButton
-                onClick={() => {
-                  onChangeVoicePitch(0);
-                  onChangeVoiceRate(0);
-                }}
-              >
-                기본 표준톤 (0% / 0%)
-              </TextButton>
-              <TextButton
-                onClick={() => {
-                  onChangeVoicePitch(10);
-                  onChangeVoiceRate(5);
-                }}
-              >
-                밝고 귀여운톤 (+10% / +5%)
-              </TextButton>
-              <TextButton
-                onClick={() => {
-                  onChangeVoicePitch(-10);
-                  onChangeVoiceRate(-5);
-                }}
-              >
-                차분하고 성숙한톤 (-10% / -5%)
-              </TextButton>
-            </div>
+            <div className="my-16 typography-20 font-bold">목소리</div>
 
             {/* 톤 (Pitch) 슬라이더 */}
             <div className="my-24">
@@ -540,6 +695,20 @@ export const Settings = ({
                 <span>빠르게 (+50%)</span>
               </div>
             </div>
+          </div>
+
+          {/* 기본 시스템 프롬프트 (수정 불가, 맨 아래 배치) */}
+          <div className="my-40">
+            <div className="my-16 typography-20 font-bold text-text1">
+              기본 시스템 프롬프트
+            </div>
+            <textarea
+              id="system-prompt-textarea"
+              value={systemPrompt}
+              readOnly
+              className="px-16 py-8 bg-surface1/60 h-100 rounded-8 w-full border border-black/10 text-text2 typography-12 resize-y select-text focus:outline-none cursor-default"
+              style={{ WebkitAppRegion: 'no-drag', userSelect: 'text' }}
+            ></textarea>
           </div>
         </div>
       </div>

@@ -14,6 +14,7 @@ export class Viewer {
   public model?: Model;
   public zoomFactor: number = 1.0;
   public isControlsLocked: boolean = true;
+  public is2dMode: boolean = false;
   private _pendingCameraState: { px: number; py: number; pz: number; tx: number; ty: number; tz: number; zoom: number } | null = null;
 
   private _renderer?: THREE.WebGLRenderer;
@@ -242,9 +243,37 @@ export class Viewer {
     this._cameraControls.update();
   }
 
+  public set2dMode(enabled: boolean) {
+    const was2d = this.is2dMode;
+    this.is2dMode = enabled;
+    if (was2d && !enabled) {
+      // 3D 모드로 복귀 시 시계 재시작 및 WebGL 렌더 루프 재개
+      this._clock.start();
+      this.update();
+    }
+    console.log(`[Viewer] 2D 정적 이미지 모드: ${enabled ? "ON (WebGL 루프 정지, GPU 0%)" : "OFF (3D 렌더러 재개)"}`);
+  }
+
+  /** 현재 Three.js 캔버스 화면을 고화질 PNG Data URL로 캡처 */
+  public captureImage(): string | null {
+    if (!this._renderer || !this._camera) return null;
+    this._renderer.render(this._scene, this._camera);
+    try {
+      return this._renderer.domElement.toDataURL("image/png");
+    } catch (e) {
+      console.error("[Viewer] 아바타 이미지 캡처 실패:", e);
+      return null;
+    }
+  }
+
   private _renderCount: number = 0;
 
   public update = () => {
+    // 2D 정적 이미지 모드일 때는 Three.js 렌더 루프를 완전히 멈춰서 GPU 부하 0% 달성
+    if (this.is2dMode) {
+      return;
+    }
+
     requestAnimationFrame(this.update);
     const delta = this._clock.getDelta();
     // update vrm components
