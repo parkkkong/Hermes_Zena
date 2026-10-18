@@ -33,6 +33,8 @@ type Props = {
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   panelWidth?: number;
+  activeWorkspaceCategory?: import("@/types/workspace").WorkspaceCategory;
+  onSelectWorkspaceCategory?: (cat: import("@/types/workspace").WorkspaceCategory) => void;
 };
 
 export const SidebarRail = ({
@@ -59,6 +61,8 @@ export const SidebarRail = ({
   isCollapsed,
   onToggleCollapse,
   panelWidth = 320,
+  activeWorkspaceCategory = "trading",
+  onSelectWorkspaceCategory,
 }: Props) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -73,6 +77,7 @@ export const SidebarRail = ({
     { id: "workflow", label: "5090 워크플로우", icon: "⚡", badge: workflows.filter(w => w.status === "running").length ? "RUN" : undefined },
     { id: "mcp", label: "MCP 서버", icon: "🔌", badge: `${mcpServers.filter(m => m.status === "connected").length}/${mcpServers.length}` },
     { id: "artifacts", label: "아티팩트 아카이브", icon: "📦", badge: artifacts.length },
+    { id: "workspace", label: "워크스페이스", icon: "👾", badge: "ROOM" },
   ];
 
   return (
@@ -540,6 +545,118 @@ export const SidebarRail = ({
                     );
                   })
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: 2D 픽셀 워크스페이스 (멀티 에이전트 룸) */}
+          {currentTab === "workspace" && (
+            <div className="flex flex-col h-full">
+              <div className="p-[16px] border-b border-white/10 bg-[#1B1B26]">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-[14px] text-white flex items-center gap-[6px]">
+                    <span>👾</span> 픽셀 워크스페이스
+                  </div>
+                  <span className="text-[10px] font-mono px-[6px] py-[1px] bg-emerald-500/20 text-emerald-400 rounded-full border border-emerald-500/30">
+                    HERMES 2D
+                  </span>
+                </div>
+                <div className="text-[11px] text-white/50 mt-[4px]">
+                  2D 도트 미니미 에이전트들이 협업하는 가상 룸을 선택하세요.
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-[12px] flex flex-col gap-[10px]">
+                {[
+                  {
+                    id: "clinic" as const,
+                    title: "한의원 (Clinic)",
+                    icon: "🏥",
+                    desc: "중앙 원장실 + 진료실, 장서각, 치료실, 처방실",
+                    agents: ["허준 원장", "수석 한의사", "장서각 사서", "침구의", "탕전사"],
+                    color: "#10b981",
+                  },
+                  {
+                    id: "trading" as const,
+                    title: "트레이딩룸 (Trading)",
+                    icon: "📈",
+                    desc: "중앙 CIO실 + 국내주식, 해외주식, 선물옵션, 코인",
+                    agents: ["수석 CIO", "국내 퀀트", "해외 매크로", "선물 스나이퍼", "크립토 봇"],
+                    color: "#3b82f6",
+                  },
+                  {
+                    id: "music_studio" as const,
+                    title: "음악작업실 (Music Studio)",
+                    icon: "🎵",
+                    desc: "중앙 프로듀서실 + 작곡실, 보컬부스, 믹싱룸, 마스터링실",
+                    agents: ["총괄 프로듀서", "멜로디 작곡", "보컬 디렉터", "믹싱", "마스터링"],
+                    color: "#a855f7",
+                  },
+                  {
+                    id: "video_studio" as const,
+                    title: "영상작업실 (Video Studio)",
+                    icon: "🎬",
+                    desc: "중앙 총감독실 + 스토리보드, 5090렌더팜, 컷편집, 색보정",
+                    agents: ["총괄 총감독", "시나리오", "모션 VFX", "컷편집", "컬러리스트"],
+                    color: "#f43f5e",
+                  },
+                ].map((room) => {
+                  const isCurrent = activeWorkspaceCategory === room.id;
+                  return (
+                    <div
+                      key={room.id}
+                      onClick={() => onSelectWorkspaceCategory?.(room.id)}
+                      className={`p-[12px] rounded-[10px] border cursor-pointer transition-all flex flex-col gap-[8px] ${
+                        isCurrent
+                          ? "bg-[#856292]/30 border-[#FF617F] shadow-md text-white"
+                          : "bg-white/[0.02] border-white/5 hover:bg-white/[0.06] text-white/80"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-[8px]">
+                          <span className="text-[18px] p-[6px] bg-black/40 rounded-[8px] border border-white/10">
+                            {room.icon}
+                          </span>
+                          <div className="flex flex-col">
+                            <span className="font-bold text-[13px] text-white">
+                              {room.title}
+                            </span>
+                            <span className="text-[10px] font-mono text-white/40">
+                              3 AGENTS ACTIVE
+                            </span>
+                          </div>
+                        </div>
+
+                        {isCurrent ? (
+                          <span className="text-[9px] font-bold px-[6px] py-[2px] rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-[3px]">
+                            <span className="w-[4px] h-[4px] rounded-full bg-emerald-400 animate-pulse" />
+                            선택됨
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-white/30 font-mono">
+                            대기 중
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-[11px] text-white/60 leading-snug">
+                        {room.desc}
+                      </div>
+
+                      {/* 에이전트 뱃지 미리보기 */}
+                      <div className="flex flex-wrap gap-[4px] pt-[4px] border-t border-white/5">
+                        {room.agents.map((ag) => (
+                          <span
+                            key={ag}
+                            className="px-[6px] py-[1px] bg-white/5 rounded text-[10px] text-white/70 font-mono"
+                          >
+                            🤖 {ag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

@@ -1,6 +1,79 @@
 import { Message } from "@/features/messages/messages";
 
-export type WorkspaceTab = "chat" | "models" | "workflow" | "mcp" | "artifacts";
+export type WorkspaceTab = "chat" | "models" | "workflow" | "mcp" | "artifacts" | "workspace";
+
+export type WorkspaceCategory = "clinic" | "trading" | "music_studio" | "video_studio";
+
+export type AgentState = "IDLE" | "THINKING" | "TOOL_CALL" | "WORKING" | "DONE" | "ERROR";
+
+export type WorkspaceStation = {
+  id: string;
+  name: string;
+  coords: [number, number]; // [gridX, gridY]
+  icon: string;
+  description?: string;
+};
+
+export type WorkspaceZone = {
+  id: string;
+  name: string;
+  shortName: string;
+  icon: string;
+  bounds: [number, number, number, number]; // [minX, minY, maxX, maxY]
+  color: string;
+  isLeaderZone?: boolean; // 중앙 팀장실 여부
+  description?: string;
+};
+
+export type WorkspaceAgent = {
+  agent_id: string;
+  name: string;
+  role: string;
+  state: AgentState;
+  station?: string;
+  coords: [number, number]; // [gridX, gridY]
+  target_coords?: [number, number];
+  status_message?: string;
+  log_detail?: string;
+  mcp_tools?: string[];
+  color?: string;
+  avatarIcon?: string;
+  isLeader?: boolean;
+  zoneId?: string;
+};
+
+export type AgentLogEntry = {
+  id: string;
+  timestamp: number;
+  agent_id: string;
+  agent_name: string;
+  level: "info" | "warn" | "error" | "tool" | "thought";
+  message: string;
+  detail?: string;
+};
+
+export type WorkflowNode = {
+  id: string;
+  label: string;
+  agent_id: string;
+  status: "idle" | "running" | "completed" | "error";
+  description: string;
+};
+
+export type WorkspaceConfig = {
+  workspace_id: WorkspaceCategory;
+  title: string;
+  subtitle: string;
+  icon: string;
+  themeColor: string;
+  description: string;
+  grid_size: [number, number]; // [cols, rows]
+  zones?: WorkspaceZone[];
+  stations: WorkspaceStation[];
+  agents: WorkspaceAgent[];
+  workflow_nodes?: WorkflowNode[];
+};
+
 
 export type Artifact = {
   id: string;

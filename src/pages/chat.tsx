@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import Head from "next/head";
 import { Message } from "@/features/messages/messages";
-import { WorkspaceTab, Artifact, McpServer, WorkstationWorkflow, ZenaBusEvent } from "@/types/workspace";
+import { WorkspaceTab, Artifact, McpServer, WorkstationWorkflow, ZenaBusEvent, WorkspaceCategory } from "@/types/workspace";
 import { SidebarRail } from "@/components/workspace/SidebarRail";
 import { ChatTimeline } from "@/components/workspace/ChatTimeline";
 import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
 import { TopNavbar } from "@/components/workspace/TopNavbar";
+import { WorkspaceContainer } from "@/components/workspace/WorkspaceContainer";
 import { getChatResponseStream } from "@/features/chat/openAiChat";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
@@ -16,6 +17,7 @@ import { triggerMonitorOff } from "@/utils/systemControl";
 
 export default function ChatWorkspacePage() {
   const [currentTab, setCurrentTab] = useState<WorkspaceTab>("chat");
+  const [activeWorkspaceCategory, setActiveWorkspaceCategory] = useState<WorkspaceCategory>("trading");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // VS Code 스타일 패널 너비 및 열림/닫힘 상태
@@ -852,7 +854,19 @@ if __name__ == "__main__":
             onResetLayout={handleResetLayout}
             isCanvasOnly={isCanvasOnly}
             onToggleCanvasOnly={handleToggleCanvasOnly}
-            sessionTitle={sessions.find((s) => s.id === currentSessionId)?.title || ""}
+            sessionTitle={
+              currentTab === "workspace"
+                ? `👾 2D 픽셀 룸: ${
+                    activeWorkspaceCategory === "clinic"
+                      ? "한의원 (Clinic)"
+                      : activeWorkspaceCategory === "trading"
+                      ? "트레이딩룸 (Trading Room)"
+                      : activeWorkspaceCategory === "music_studio"
+                      ? "음악작업실 (Music Studio)"
+                      : "영상작업실 (Video Studio)"
+                  }`
+                : sessions.find((s) => s.id === currentSessionId)?.title || ""
+            }
             selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
             isBodySynced={isBodySynced}
             sidebarWidth={sidebarWidth}
@@ -861,10 +875,10 @@ if __name__ == "__main__":
 
           {/* 3단 분할 레이아웃 컨테이너 */}
           <div className="flex flex-1 w-full overflow-hidden relative">
-            {/* 아티팩트 전용 모드가 아닐 때만 좌측 메뉴와 대화창 렌더링 */}
+            {/* 아티팩트 전용 모드가 아닐 때만 좌측 메뉴와 대화창/워크스페이스 렌더링 */}
             {!isCanvasOnly && (
               <>
-                {/* 1. 좌측 사이드바 레일 & 5대 탭 (대화기록, LLM모델, 5090워크플로우, MCP서버, 아티팩트) */}
+                {/* 1. 좌측 사이드바 레일 & 6대 탭 (대화기록, LLM모델, 5090워크플로우, MCP서버, 아티팩트, 워크스페이스) */}
                 <SidebarRail
                   currentTab={currentTab}
                   onChangeTab={setCurrentTab}
@@ -889,6 +903,11 @@ if __name__ == "__main__":
                   isCollapsed={isSidebarCollapsed}
                   onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
                   panelWidth={sidebarWidth}
+                  activeWorkspaceCategory={activeWorkspaceCategory}
+                  onSelectWorkspaceCategory={(cat) => {
+                    setActiveWorkspaceCategory(cat);
+                    setCurrentTab("workspace");
+                  }}
                 />
 
                 {/* 좌측 리사이저 바 (드래그하여 사이드바 너비 조절) */}
@@ -903,22 +922,29 @@ if __name__ == "__main__":
                   </div>
                 )}
 
-                {/* 2. 중앙 Claude 스타일 대화 타임라인 */}
-                <ChatTimeline
-                  messages={messages}
-                  streamingText={streamingText}
-                  isStreaming={isStreaming}
-                  onSendMessage={handleSendMessage}
-                  onStopStreaming={handleStopStreaming}
-                  onOpenArtifact={handleSelectArtifact}
-                  selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
-                  isBodySynced={isBodySynced}
-                  isTtsEnabled={isTtsEnabled}
-                  onToggleTts={handleToggleTts}
-                  userName={userName}
-                  onUpdateUserName={handleUpdateUserName}
-                  tps={currentTps}
-                />
+                {/* 2. 중앙 컨텐츠: 픽셀 워크스페이스 또는 Claude 스타일 대화 타임라인 */}
+                {currentTab === "workspace" ? (
+                  <WorkspaceContainer
+                    category={activeWorkspaceCategory}
+                    onChangeCategory={setActiveWorkspaceCategory}
+                  />
+                ) : (
+                  <ChatTimeline
+                    messages={messages}
+                    streamingText={streamingText}
+                    isStreaming={isStreaming}
+                    onSendMessage={handleSendMessage}
+                    onStopStreaming={handleStopStreaming}
+                    onOpenArtifact={handleSelectArtifact}
+                    selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
+                    isBodySynced={isBodySynced}
+                    isTtsEnabled={isTtsEnabled}
+                    onToggleTts={handleToggleTts}
+                    userName={userName}
+                    onUpdateUserName={handleUpdateUserName}
+                    tps={currentTps}
+                  />
+                )}
 
                 {/* 우측 리사이저 바 (드래그하여 캔버스 너비 조절) */}
                 {isCanvasOpen && activeArtifact && (
