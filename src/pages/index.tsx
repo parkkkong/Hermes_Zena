@@ -49,6 +49,7 @@ export default function Home() {
   const [chatBoxOpacity, setChatBoxOpacity] = useState(1.0);
   const [chatFadeTimeout, setChatFadeTimeout] = useState(5);
   const [currentTps, setCurrentTps] = useState<number | null>(null);
+  const currentTpsRef = useRef<number | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [selectedModel, setSelectedModel] = useState("solar");
   const [models, setModels] = useState<Array<{ id: string; name: string; root: string; description?: string }>>([]);
@@ -544,7 +545,12 @@ export default function Home() {
 
 
       setChatProcessing(true);
-    setCurrentTps(null);
+      setCurrentTps(null);
+      currentTpsRef.current = null;
+      busRef.current?.postMessage({
+        type: "TPS_UPDATE",
+        tps: null,
+      } as ZenaBusEvent);
       setAssistantMessage("");
 
 
@@ -634,6 +640,11 @@ export default function Home() {
         undefined,
         (tps) => {
           setCurrentTps(tps);
+          currentTpsRef.current = tps;
+          busRef.current?.postMessage({
+            type: "TPS_UPDATE",
+            tps: tps,
+          } as ZenaBusEvent);
         }
       ).catch(
         (e) => {
@@ -1007,6 +1018,7 @@ export default function Home() {
               messages: chatLogRef.current.length > 0 ? chatLogRef.current : chatLog,
               selectedModel,
               isTtsEnabled,
+              tps: currentTpsRef.current,
             },
           } as ZenaBusEvent);
           break;

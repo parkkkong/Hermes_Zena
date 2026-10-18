@@ -39,7 +39,7 @@ export async function getChatResponseStream(
   apiKey: string,
   model: string = "solar",
   signal?: AbortSignal,
-  onMeta?: (meta: { usage?: any; stats?: any }) => void,
+  onMeta?: (meta: { usage?: any; stats?: any; timings?: any }) => void,
   onTpsUpdate?: (tps: number) => void
 ) {
   const requestStartTime = performance.now();
@@ -75,9 +75,11 @@ export async function getChatResponseStream(
       const decoder = new TextDecoder("utf-8");
       let lineBuffer = "";
       let firstChunkTime = 0;
+      let lastChunkTime = 0;
       let tokenChunkCount = 0;
       let lastUsage: any = null;
       let lastStats: any = null;
+      let lastTimings: any = null;
 
       try {
         while (true) {
@@ -99,8 +101,11 @@ export async function getChatResponseStream(
                 const data = JSON.parse(trimmedLine.slice(6));
                 if (data.usage) lastUsage = data.usage;
                 if (data.stats) lastStats = data.stats;
-                if (data.usage || data.stats) {
-                  onMeta?.({ usage: data.usage, stats: data.stats });
+                if (data.timings) lastTimings = data.timings;
+                if (data.model_extra?.stats) lastStats = data.model_extra.stats;
+
+                if (data.usage || data.stats || data.timings) {
+                  onMeta?.({ usage: data.usage, stats: data.stats, timings: data.timings });
                 }
 
                 const delta = data.choices?.[0]?.delta;
@@ -111,13 +116,15 @@ export async function getChatResponseStream(
                   const now = performance.now();
                   if (firstChunkTime === 0) {
                     firstChunkTime = now;
-                  } else {
-                    const elapsed = (now - firstChunkTime) / 1000;
-                    if (elapsed >= 0.2 && tokenChunkCount >= 2) {
-                      const liveTps = tokenChunkCount / elapsed;
-                      if (liveTps < 500) {
-                        onTpsUpdate?.(Number(liveTps.toFixed(1)));
-                      }
+                  }
+                  lastChunkTime = now;
+
+                  const elapsed = (now - firstChunkTime) / 1000;
+                  if (elapsed >= 0.15 && tokenChunkCount >= 2) {
+                    // 첫 토큰 도착 이후의 순수 실시간 전송 속도 산출
+                    const liveTps = (tokenChunkCount - 1) / elapsed;
+                    if (liveTps > 0 && liveTps < 500) {
+                      onTpsUpdate?.(Number(liveTps.toFixed(1)));
                     }
                   }
                 }
@@ -133,27 +140,65 @@ export async function getChatResponseStream(
         }
 
         // 스트림 완료 후 최종 정밀 TPS 산출
-        const endTime = performance.now();
-        const serverTps = lastStats?.tokens_per_second ?? lastStats?.tokens_per_sec;
+        // 1. LM Studio / llama.cpp / vLLM 등 백엔드가 직접 제공한 하드웨어 공인 TPS 0순위 채택
+        const serverTps =
+          lastStats?.tokens_per_second ??
+          lastStats?.tokens_per_sec ??
+          lastTimings?.predicted_per_second ??
+          lastUsage?.tokens_per_second;
+
         if (typeof serverTps === "number" && serverTps > 0 && serverTps < 500) {
           onTpsUpdate?.(Number(serverTps.toFixed(1)));
-        } else {
-          const totalTokens = lastUsage?.completion_tokens ?? tokenChunkCount;
-          // 첫 청크부터 계산하되, 만약 첫 청크가 너무 늦거나 짧으면 전체 요청 시간 기준으로 방어
-          let durationSec = firstChunkTime > 0 ? (endTime - firstChunkTime) / 1000 : 0;
-          if (durationSec <= 0.1) {
-            durationSec = (endTime - requestStartTime) / 1000;
+        } else if (
+          typeof lastStats?.generation_time === "number" &&
+          lastStats.generation_time > 0 &&
+          lastUsage?.completion_tokens > 0
+        ) {
+          // LM Studio: completion_tokens / generation_time (초)
+          const calcTps = lastUsage.completion_tokens / lastStats.generation_time;
+          if (calcTps > 0 && calcTps < 500) {
+            onTpsUpdate?.(Number(calcTps.toFixed(1)));
           }
-          if (totalTokens > 0 && durationSec > 0.05) {
-            const computedTps = totalTokens / durationSec;
-            if (computedTps < 500) {
-              onTpsUpdate?.(Number(computedTps.toFixed(1)));
-            } else {
-              // 여전히 비정상적인 경우 전체 요청 시간으로 보정
-              const fallbackDuration = (endTime - requestStartTime) / 1000;
-              if (fallbackDuration > 0) {
-                onTpsUpdate?.(Number((totalTokens / fallbackDuration).toFixed(1)));
+        } else if (
+          typeof lastTimings?.predicted_ms === "number" &&
+          lastTimings.predicted_ms > 0 &&
+          lastUsage?.completion_tokens > 0
+        ) {
+          // llama.cpp / Ollama timings: predicted_ms (밀리초)
+          const calcTps = lastUsage.completion_tokens / (lastTimings.predicted_ms / 1000);
+          if (calcTps > 0 && calcTps < 500) {
+            onTpsUpdate?.(Number(calcTps.toFixed(1)));
+          }
+        } else {
+          // 2. OpenRouter 또는 Hermes Gateway를 경유하여 메타데이터가 축약된 경우:
+          // 첫 번째 토큰 도착(T_first)부터 마지막 토큰 도착(T_last)까지의 순수 디코딩 구간으로 계산
+          const totalTokens = lastUsage?.completion_tokens ?? tokenChunkCount;
+          const now = performance.now();
+          const effectiveLastTime = lastChunkTime > 0 ? lastChunkTime : now;
+
+          let durationSec = firstChunkTime > 0 ? (effectiveLastTime - firstChunkTime) / 1000 : 0;
+
+          // 만약 토큰이 네트워크 버퍼에 묶여 한꺼번에 버스트(0.2초 미만)로 쏟아져 들어온 경우,
+          // 찰나의 전송 시간 대신 실제 백엔드 요청 처리 소요 시간으로 안전하게 보정
+          if (durationSec < 0.2 && totalTokens > 10) {
+            durationSec = (effectiveLastTime - requestStartTime) / 1000;
+          }
+          if (durationSec <= 0.05) {
+            durationSec = (now - requestStartTime) / 1000;
+          }
+
+          if (totalTokens > 0 && durationSec > 0.01) {
+            let computedTps = totalTokens / durationSec;
+            // 비정상적인 버스트 왜곡 방어 (초당 300 토큰 초과 시 전체 요청 소요 시간으로 재계산)
+            if (computedTps > 300) {
+              const fullDuration = (now - requestStartTime) / 1000;
+              if (fullDuration > 0) {
+                computedTps = totalTokens / fullDuration;
               }
+            }
+            if (computedTps > 0) {
+              console.log(`[ZENA/TPS] 완료 TPS 산출: ${computedTps.toFixed(1)} TPS (tokens: ${totalTokens}, duration: ${durationSec.toFixed(3)}s)`);
+              onTpsUpdate?.(Number(computedTps.toFixed(1)));
             }
           }
         }

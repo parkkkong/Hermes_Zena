@@ -24,6 +24,7 @@ type Props = {
   onToggleTts?: () => void;
   userName?: string;
   onUpdateUserName?: (name: string) => void;
+  tps?: number | null;
 };
 
 export const ChatTimeline = ({
@@ -39,6 +40,7 @@ export const ChatTimeline = ({
   onToggleTts,
   userName = "ZenAbyss",
   onUpdateUserName,
+  tps,
 }: Props) => {
   const [inputText, setInputText] = useState("");
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
@@ -141,15 +143,52 @@ export const ChatTimeline = ({
     return parts;
   };
 
+  const displayModelName = selectedModelName
+    ? (selectedModelName.match(/^([^\(]+)/)?.[1]?.trim() || selectedModelName)
+    : selectedModelName;
+
   return (
     <div className="flex-1 flex flex-col h-full bg-[#1A1A24] text-white overflow-hidden relative">
-      {/* 1. 상단 타임라인 헤더 (깔끔한 미니멀 문구) */}
-      <div className="h-[44px] px-20 bg-[#161620]/80 backdrop-blur-sm border-b border-white/5 flex items-center justify-center shrink-0 z-10 select-none">
-        <div className="flex items-center gap-8">
-          <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-[#856292] to-[#FF617F] inline-block animate-pulse shadow-sm shadow-[#FF617F]/30" />
-          <span className="text-xs text-white/60 tracking-wider font-medium">
-            제나(ZENA)와 함께하는 공간
+      {/* 1. 상단 타임라인 헤더 (채팅창 하단 바 스타일과 통일: 좌측 모델명, 중앙 문구, 우측 TPS) */}
+      <div className="h-[44px] px-16 bg-[#161620]/90 backdrop-blur-sm border-b border-white/5 flex items-center justify-between shrink-0 z-10 select-none w-full font-Montserrat">
+        {/* 창 맨 좌측: 모델명 뱃지 (좌측 정렬) */}
+        <div className="flex-1 flex items-center justify-start min-w-0">
+          {selectedModelName && (
+            <div
+              className="inline-flex items-center gap-[6px] px-[8px] py-[2px] rounded-full bg-black/40 border border-white/10 text-white/90 text-xs font-sans shadow-sm transition-all duration-300 hover:bg-black/60 max-w-[220px]"
+              title={`현재 Hermes 연결 모델: ${selectedModelName}`}
+            >
+              <span className="w-[6px] h-[6px] rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
+              <span className="truncate font-medium text-emerald-300 text-[11px]">
+                {displayModelName}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* 중앙 고정 텍스트 */}
+        <div className="flex items-center justify-center flex-shrink-0 px-8">
+          <span className="font-medium tracking-wide text-center text-xs text-white/75 truncate font-Montserrat">
+            My Name Is ZENA
           </span>
+        </div>
+
+        {/* 창 맨 우측: TPS 뱃지 (우측 끝 출력) */}
+        <div className="flex-1 flex items-center justify-end min-w-0">
+          {typeof tps === "number" && tps > 0 && (
+            <div
+              className={`inline-flex items-center gap-[4px] px-[8px] py-[2px] rounded-full border text-xs font-sans font-medium transition-all duration-300 shadow-sm ${
+                isStreaming
+                  ? "bg-amber-500/20 border-amber-400/40 text-amber-300 animate-pulse"
+                  : "bg-black/40 border-white/10 text-amber-300/90"
+              }`}
+              title={isStreaming ? "실시간 토큰 생성 속도" : "마지막 대화 토큰 생성 속도"}
+            >
+              <span className="text-[10px] text-amber-400">⚡</span>
+              <span className="font-mono text-[11px] font-semibold">{tps.toFixed(1)}</span>
+              <span className="text-[9px] text-amber-300/70 font-sans tracking-tight">TPS</span>
+            </div>
+          )}
         </div>
       </div>
 

@@ -35,6 +35,7 @@ export default function ChatWorkspacePage() {
   const [streamingText, setStreamingText] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [isBodySynced, setIsBodySynced] = useState(false);
+  const [currentTps, setCurrentTps] = useState<number | null>(null);
 
   useEffect(() => {
     currentSessionIdRef.current = currentSessionId;
@@ -519,6 +520,7 @@ if __name__ == "__main__":
     setMessages(updatedMessages);
     setIsStreaming(true);
     setStreamingText("");
+    setCurrentTps(null);
 
 
     // 1. 만약 3D 위젯이 연결되어 있다면 BroadcastChannel로 리더에게 위임
@@ -543,7 +545,11 @@ if __name__ == "__main__":
         updatedMessages,
         "zena-local-api-key-2026",
         selectedModel,
-        controller.signal
+        controller.signal,
+        undefined,
+        (tps) => {
+          setCurrentTps(tps);
+        }
       );
 
       const reader = stream.getReader();
@@ -709,6 +715,9 @@ if __name__ == "__main__":
               if (typeof data.payload.isTtsEnabled === "boolean") {
                 setIsTtsEnabled(data.payload.isTtsEnabled);
               }
+              if (typeof data.payload.tps !== "undefined") {
+                setCurrentTps(data.payload.tps);
+              }
               break;
 
             case "SET_TTS":
@@ -736,6 +745,7 @@ if __name__ == "__main__":
             case "STREAM_START":
               setIsStreaming(true);
               setStreamingText("");
+              setCurrentTps(null);
               break;
 
             case "STREAM_DELTA":
@@ -794,6 +804,10 @@ if __name__ == "__main__":
 
             case "MODEL_CHANGED":
               setSelectedModel(data.model);
+              break;
+
+            case "TPS_UPDATE":
+              setCurrentTps(data.tps);
               break;
           }
         };
@@ -903,6 +917,7 @@ if __name__ == "__main__":
                   onToggleTts={handleToggleTts}
                   userName={userName}
                   onUpdateUserName={handleUpdateUserName}
+                  tps={currentTps}
                 />
 
                 {/* 우측 리사이저 바 (드래그하여 캔버스 너비 조절) */}

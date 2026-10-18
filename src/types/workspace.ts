@@ -56,6 +56,7 @@ export type ZenaBusEvent =
         selectedModel: string;
         currentArtifact?: Artifact;
         isTtsEnabled?: boolean;
+        tps?: number | null;
       } 
     }
   | { 
@@ -75,4 +76,5 @@ export type ZenaBusEvent =
   | { type: "SET_TTS"; enabled: boolean }
   | { type: "ARTIFACT_OPEN"; payload: Artifact }
   | { type: "ARTIFACT_CLOSE" }
-  | { type: "MODEL_CHANGED"; model: string };
+  | { type: "MODEL_CHANGED"; model: string }
+  | { type: "TPS_UPDATE"; tps: number | null };
