@@ -1,8 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { WorkspaceCategory, WorkspaceConfig, WorkspaceAgent } from "@/types/workspace";
 import { WORKSPACES_CONFIG } from "@/constants/workspacesData";
+import {
+  loadCustomWorkspacesFromStorage,
+  deleteCustomWorkspaceFromStorage,
+  getAllWorkspacesMap,
+} from "@/utils/workspaceStorage";
 import { PixelCanvasView } from "./pixel/PixelCanvasView";
 import { InspectorPanel } from "./pixel/InspectorPanel";
+import { WorkspaceBuilderModal } from "./WorkspaceBuilderModal";
 
 type Props = {
   category: WorkspaceCategory;
@@ -10,17 +16,38 @@ type Props = {
 };
 
 export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
-  const currentConfig: WorkspaceConfig = WORKSPACES_CONFIG[category] || WORKSPACES_CONFIG.trading;
+  // 커스텀 워크스페이스 상태
+  const [customWorkspaces, setCustomWorkspaces] = useState<WorkspaceConfig[]>([]);
+  const [isBuilderModalOpen, setIsBuilderModalOpen] = useState(false);
+
+  // 로컬스토리지 및 백엔드에서 커스텀 워크스페이스 로드
+  useEffect(() => {
+    const loaded = loadCustomWorkspacesFromStorage();
+    setCustomWorkspaces(loaded);
+
+    // 서버 측과 비동기 동기화
+    fetch("/api/workspace/custom")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.success && Array.isArray(data.workspaces) && data.workspaces.length > 0) {
+          setCustomWorkspaces(data.workspaces);
+        }
+      })
+      .catch((err) => console.warn("Failed to fetch custom workspaces from API:", err));
+  }, []);
+
+  const allWorkspacesMap = getAllWorkspacesMap(customWorkspaces);
+  const currentConfig: WorkspaceConfig = allWorkspacesMap[category] || WORKSPACES_CONFIG.trading;
 
   // 선택된 에이전트 상태
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
 
   // 워크스페이스 변경 시 첫 번째 에이전트 자동 선택
   useEffect(() => {
-    if (currentConfig.agents.length > 0) {
+    if (currentConfig.agents && currentConfig.agents.length > 0) {
       setSelectedAgentId(currentConfig.agents[0].agent_id);
     }
-  }, [category]);
+  }, [category, currentConfig]);
 
   const selectedAgent = currentConfig.agents.find((a) => a.agent_id === selectedAgentId) || null;
 
@@ -71,30 +98,58 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
     };
   }, [isDragging, layoutMode]);
 
-  const categories: Array<{ id: WorkspaceCategory; title: string; icon: string; shortName: string }> = [
+  // 기본 빌트인 4개 룸
+  const builtinCategories: Array<{ id: WorkspaceCategory; title: string; icon: string; shortName: string }> = [
     { id: "clinic", title: "한의원", icon: "🏥", shortName: "Clinic" },
     { id: "trading", title: "트레이딩룸", icon: "📈", shortName: "Trading" },
     { id: "music_studio", title: "음악작업실", icon: "🎵", shortName: "Music" },
     { id: "video_studio", title: "영상작업실", icon: "🎬", shortName: "Video" },
   ];
 
+  // 새 워크스페이스 생성 완료 핸들러
+  const handleWorkspaceCreated = (newConfig: WorkspaceConfig) => {
+    setCustomWorkspaces((prev) => {
+      const exists = prev.findIndex((w) => w.workspace_id === newConfig.workspace_id);
+      if (exists >= 0) {
+        const copy = [...prev];
+        copy[exists] = newConfig;
+        return copy;
+      }
+      return [...prev, newConfig];
+    });
+    // 생성된 새 룸으로 즉시 이동
+    onChangeCategory(newConfig.workspace_id);
+  };
+
+  // 커스텀 워크스페이스 삭제 핸들러
+  const handleDeleteCustomWorkspace = (e: React.MouseEvent, wsId: string) => {
+    e.stopPropagation();
+    if (!window.confirm("정말로 이 커스텀 워크스페이스를 삭제하시겠습니까?")) return;
+    const updated = deleteCustomWorkspaceFromStorage(wsId);
+    setCustomWorkspaces(updated);
+    if (category === wsId) {
+      onChangeCategory("trading");
+    }
+  };
+
   return (
     <div className="flex flex-col h-full w-full bg-[#0e0e16] overflow-hidden select-none">
       {/* 1. 상단 서브 네비게이션: 워크스페이스 카테고리 탭 바 */}
-      <div className="h-[48px] bg-[#141420] border-b border-white/10 px-[16px] flex items-center justify-between shrink-0 z-10">
-        {/* 좌측: 워크스페이스 4종 전환 탭 */}
-        <div className="flex items-center gap-[6px]">
-          <span className="text-[12px] font-bold text-white/40 uppercase tracking-widest font-mono mr-[4px]">
+      <div className="h-[48px] bg-[#141420] border-b border-white/10 px-[16px] flex items-center justify-between shrink-0 z-10 gap-3">
+        {/* 좌측: 워크스페이스 목록 (기본 4종 + 커스텀) & +새작업실 버튼 */}
+        <div className="flex items-center gap-[6px] overflow-x-auto no-scrollbar py-1">
+          <span className="text-[12px] font-bold text-white/40 uppercase tracking-widest font-mono mr-[4px] shrink-0">
             ROOMS:
           </span>
 
-          {categories.map((cat) => {
+          {/* 빌트인 4대 룸 */}
+          {builtinCategories.map((cat) => {
             const isActive = category === cat.id;
             return (
               <button
                 key={cat.id}
                 onClick={() => onChangeCategory(cat.id)}
-                className={`h-[34px] px-[12px] rounded-[8px] flex items-center gap-[6px] text-[12px] font-bold transition-all ${
+                className={`h-[34px] px-[12px] rounded-[8px] flex items-center gap-[6px] text-[12px] font-bold transition-all shrink-0 ${
                   isActive
                     ? "bg-[#856292]/40 text-white shadow-md border border-[#FF617F]/60"
                     : "text-white/60 hover:text-white hover:bg-white/5 border border-transparent"
@@ -108,10 +163,51 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
               </button>
             );
           })}
+
+          {/* 사용자가 동적으로 생성한 커스텀 룸 목록 */}
+          {customWorkspaces.map((cws) => {
+            const isActive = category === cws.workspace_id;
+            return (
+              <div
+                key={cws.workspace_id}
+                onClick={() => onChangeCategory(cws.workspace_id)}
+                className={`h-[34px] pl-[10px] pr-[6px] rounded-[8px] flex items-center gap-[6px] text-[12px] font-bold cursor-pointer transition-all group shrink-0 ${
+                  isActive
+                    ? "bg-indigo-600/30 text-white shadow-md border border-indigo-400/60"
+                    : "text-white/70 hover:text-white hover:bg-white/5 border border-white/10"
+                }`}
+              >
+                <span className="text-[14px]">{cws.icon || "🏢"}</span>
+                <span className="max-w-[120px] truncate">{cws.title}</span>
+                {isActive && (
+                  <span className="w-[6px] h-[6px] rounded-full bg-indigo-400 animate-pulse ml-[2px]" />
+                )}
+                {/* 커스텀 룸 삭제 버튼 */}
+                <button
+                  type="button"
+                  onClick={(e) => handleDeleteCustomWorkspace(e, cws.workspace_id)}
+                  title="이 워크스페이스 삭제"
+                  className="w-5 h-5 rounded hover:bg-rose-500/30 text-white/40 hover:text-rose-300 flex items-center justify-center transition-colors text-[10px] ml-1"
+                >
+                  ✕
+                </button>
+              </div>
+            );
+          })}
+
+          {/* ★ + 새 작업실 빌더 오픈 버튼 */}
+          <button
+            onClick={() => setIsBuilderModalOpen(true)}
+            className="h-[34px] px-[12px] rounded-[8px] bg-gradient-to-r from-purple-600/30 via-pink-600/30 to-indigo-600/30 hover:from-purple-600/50 hover:to-indigo-600/50 text-white text-[12px] font-black border border-purple-400/40 hover:border-purple-300 shadow-sm flex items-center gap-[6px] transition-all shrink-0 active:scale-95"
+            title="새 5인 Hermes 에이전트 워크스페이스 생성"
+          >
+            <span className="text-[14px]">✨</span>
+            <span>+ 새 작업실</span>
+          </button>
         </div>
 
         {/* 우측: 레이아웃 및 뷰 제어 도구 */}
-        <div className="flex items-center gap-[8px]">
+        <div className="flex items-center gap-[8px] shrink-0">
           {/* 레이아웃 분할 방향 전환 */}
           <button
             onClick={() => setLayoutMode((m) => (m === "horizontal" ? "vertical" : "horizontal"))}
@@ -202,6 +298,13 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
           </div>
         )}
       </div>
+
+      {/* 3. 새 5인 Hermes 워크스페이스 빌더 모달 */}
+      <WorkspaceBuilderModal
+        isOpen={isBuilderModalOpen}
+        onClose={() => setIsBuilderModalOpen(false)}
+        onCreated={handleWorkspaceCreated}
+      />
     </div>
   );
 };

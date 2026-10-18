@@ -2,7 +2,9 @@ import { Message } from "@/features/messages/messages";
 
 export type WorkspaceTab = "chat" | "models" | "workflow" | "mcp" | "artifacts" | "workspace";
 
-export type WorkspaceCategory = "clinic" | "trading" | "music_studio" | "video_studio";
+export type WorkspaceCategory = "clinic" | "trading" | "music_studio" | "video_studio" | string;
+
+export type InteriorTheme = "clinic" | "trading" | "music_studio" | "video_studio" | "cyber_lab" | "office";
 
 export type AgentState = "IDLE" | "THINKING" | "TOOL_CALL" | "WORKING" | "DONE" | "ERROR";
 
@@ -12,6 +14,31 @@ export type WorkspaceStation = {
   coords: [number, number]; // [gridX, gridY]
   icon: string;
   description?: string;
+};
+
+export type CustomAgentInput = {
+  agent_id: string;
+  name: string;
+  role: string;
+  color: string;
+  persona: string;
+  goal: string;
+  workflow_steps: string[];
+  mcp_tools: string[];
+  stationType?: string;
+  zoneName?: string;
+};
+
+export type CustomWorkspaceInput = {
+  id?: string;
+  title: string;
+  subtitle: string;
+  icon: string;
+  themeColor: string;
+  interiorTheme: InteriorTheme;
+  description?: string;
+  leader: CustomAgentInput;
+  subAgents: CustomAgentInput[];
 };
 
 export type WorkspaceZone = {
@@ -68,6 +95,8 @@ export type WorkspaceConfig = {
   themeColor: string;
   description: string;
   grid_size: [number, number]; // [cols, rows]
+  interiorTheme?: InteriorTheme;
+  isCustom?: boolean;
   zones?: WorkspaceZone[];
   stations: WorkspaceStation[];
   agents: WorkspaceAgent[];

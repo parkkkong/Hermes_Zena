@@ -1,0 +1,606 @@
+[
+  {
+    "workspace_id": "legal_patent_team",
+    "title": "지식재산권 & 특허 소송팀",
+    "subtitle": "선행기술 조사부터 판례 분석, 소송 방어 전략까지",
+    "icon": "⚖️",
+    "themeColor": "#6366f1",
+    "interiorTheme": "office",
+    "description": "특허 침해 소송 및 라이선싱 분쟁을 전담하는 5인 AI 법률 전문가 워크스페이스",
+    "grid_size": [
+      20,
+      14
+    ],
+    "zones": [
+      {
+        "id": "legal_patent_team_zone_leader",
+        "name": "중앙 통제실 (강태호 수석변호사 총괄 회의실)",
+        "shortName": "중앙통제실",
+        "icon": "👑",
+        "bounds": [
+          8,
+          5,
+          12,
+          9
+        ],
+        "color": "#f59e0b",
+        "isLeaderZone": true,
+        "description": "중앙 원형 브리핑 회의실: 특허 침해 및 무효성 종합 리포트 발행 및 최종 방어 논리 확립"
+      },
+      {
+        "id": "legal_patent_team_zone_1",
+        "name": "선행기술 조사실",
+        "shortName": "선행기술 ",
+        "icon": "🏢",
+        "bounds": [
+          0,
+          0,
+          9,
+          6
+        ],
+        "color": "#3b82f6",
+        "description": "선행기술 RAG 조사관: 신규성 및 진보성을 부정할 수 있는 핵심 선행문헌 최소 3건 발굴"
+      },
+      {
+        "id": "legal_patent_team_zone_2",
+        "name": "판례 검색실",
+        "shortName": "판례 검색",
+        "icon": "🏢",
+        "bounds": [
+          10,
+          0,
+          19,
+          6
+        ],
+        "color": "#10b981",
+        "description": "대법원 판례 분석관: 유사 쟁점 관련 승소 및 파기환송 주요 판례 매핑"
+      },
+      {
+        "id": "legal_patent_team_zone_3",
+        "name": "청구항 명세실",
+        "shortName": "청구항 명",
+        "icon": "🏢",
+        "bounds": [
+          0,
+          7,
+          9,
+          13
+        ],
+        "color": "#8b5cf6",
+        "description": "특허 청구항 명세관: 문언 침해(Literal Infringement) 및 균등 침해 여부 정밀 매트릭스 도출"
+      },
+      {
+        "id": "legal_patent_team_zone_4",
+        "name": "리스크 평가실",
+        "shortName": "리스크 평",
+        "icon": "🏢",
+        "bounds": [
+          10,
+          7,
+          19,
+          13
+        ],
+        "color": "#ec4899",
+        "description": "손해배상 리스크 산정관: 합의(Settlement) 목표액 가이드 및 예상 판결 손해배상 범위 제시"
+      }
+    ],
+    "stations": [
+      {
+        "id": "legal_patent_team_st_leader",
+        "name": "총괄 데스크 (강태호 수석변호사)",
+        "coords": [
+          10,
+          7
+        ],
+        "icon": "👑",
+        "description": "지재권 총괄 리드 디렉터"
+      },
+      {
+        "id": "rag_shelf",
+        "name": "선행기술 조사실 설비",
+        "coords": [
+          4,
+          3
+        ],
+        "icon": "⚡",
+        "description": "서민우 변리사의 주 작업대"
+      },
+      {
+        "id": "kr_desk",
+        "name": "판례 검색실 설비",
+        "coords": [
+          15,
+          3
+        ],
+        "icon": "⚡",
+        "description": "이지원 수석연구원의 주 작업대"
+      },
+      {
+        "id": "crypto_desk",
+        "name": "청구항 명세실 설비",
+        "coords": [
+          4,
+          10
+        ],
+        "icon": "⚡",
+        "description": "박건우 엔지니어의 주 작업대"
+      },
+      {
+        "id": "deriv_desk",
+        "name": "리스크 평가실 설비",
+        "coords": [
+          15,
+          10
+        ],
+        "icon": "⚡",
+        "description": "한채영 애널리스트의 주 작업대"
+      }
+    ],
+    "agents": [
+      {
+        "agent_id": "law_lead",
+        "name": "강태호 수석변호사",
+        "role": "지재권 총괄 리드 디렉터",
+        "state": "IDLE",
+        "station": "legal_patent_team_st_leader",
+        "coords": [
+          10,
+          7
+        ],
+        "target_coords": [
+          10,
+          7
+        ],
+        "status_message": "대기 중: 특허 침해 및 무효성 종합 리포트 발행 및 최종 방어 논리 확립",
+        "log_detail": "당신은 20년 경력의 지식재산권(IP) 전문 변호사이자 팀 리더입니다. 팀원들이 조사한 선행기술, 판례, 청구항 분석 보고를 종합하여 법적 승소 가능성을 평가하고 전략을 지휘합니다.",
+        "mcp_tools": [
+          "web_search",
+          "vault_search_notes",
+          "docx_generator"
+        ],
+        "color": "#f59e0b",
+        "isLeader": true,
+        "zoneId": "legal_patent_team_zone_leader"
+      },
+      {
+        "agent_id": "prior_art_agent",
+        "name": "서민우 변리사",
+        "role": "선행기술 RAG 조사관",
+        "state": "IDLE",
+        "station": "rag_shelf",
+        "coords": [
+          4,
+          3
+        ],
+        "target_coords": [
+          4,
+          3
+        ],
+        "status_message": "대기 중: 신규성 및 진보성을 부정할 수 있는 핵심 선행문헌 최소 3건 발굴",
+        "log_detail": "국내외 특허 데이터베이스(KIPRIS, Google Patents) 및 학술 문헌에서 의뢰 기술과 유사한 선행 기술을 집요하게 추적하는 전문 변리사입니다.",
+        "mcp_tools": [
+          "web_search",
+          "arxiv_search",
+          "vault_read_file"
+        ],
+        "color": "#3b82f6",
+        "isLeader": false,
+        "zoneId": "legal_patent_team_zone_1"
+      },
+      {
+        "agent_id": "precedent_agent",
+        "name": "이지원 수석연구원",
+        "role": "대법원 판례 분석관",
+        "state": "IDLE",
+        "station": "kr_desk",
+        "coords": [
+          15,
+          3
+        ],
+        "target_coords": [
+          15,
+          3
+        ],
+        "status_message": "대기 중: 유사 쟁점 관련 승소 및 파기환송 주요 판례 매핑",
+        "log_detail": "대법원 및 하급심 판결문 데이터를 분석하여 균등론, 공지기술 배제의 원칙 등 유리한 판례 논리를 도출하는 법률 데이터 사이언티스트입니다.",
+        "mcp_tools": [
+          "vault_search_notes",
+          "read_url_content",
+          "markdown_memo"
+        ],
+        "color": "#10b981",
+        "isLeader": false,
+        "zoneId": "legal_patent_team_zone_2"
+      },
+      {
+        "agent_id": "claims_agent",
+        "name": "박건우 엔지니어",
+        "role": "특허 청구항 명세관",
+        "state": "IDLE",
+        "station": "crypto_desk",
+        "coords": [
+          4,
+          10
+        ],
+        "target_coords": [
+          4,
+          10
+        ],
+        "status_message": "대기 중: 문언 침해(Literal Infringement) 및 균등 침해 여부 정밀 매트릭스 도출",
+        "log_detail": "기술 명세서의 독립항과 종속항 문언을 쪼개어 침해 대상 제품과의 구성요소 일치 여부를 매트릭스로 검증하는 테크니컬 스페셜리스트입니다.",
+        "mcp_tools": [
+          "code_analyzer",
+          "render_chart"
+        ],
+        "color": "#8b5cf6",
+        "isLeader": false,
+        "zoneId": "legal_patent_team_zone_3"
+      },
+      {
+        "agent_id": "risk_agent",
+        "name": "한채영 애널리스트",
+        "role": "손해배상 리스크 산정관",
+        "state": "IDLE",
+        "station": "deriv_desk",
+        "coords": [
+          15,
+          10
+        ],
+        "target_coords": [
+          15,
+          10
+        ],
+        "status_message": "대기 중: 합의(Settlement) 목표액 가이드 및 예상 판결 손해배상 범위 제시",
+        "log_detail": "침해 인정 시 예상되는 손해배상액(특허법 제128조 기준 매출액 및 실시료 상당액)과 소송 비용 대비 실익을 확률 모델로 산출하는 리스크 분석가입니다.",
+        "mcp_tools": [
+          "python_eval",
+          "bigquery_query",
+          "render_chart"
+        ],
+        "color": "#ec4899",
+        "isLeader": false,
+        "zoneId": "legal_patent_team_zone_4"
+      }
+    ],
+    "workflow_nodes": [
+      {
+        "id": "legal_patent_team_wf_leader",
+        "label": "[총괄 디렉팅] 특허 침해 및 무효성 종합 리",
+        "agent_id": "law_lead",
+        "status": "idle",
+        "description": "1. 의뢰 특허의 청구항 권리범위 해석 지시 ➔ 2. 선행기술 조사관 및 판례 검색관에게 타깃 키워드 할당 ➔ 3. 교차 검증 및 무효 사유 도출 회의 주재 ➔ 4. 고객 제출용 종합 법률 의견서 최종 승인"
+      },
+      {
+        "id": "legal_patent_team_wf_sub_1",
+        "label": "[선행기술 조사실] 신규성 및 진보성을 부정할 수",
+        "agent_id": "prior_art_agent",
+        "status": "idle",
+        "description": "IPC/CPC 분류코드 추출 ➔ 선행 특허 시맨틱 검색 ➔ 구성요소 대비표 초안 작성"
+      },
+      {
+        "id": "legal_patent_team_wf_sub_2",
+        "label": "[판례 검색실] 유사 쟁점 관련 승소 및 파기",
+        "agent_id": "precedent_agent",
+        "status": "idle",
+        "description": "판결문 키워드 군집 분석 ➔ 법리적 쟁점별 판례 요약 ➔ 불리한 판례에 대한 회피 논리 수립"
+      },
+      {
+        "id": "legal_patent_team_wf_sub_3",
+        "label": "[청구항 명세실] 문언 침해(Literal In",
+        "agent_id": "claims_agent",
+        "status": "idle",
+        "description": "독립항 구성요소 분해(A+B+C) ➔ 피청구 제품 사양 1:1 매칭 ➔ 권리범위 축소 해석 여지 검토"
+      },
+      {
+        "id": "legal_patent_team_wf_sub_4",
+        "label": "[리스크 평가실] 합의(Settlement) 목",
+        "agent_id": "risk_agent",
+        "status": "idle",
+        "description": "피고 제품 시장 점유율 데이터 수집 ➔ 몬테카를로 손해액 시뮬레이션 ➔ 리스크-리턴 매트릭스 리포트 생성"
+      }
+    ],
+    "isCustom": true
+  },
+  {
+    "workspace_id": "biomed_research_lab",
+    "title": "바이오 헬스케어 연구팀",
+    "subtitle": "표적 단백질 검증부터 분자 도킹, 임상 통계 분석까지",
+    "icon": "🧬",
+    "themeColor": "#059669",
+    "interiorTheme": "cyber_lab",
+    "description": "차세대 합성 신약 및 바이오마커 발굴을 위한 5인 인공지능 연구원 랩",
+    "grid_size": [
+      20,
+      14
+    ],
+    "zones": [
+      {
+        "id": "biomed_research_lab_zone_leader",
+        "name": "중앙 통제실 (닥터 헬레나 총괄 회의실)",
+        "shortName": "중앙통제실",
+        "icon": "👑",
+        "bounds": [
+          8,
+          5,
+          12,
+          9
+        ],
+        "color": "#10b981",
+        "isLeaderZone": true,
+        "description": "중앙 원형 브리핑 회의실: 후보 물질 파이프라인 유효성 검증 및 전임상 진입 타당성 결재"
+      },
+      {
+        "id": "biomed_research_lab_zone_1",
+        "name": "타깃 유전체실",
+        "shortName": "타깃 유전",
+        "icon": "🏢",
+        "bounds": [
+          0,
+          0,
+          9,
+          6
+        ],
+        "color": "#06b6d4",
+        "description": "유전체 표적 검증관: 질환 연관 타깃 단백질 PDB 구조 확보 및 변이 분석"
+      },
+      {
+        "id": "biomed_research_lab_zone_2",
+        "name": "PubMed 문헌실",
+        "shortName": "PubMe",
+        "icon": "🏢",
+        "bounds": [
+          10,
+          0,
+          19,
+          6
+        ],
+        "color": "#14b8a6",
+        "description": "의학 문헌 RAG 마이너: 기존 억제제의 약물 저항성 기전 및 부작용 문헌 총정리"
+      },
+      {
+        "id": "biomed_research_lab_zone_3",
+        "name": "분자 도킹 연산실",
+        "shortName": "분자 도킹",
+        "icon": "🏢",
+        "bounds": [
+          0,
+          7,
+          9,
+          13
+        ],
+        "color": "#6366f1",
+        "description": "분자 도킹 시뮬레이터: 상위 10개 최적 결합 구조(Conformation) 및 Kd값 산출"
+      },
+      {
+        "id": "biomed_research_lab_zone_4",
+        "name": "임상 통계 분석실",
+        "shortName": "임상 통계",
+        "icon": "🏢",
+        "bounds": [
+          10,
+          7,
+          19,
+          13
+        ],
+        "color": "#f59e0b",
+        "description": "생존분석 & 임상 통계관: 대조군 대비 무진행 생존율(PFS) p < 0.01 통계적 유의성 검정"
+      }
+    ],
+    "stations": [
+      {
+        "id": "biomed_research_lab_st_leader",
+        "name": "총괄 데스크 (닥터 헬레나)",
+        "coords": [
+          10,
+          7
+        ],
+        "icon": "👑",
+        "description": "신약개발 총괄 연구소장"
+      },
+      {
+        "id": "diag_desk",
+        "name": "타깃 유전체실 설비",
+        "coords": [
+          4,
+          3
+        ],
+        "icon": "⚡",
+        "description": "김윤아 박사의 주 작업대"
+      },
+      {
+        "id": "rag_shelf",
+        "name": "PubMed 문헌실 설비",
+        "coords": [
+          15,
+          3
+        ],
+        "icon": "⚡",
+        "description": "최정호 연구원의 주 작업대"
+      },
+      {
+        "id": "render_cluster",
+        "name": "분자 도킹 연산실 설비",
+        "coords": [
+          4,
+          10
+        ],
+        "icon": "⚡",
+        "description": "로건 퀀트바이오의 주 작업대"
+      },
+      {
+        "id": "kr_desk",
+        "name": "임상 통계 분석실 설비",
+        "coords": [
+          15,
+          10
+        ],
+        "icon": "⚡",
+        "description": "문소희 통계관의 주 작업대"
+      }
+    ],
+    "agents": [
+      {
+        "agent_id": "bio_lead",
+        "name": "닥터 헬레나",
+        "role": "신약개발 총괄 연구소장",
+        "state": "IDLE",
+        "station": "biomed_research_lab_st_leader",
+        "coords": [
+          10,
+          7
+        ],
+        "target_coords": [
+          10,
+          7
+        ],
+        "status_message": "대기 중: 후보 물질 파이프라인 유효성 검증 및 전임상 진입 타당성 결재",
+        "log_detail": "글로벌 제약사 출신의 바이오 R&D 디렉터입니다. 표적 단백질 선정부터 인실리코(In-silico) 스크리닝, 유효성 검증 단계를 오케스트레이션합니다.",
+        "mcp_tools": [
+          "web_search",
+          "arxiv_search",
+          "docx_generator"
+        ],
+        "color": "#10b981",
+        "isLeader": true,
+        "zoneId": "biomed_research_lab_zone_leader"
+      },
+      {
+        "agent_id": "target_analyst",
+        "name": "김윤아 박사",
+        "role": "유전체 표적 검증관",
+        "state": "IDLE",
+        "station": "diag_desk",
+        "coords": [
+          4,
+          3
+        ],
+        "target_coords": [
+          4,
+          3
+        ],
+        "status_message": "대기 중: 질환 연관 타깃 단백질 PDB 구조 확보 및 변이 분석",
+        "log_detail": "단백질 발현 데이터와 환자 코호트 시퀀싱 데이터를 통해 신규 질환 표적의 타당성을 평가하는 생물정보학자(Bioinformatician)입니다.",
+        "mcp_tools": [
+          "python_eval",
+          "bigquery_query"
+        ],
+        "color": "#06b6d4",
+        "isLeader": false,
+        "zoneId": "biomed_research_lab_zone_1"
+      },
+      {
+        "agent_id": "lit_miner",
+        "name": "최정호 연구원",
+        "role": "의학 문헌 RAG 마이너",
+        "state": "IDLE",
+        "station": "rag_shelf",
+        "coords": [
+          15,
+          3
+        ],
+        "target_coords": [
+          15,
+          3
+        ],
+        "status_message": "대기 중: 기존 억제제의 약물 저항성 기전 및 부작용 문헌 총정리",
+        "log_detail": "PubMed와 Nature/Science 최신 바이오 논문에서 표적의 메커니즘과 선행 억제제 실패 사례를 마이닝하는 지식 큐레이터입니다.",
+        "mcp_tools": [
+          "web_search",
+          "arxiv_search",
+          "vault_search_notes"
+        ],
+        "color": "#14b8a6",
+        "isLeader": false,
+        "zoneId": "biomed_research_lab_zone_2"
+      },
+      {
+        "agent_id": "docking_sim",
+        "name": "로건 퀀트바이오",
+        "role": "분자 도킹 시뮬레이터",
+        "state": "IDLE",
+        "station": "render_cluster",
+        "coords": [
+          4,
+          10
+        ],
+        "target_coords": [
+          4,
+          10
+        ],
+        "status_message": "대기 중: 상위 10개 최적 결합 구조(Conformation) 및 Kd값 산출",
+        "log_detail": "AutoDock/Vina 엔진과 딥러닝 스크리닝 알고리즘을 사용해 수만 개의 화합물 라이브러리 결합 친화도(Binding Affinity)를 시뮬레이션합니다.",
+        "mcp_tools": [
+          "python_eval",
+          "run_command",
+          "render_chart"
+        ],
+        "color": "#6366f1",
+        "isLeader": false,
+        "zoneId": "biomed_research_lab_zone_3"
+      },
+      {
+        "agent_id": "clinic_stats",
+        "name": "문소희 통계관",
+        "role": "생존분석 & 임상 통계관",
+        "state": "IDLE",
+        "station": "kr_desk",
+        "coords": [
+          15,
+          10
+        ],
+        "target_coords": [
+          15,
+          10
+        ],
+        "status_message": "대기 중: 대조군 대비 무진행 생존율(PFS) p < 0.01 통계적 유의성 검정",
+        "log_detail": "카플란-마이어(Kaplan-Meier) 생존곡선 및 위험비(Hazard Ratio)를 계산하여 약효군의 통계적 유의성(p-value)을 검증하는 바이오 통계 전문가입니다.",
+        "mcp_tools": [
+          "python_eval",
+          "data_autocleaning",
+          "render_chart"
+        ],
+        "color": "#f59e0b",
+        "isLeader": false,
+        "zoneId": "biomed_research_lab_zone_4"
+      }
+    ],
+    "workflow_nodes": [
+      {
+        "id": "biomed_research_lab_wf_leader",
+        "label": "[총괄 디렉팅] 후보 물질 파이프라인 유효성 ",
+        "agent_id": "bio_lead",
+        "status": "idle",
+        "description": "1. 신규 질환 표적 타깃 선정 및 가설 수립 ➔ 2. 논문 RAG 및 분자 구조 스크리닝 지시 ➔ 3. 독성 및 PK/PD 예측 결과 종합 검토 ➔ 4. 전임상 후보물질 추천서 확정"
+      },
+      {
+        "id": "biomed_research_lab_wf_sub_1",
+        "label": "[타깃 유전체실] 질환 연관 타깃 단백질 PDB",
+        "agent_id": "target_analyst",
+        "status": "idle",
+        "description": "UniProt/PDB 데이터 파싱 ➔ 암종별 변이 빈도 분석 ➔ 드러거빌리티(Druggability) 점수 산출"
+      },
+      {
+        "id": "biomed_research_lab_wf_sub_2",
+        "label": "[PubMed 문헌실] 기존 억제제의 약물 저항성 기",
+        "agent_id": "lit_miner",
+        "status": "idle",
+        "description": "PubMed 메쉬 텀 쿼리 실행 ➔ 약물 상호작용 지식그래프 추출 ➔ 작용 기전(MoA) 요약본 작성"
+      },
+      {
+        "id": "biomed_research_lab_wf_sub_3",
+        "label": "[분자 도킹 연산실] 상위 10개 최적 결합 구조(",
+        "agent_id": "docking_sim",
+        "status": "idle",
+        "description": "리간드 포켓 좌표 추출 ➔ 도킹 시뮬레이션 분산 배치 실행 ➔ 결합 에너지 랭킹 도출"
+      },
+      {
+        "id": "biomed_research_lab_wf_sub_4",
+        "label": "[임상 통계 분석실] 대조군 대비 무진행 생존율(P",
+        "agent_id": "clinic_stats",
+        "status": "idle",
+        "description": "코호트 생존 데이터 로드 ➔ 콕스 비례위험 모델 적합 ➔ 생존 곡선 시각화 그래프 생성"
+      }
+    ],
+    "isCustom": true
+  }
+]

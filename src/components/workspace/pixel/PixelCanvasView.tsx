@@ -1843,7 +1843,8 @@ export const PixelCanvasView = ({
       const circlePodRadius = 2.45 * tileSize;
 
       // 1. ★ 실제 미니홈피 스타일 룸 벽면 & 바닥 & 카펫 & 파티션 렌더링
-      drawMiniroomWallsAndFloors(ctx, config.workspace_id, startX, startY, cols, rows, tileSize, scale, time);
+      const effectiveTheme = config.interiorTheme || config.workspace_id;
+      drawMiniroomWallsAndFloors(ctx, effectiveTheme, startX, startY, cols, rows, tileSize, scale, time);
 
       // 2. 전체 공간 4등분 사분면 상단 헤더 명판 렌더링
       const zones = config.zones || [];
@@ -1971,7 +1972,7 @@ export const PixelCanvasView = ({
       // ==========================================
       // 4.5. 각 워크스페이스 코너 & 벽면 환경 장식 렌더링
       // ==========================================
-      drawRoomAmbienceDecor(ctx, config.workspace_id, startX, startY, cols, rows, tileSize, scale, time);
+      drawRoomAmbienceDecor(ctx, effectiveTheme, startX, startY, cols, rows, tileSize, scale, time);
 
       // ==========================================
       // 5. 각 워크스페이스별 특화된 도트 가구 & 설비 렌더링
@@ -2021,6 +2022,10 @@ export const PixelCanvasView = ({
           drawPixelEditTimelineDesk(ctx, sx, sy, scale);
         } else if (st.id === "color_suite") {
           drawPixelEditTimelineDesk(ctx, sx, sy, scale);
+        }
+        // 5) 커스텀 가구 fallback
+        else {
+          drawPixelKrTraderDesk(ctx, sx, sy, scale);
         }
 
         // 공통 스테이션 이름 라벨 (팀장석 제외)

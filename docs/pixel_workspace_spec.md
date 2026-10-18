@@ -41,9 +41,15 @@
   - 원형 회의실에서 각 분과장들이 라운드 테이블에 모여 팀장에게 보고하는 유기적 시나리오
 - [x] 캔버스 내 미니미 클릭 이벤트 핸들러 구현 (클릭 시 `InspectorPanel`에 실시간 로그/상태/MCP 도구 동기화)
 
-### Phase 4: Hermes Agent 백엔드 연동 및 워크플로 트리거 (Backend & WebSocket)
+### Phase 4: Hermes Agent 백엔드 연동 및 워크플로 트리거 (Backend & Dynamic Persona)
+- [x] **Task 4-1: 노코드 멀티에이전트 스튜디오 & 워크스페이스 빌더 (`WorkspaceBuilderModal.tsx`)**:
+  - 1인 총괄 감독관(원형 회의실) + 최대 4대 전문 분과 에이전트(4사분면 스테이션) 총 5인 에이전트 룸 빌더 UI 구현
+  - 각 에이전트별 이름, 역할, 컬러, 가구/설비, Hermes 페르소나(시스템 프롬프트), 핵심 목표, MCP 도구 카탈로그 선택 기능
+  - 원클릭 완성형 프리셋 3종 내장 (지식재산권 특허팀, 바이오 연구팀, AI 스타트업팀)
+  - 로컬스토리지 및 백엔드 CRUD API (`/api/workspace/custom`, `data/custom_workspaces.json`) 영속화 연동
+  - 생성 즉시 상단 ROOMS 탭 바에 실시간 마운트 및 2D Canvas / Inspector Panel 5인 에이전트 렌더링 무결점 검증
 - [ ] 워크스페이스 활성화 API 엔드포인트 구현 (`POST /api/workspace/activate`)
-  - 요청 바디: `{ "workspace_id": "clinic" | "trading" | "music_studio" | "video_studio" }`
+  - 요청 바디: `{ "workspace_id": string }`
   - 동작: `Hermes Agent` 런타임에서 해당 워크스페이스 소속 에이전트 인스턴스들을 깨우고(Wake-up) 지정된 워크플로 파이프라인에 바인딩
 - [ ] 실시간 상태 동기화를 위한 `WebSocket` (또는 `SSE`) 스트리밍 채널 구축 (`/ws/workspace/events`)
 - [ ] `Hermes Agent` 이벤트 훅(Hook)을 프론트엔드 시각화 페이로드로 변환하는 어댑터 구현:

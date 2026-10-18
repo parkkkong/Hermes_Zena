@@ -1,85 +1,77 @@
 # 📋 Session Handoff Document
 
-- **세션 일시:** 2026-10-18 11:18:00
-- **프로젝트:** Hermes_Zena (ZENA AI AGENT OS)
-- **작성 에이전트:** 제나 (ZENA - INTP 공대언니)
+- **세션 일시:** 2026-10-18 13:18:00
+- **프로젝트:** Hermes_Zena (AI Agent Studio & Multi-Agent Spatial Workspace)
+- **작성 에이전트:** 제나 (ZENA)
 
 ---
 
 ## 1. 완료된 주요 작업 & 핵심 결정 사항
 
-* [x] **Multi-Agent Pixel Workspace 아키텍처 및 기획서 확정 (`docs/pixel_workspace_spec.md`)**:
-  - GNB 내비게이션 바 하단에 `ROOM` (픽셀 워크스페이스) 탭 추가.
-  - 4대 타깃 룸(한의원, 트레이딩룸, 음악작업실, 영상작업실) 및 중앙 원형 회의실(팀장실) 5개 구역 체계 구축.
-* [x] **4대 워크스페이스 & 20인 Hermes Agent 메타데이터 설계 (`src/constants/workspacesData.ts`)**:
-  - `clinic` (한의원): 허준 대표원장, 수석 한의사, 장서각 사서, 침구의, 탕전사.
-  - `trading` (트레이딩룸): 수석 운영역(CIO), 국내 퀀트, 해외 매크로, 선물 스나이퍼, 크립토 봇.
-  - `music_studio` (음악작업실): 총괄 프로듀서, 멜로디 작곡, 보컬 디렉터, 믹싱, 마스터링.
-  - `video_studio` (영상작업실): 총괄 크리에이티브 디렉터, 시나리오, 모션 VFX, 컷편집, 컬러리스트.
-* [x] **초고밀도 싸이월드 미니홈피 스타일 2D Canvas 엔진 구현 (`src/components/workspace/pixel/PixelCanvasView.tsx`)**:
-  - **2단 입체 벽체 시스템 (`Dual-tier Wall System`)**:
-    - 상단 2개 방 + 하단 2개 방 전체에 입체 벽체(벽지, 천장 몰딩, 걸레받이, 대형 창문, 전광판, 족자, 네온사인) 배치.
-    - 한의원: 한지 격자 덧창(대나무숲/보름달), `東醫寶鑑 藏書閣` 황금 현판, `十四經絡 人體圖` 전신도, 멸균 온장고, 회전 환풍기, 매달린 약재 건조대.
-    - 트레이딩룸: 와이드 KOSPI/KOSDAQ 전광판, 4대 글로벌 시계(NYC/LON/TYO/SEOUL), FIX 프로토콜 0.8ms 레이턴시 패널, 비트코인/이더리움 네온사인, 김프/가스비 전광판.
-  - **살아있는 도트 바닥재 & 코지 러그**:
-    - 꿀색 온돌 대청마루(널빤지 결/나무못), 모던 오피스 크로스 카펫, 체리우드 스튜디오 마루, 슬레이트 플로어.
-    - 가구 발치에 꼭 맞게 깔리는 비단 옥빛 보료 자수 러그, 쉐브론 스티치 오피스 러그, 버건디 페르시안 러그.
-  - **방 전체를 꽉 채우는 가구 & 클러터 소품군 (`drawRoomAmbienceDecor`)**:
-    - 3단 고서 책장, 사다리, 두루마리 함, 소나무 분재, 백자 향로(연기 애니메이션), 다도 테이블, 100칸 황금 손잡이 한약장, 4구 연속 옹기 탕전솥(수증기 솔솔), 택배 박스 탑 3단.
-    - 캐논 복합기 프린터(출력 종이 배출 애니메이션), 파쇄기, 휴지통, 탕비실 아일랜드 바(에스프레소 머신, 정수기, 컵, 피자 박스), 2U 서버 랙, 6구 GPU 오픈 채굴 랙(회전 RGB 쿨링팬 & 연산 LED), 에너지 드링크 탑.
-  - **중앙 원형 회의실 (Central Council Pod)**:
-    - 골드 네온 링 테두리 글래스 파티션, 4방향 게이트웨이, 회의 테이블, 3D 홀로그램 오비탈 코어, 가죽 암체어 4석.
-* [x] **에이전트 인스펙터 패널 (`src/components/workspace/pixel/InspectorPanel.tsx`)**:
-  - 실시간 로그 터미널 스트림, 4단계 워크플로 트리 시각화, MCP 도구 연동 및 수동 트리거, 1인칭 관찰 모드.
-* [x] **Kenney CC0 에셋 로더 싱글톤 구축 (`src/utils/pixelAssetLoader.ts`)**:
-  - 픽셀 스프라이트 시트(RPG, Indoor, City)를 비동기 프리로드하여 캔버스에 직접 렌더링 지원.
-* [x] **브라우저 검증 완료**:
-  - 4개 룸 전체(한의원, 트레이딩룸, 음악작업실, 영상작업실) 브라우저 렌더링 무결점 스크린샷 캡처 및 검증 통과.
-  - `npx tsc --noEmit` 기준 에러 0건.
+* [x] **Phase 4-1: 5인 에이전트 스튜디오 OS 빌더 UI 완성 (`WorkspaceBuilderModal.tsx`)**:
+  - 총괄 감독관 1인(COUNCIL_POD) + 4대 분과 전문 에이전트(N1:NW, N2:NE, N3:SW, N4:SE) 구조의 5인 에이전트 스튜디오 생성 인터페이스 구현.
+  - 옵션 B 방식의 에이전트별 세부 설정 워크플로 지원:
+    - 에이전트 이름, 역할, 목표, 시스템 프롬프트(페르소나).
+    - 6종 워크스테이션 RIG 타입 매핑 및 3~4단계 실행 파이프라인 커스텀 입력.
+    - 6종 공간 인테리어 테마 (오피스, 서버룸, 사이버 매트릭스, 바이오 랩, IP 스튜디오, 다크 스튜디오).
+    - 3대 특화 프리셋 원클릭 로더 (IP 특허법률팀, 바이오 헬스케어팀, AI 스타트업팀).
+* [x] **사이버펑크 네오 브루탈리즘 다크 UI 리팩토링 및 고해상도 최적화**:
+  - 사용자 고해상도 뷰포트(`2020x1654`)에 맞춰 전체 폰트 크기 1.5~2배 확대.
+  - 인풋 필드 글자 잘림 및 겹침 문제 완전 박멸 (인풋 높이 `h-12` 48px, 폰트 `15px font-semibold`).
+  - **MCP 도구 전면 개편**: 좁쌀 같은 태그를 버리고 `grid grid-cols-2` 기반의 대형 모듈 스위치 버튼(`[SEARCH]`, `[SCRAP]`, `[ARXIV]`, `[BIGQUERY]`, `[PYTHON]` 등 17종)으로 확대 (24px 아이콘 + 14px 볼드 툴코드 + 기능 설명 + ON/OFF 네온 스위치 배지).
+  - **중앙 2D 캔버스 빈 공간 박멸**:
+    - N1~N4 카드 대형화(`max-w-[390px]`, `p-5`, 17px 볼드 에이전트명, 목표 미리보기 바, 장착 툴 대표 아이콘 3개 프리뷰).
+    - 중앙 원형 COUNCIL_POD 지휘소 초대형화(`w-52 h-52`, 24px 왕관, 16px 볼드 리더명, 펄스 링 애니메이션).
+  - **우측 텔레메트리 매트릭스 밀착 배치**:
+    - 20px 볼드 에이전트 인스펙터, 넉넉한 5인 로스터 리스트, 실시간 터미널 이벤트 버스 스트림, 64px 초대형 배포 버튼(`⚡ DEPLOY_RUNTIME // 5_AGENTS`).
+* [x] **백엔드 영속성 및 데이터 파이프라인 구축**:
+  - `src/utils/workspaceStorage.ts`: 커스텀 입력값을 `WorkspaceConfig`로 자동 변환하고 로컬/API에 동기화.
+  - `src/pages/api/workspace/create.ts`, `list.ts`: JSON 파일 기반 커스텀 워크스페이스 저장 및 로드 API.
+  - `data/custom_workspaces.json`: 영속 스토리지 파일 구성.
+* [x] **코드 무결성 검증**:
+  - `npx tsc --noEmit` 타입 체크 0건 통과 완료.
+  - Headless Browser Subagent를 통한 실제 렌더링 및 모달 인터랙션 스크린샷 검증 완료.
 
 ---
 
 ## 2. 변경/생성된 주요 파일 목록
 
-* `docs/pixel_workspace_spec.md`: Multi-Agent Pixel Workspace 아키텍처 및 구현 명세서.
-* `src/constants/workspacesData.ts`: 4대 워크스페이스 분과/스테이션/에이전트 20인 설정 메타데이터.
-* `src/components/workspace/pixel/PixelCanvasView.tsx`: 2D 미니홈피 도트 캔버스 뷰 엔진 (바닥, 벽면, 러그, 가구 14종, 소품 클러스터, 회의실, 아바타 애니메이션).
-* `src/components/workspace/pixel/InspectorPanel.tsx`: 우측 실시간 에이전트 인스펙터 모니터링 패널.
-* `src/components/workspace/WorkspaceContainer.tsx`: 픽셀 캔버스 + 인스펙터 스플릿 뷰 컨테이너 (룸 4종 탭 바, 드래그 리사이징).
-* `src/utils/pixelAssetLoader.ts`: Kenney 스프라이트 시트 타일셋 캐싱 및 렌더링 싱글톤.
-* `src/types/workspace.ts`: 워크스페이스, 에이전트, 스테이션, 아바타 관련 TypeScript 타입 정의.
-* `src/components/workspace/SidebarRail.tsx`: GNB 좌측 사이드바 'ROOM' 탭 추가.
-* `src/pages/chat.tsx`: 워크스페이스 탭 라우팅 및 상태 연동.
-* `public/assets/`: Kenney CC0 픽셀 타일셋 이미지 에셋.
+* `src/components/workspace/WorkspaceBuilderModal.tsx`: 5인 에이전트 스튜디오 OS 빌더 모달 컴포넌트 신규 구현 및 브루탈리즘 UI/UX 최적화.
+* `src/constants/workspacePresets.ts`: IP 법률, 바이오 헬스케어, AI 스타트업 3대 기본 프리셋 데이터 정의.
+* `src/utils/workspaceStorage.ts`: 워크스페이스 폼 데이터 ↔ 내부 `WorkspaceConfig` 트랜스포머 및 로컬 스토리지 저장 로직.
+* `src/pages/api/workspace/create.ts`: 신규 워크스페이스 JSON 저장 엔드포인트.
+* `src/pages/api/workspace/list.ts`: 등록된 워크스페이스 목록 조회 엔드포인트.
+* `data/custom_workspaces.json`: 커스텀 워크스페이스 저장소.
+* `src/components/workspace/WorkspaceContainer.tsx`: `+ 새 작업실` 버튼 클릭 시 `WorkspaceBuilderModal` 오픈 및 생성 완료 핸들러 연동.
+* `src/types/workspace.ts`: 커스텀 워크스페이스 관련 타입 인터페이스 확장.
+* `docs/pixel_workspace_spec.md`: Phase 4-1 스펙 및 워크플로 문서 갱신.
 
 ---
 
 ## 3. 트러블슈팅 및 주의사항 (Gotchas)
 
-* **미니룸 공간 밀도의 법칙**:
-  - 10x7 타일(약 440px x 308px)의 넓은 방에서 가구 크기가 작거나 중앙에만 몰려 있으면 방의 80% 이상이 휑한 단색 타일로 남아 미니홈피 느낌이 죽음.
-  - 반드시 상단/하단 입체 벽체(벽지, 몰딩, 창문, 전광판)를 2.1타일 높이로 배치하고, 벽면을 따라 책장, 탕비실 바, 복합기, 서랍장, 옹기솥, 채굴랙 등 서브 가구를 폭넓게 전개해야 꽉 찬 인테리어가 완성됨.
-* **러그 크기와 바닥재의 조화**:
-  - 러그가 방 전체의 60% 이상을 덮으면 바닥 타일의 픽셀 디테일이 죽어버림. 러그는 가구 발치에 아담하게(4.4x2.8타일) 깔고, 바닥 전체는 테마별 리얼 텍스처(대청마루 결, 카펫 직조 패턴)를 살려야 함.
-* **TypeScript 컴파일**:
-  - Next.js 페이지 라우터(`src/pages/chat.tsx`)에서 `activeWorkspaceCategory`와 `WorkspaceContainer` 연결 무결성 유지 필수.
+* **고해상도 뷰포트 스케일링**:
+  - 사용자 화면이 `2020x1654`로 매우 넓기 때문에, 일반 웹 앱 수준의 11~12px 폰트나 좁은 패딩을 사용하면 휑한 빈 공간이 발생함.
+  - 패널 너비를 좌/우 각각 `w-[28%] min-w-[360px]`로 유지하고, 인풋은 `h-12`(48px), 주요 버튼은 `h-14~16`(56~64px)을 유지해야 시각적 균형과 정보 밀도가 유지됨.
+* **선택 상태 시각 효과 (네오 브루탈리즘)**:
+  - 사용자 요구사항에 따라 버튼이나 카드가 선택될 때 배경 전체를 채우는 대신 **테두리만 선명한 형광 라임 네온(`#00ff66`) 또는 골드 앰버(`#f59e0b`)**로 발광하도록 `border-2 border-[#00ff66] shadow-[0_0_..._rgba(0,255,102,0.4)]` 규칙을 유지함.
 
 ---
 
 ## 4. 🎯 다음 세션에서 바로 이어갈 To-Do (우선순위순)
 
-1. [ ] **Phase 4: Hermes Agent 백엔드 실시간 AI 워크플로 바인딩 (최우선)**:
-   - `/api/workspace/activate`: 사용자가 선택한 룸의 전담 Hermes Agent 인스턴스 기동 API 연동.
-   - WebSocket `/ws/workspace/events` 또는 SSE: 에이전트의 실제 LLM 사고 과정(`THOUGHT`), MCP 도구 호출(`TOOL_CALL`) 이벤트를 픽셀 말풍선 및 스테이션 이동 애니메이션에 실시간 바인딩.
-2. [ ] **Phase 5: 레트로 사운드 및 멀티모달 오디오 피드백**:
-   - 에이전트 상태 변경 및 말풍선 발생 시 8비트 레트로 비프음 사운드 효과 및 TTS 음성 브리핑 연동.
-3. [ ] **Phase 6: 사용자 인터랙션 확장**:
-   - 캔버스 내 가구 클릭 시 해당 가구와 연동된 MCP 도구/데이터 조회 팝업 기능.
+1. [ ] **Phase 4-2: Hermes 백엔드 다중 에이전트 런타임 실체화 (최우선 과제)**:
+   - 빌더 모달에서 `⚡ DEPLOY_RUNTIME // 5_AGENTS` 버튼 클릭 시, Hermes 백엔드와 연동하여 실제 5개의 독립된 에이전트 인스턴스(페르소나, 시스템 프롬프트, 도구 권한, 파이프라인) 프로세스 기동.
+   - 오케스트레이션 큐(Council Pod -> 4개 분과 노드) 메시지 디스패치 루프 연결.
+2. [ ] **Phase 4-3: 2D 도트 아바타 & 픽셀 캔버스 실시간 동기화**:
+   - 캔버스 상의 5개 워크스테이션 노드에 2D 픽셀 아바타 배치 및 에이전트의 현재 추론 상태(Working, Idle, Thinking, Reporting)에 따른 애니메이션 상태 머신 연결.
+3. [ ] **Phase 4-4: MCP 도구 실제 실행 샌드박스 연동**:
+   - 에이전트별로 할당된 MCP 도구(`search`, `scrap`, `python`, `bigquery` 등)의 실제 호출 및 결과 텔레메트리 스트림 시각화.
 
 ---
 
 ## 5. 실행 환경 및 명령어 참고
 
-* 개발 서버 실행: `npm run dev` (`http://localhost:3000`)
+* 프론트엔드 개발 서버: Next.js (`npm run dev` @ `http://localhost:3000`)
 * 타입 검사: `npx tsc --noEmit`
-* 워크스페이스 접속: `http://localhost:3000/chat` 진입 후 좌측 사이드바 `ROOM` (워크스페이스) 클릭
+* 주요 테스트 URL: `http://localhost:3000/chat` (상단 `+ 새 작업실` 버튼)
