@@ -91,13 +91,22 @@ export const SidebarRail = ({
       {/* 1. 최좌측 네비게이션 레일 (아이콘 탭) */}
       <div className="w-[72px] flex flex-col items-center py-[20px] bg-[#0E0E14] border-r border-white/10 shrink-0 z-20 justify-between">
         <div className="flex flex-col items-center gap-[12px] w-full">
-          {/* ZENA 로고 / 브랜드 */}
+          {/* ZENA 아바타 얼굴 이미지 */}
           <div 
             onClick={onToggleCollapse}
-            className="w-[48px] h-[48px] rounded-[14px] bg-gradient-to-tr from-[#856292] to-[#FF617F] flex items-center justify-center text-white font-black text-xl shadow-lg cursor-pointer hover:scale-105 transition-all mb-[16px]"
-            title="제나(ZENA) 워크스페이스 제어센터"
+            className="w-[48px] h-[48px] rounded-[14px] overflow-hidden flex items-center justify-center cursor-pointer hover:scale-105 transition-all mb-[16px] border shadow-lg"
+            style={{
+              borderColor: "var(--zena-pink, #ff5c8a)",
+              backgroundColor: "var(--zena-pink-bg, rgba(255, 92, 138, 0.15))",
+              boxShadow: "0 0 14px var(--zena-pink-glow, rgba(255,92,138,0.3))",
+            }}
+            title="제나(ZENA) 아바타"
           >
-            Z
+            <img 
+              src="/zena-avatar.png" 
+              alt="ZENA" 
+              className="w-full h-full object-cover object-top"
+            />
           </div>
 
           {/* 수직 탭 버튼 목록 */}
@@ -112,9 +121,20 @@ export const SidebarRail = ({
                 }}
                 className={`relative w-[54px] h-[54px] rounded-[14px] flex flex-col items-center justify-center transition-all ${
                   isActive
-                    ? "bg-[#856292]/40 text-white shadow-md border border-[#FF617F]/60"
+                    ? "text-white shadow-md"
                     : "text-white/60 hover:text-white hover:bg-white/10"
                 }`}
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.15))",
+                        borderColor: "var(--zena-pink, #ff5c8a)",
+                        borderWidth: "1.5px",
+                        borderStyle: "solid",
+                        boxShadow: "0 0 14px var(--zena-pink-glow, rgba(255,92,138,0.3))",
+                      }
+                    : undefined
+                }
                 title={tab.label}
               >
                 <span className="text-[20px] leading-none">{tab.icon}</span>
@@ -332,16 +352,37 @@ export const SidebarRail = ({
                     <div
                       key={m.id}
                       onClick={() => onSelectModel(m.id)}
-                      className={`p-[14px] rounded-[12px] border cursor-pointer transition-all ${
+                      className={`p-[14px] rounded-[14px] border cursor-pointer transition-all ${
                         isSelected
-                          ? "bg-gradient-to-br from-[#856292]/30 to-[#FF617F]/20 border-[#FF617F] shadow-md"
-                          : "bg-white/[0.03] border-white/10 hover:border-white/20 hover:bg-white/[0.06]"
+                          ? "shadow-md"
+                          : "bg-[#181824] border-[#2b2b3b] hover:border-white/20 text-white/80"
                       }`}
+                      style={
+                        isSelected
+                          ? {
+                              backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                              borderColor: "var(--zena-pink, #ff5c8a)",
+                              boxShadow: "0 0 16px var(--zena-pink-glow, rgba(255,92,138,0.25))",
+                            }
+                          : undefined
+                      }
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-[13px] text-white">{m.name}</span>
+                        <span 
+                          className="font-bold text-[13px]"
+                          style={{ color: isSelected ? "var(--zena-pink-sub, #ffa3c0)" : "#ffffff" }}
+                        >
+                          {m.name}
+                        </span>
                         {isSelected ? (
-                          <span className="px-[8px] py-[2px] bg-[#FF617F] text-white text-[10px] font-bold rounded-full">
+                          <span 
+                            className="px-[8px] py-[2px] text-[10px] font-bold rounded-full border shadow-sm"
+                            style={{
+                              backgroundColor: "var(--zena-pink, #ff5c8a)",
+                              borderColor: "var(--zena-pink, #ff5c8a)",
+                              color: "#1a0a12",
+                            }}
+                          >
                             활성
                           </span>
                         ) : (
@@ -636,9 +677,18 @@ export const SidebarRail = ({
                         onClick={() => onSelectArtifact(art)}
                         className={`p-[12px] rounded-[10px] border cursor-pointer transition-all flex items-start gap-[10px] ${
                           isActive
-                            ? "bg-[#856292]/30 border-[#FF617F] shadow-sm text-white"
+                            ? "shadow-sm text-white"
                             : "bg-white/[0.02] border-white/5 hover:bg-white/[0.06] text-white/80"
                         }`}
+                        style={
+                          isActive
+                            ? {
+                                backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                                borderColor: "var(--zena-pink, #ff5c8a)",
+                                boxShadow: "0 0 14px var(--zena-pink-glow, rgba(255,92,138,0.25))",
+                              }
+                            : undefined
+                        }
                       >
                         <span className="text-[18px] p-[6px] bg-black/30 rounded-[8px] shrink-0">{typeIcon}</span>
                         <div className="flex flex-col min-w-0 flex-1">

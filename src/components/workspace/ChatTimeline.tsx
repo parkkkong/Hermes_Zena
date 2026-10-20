@@ -185,13 +185,18 @@ export const ChatTimeline = ({
           {messages.length === 0 && !streamingText ? (
             <div className="py-20 flex flex-col items-center justify-center text-center">
               <div
-                className="w-16 h-16 rounded-[20px] shadow-lg mb-4 overflow-hidden flex items-center justify-center font-black text-2xl text-[#1a0a12]"
+                className="w-16 h-16 rounded-[20px] shadow-lg mb-4 overflow-hidden border flex items-center justify-center"
                 style={{
-                  background: "var(--zena-pink, #ff5c8a)",
+                  borderColor: "var(--zena-pink, #ff5c8a)",
                   boxShadow: "0 0 24px var(--zena-pink-glow, rgba(255,92,138,0.35))",
+                  backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.15))",
                 }}
               >
-                Z
+                <img
+                  src="/zena-avatar.png"
+                  alt="ZENA"
+                  className="w-full h-full object-cover object-top"
+                />
               </div>
               <div className="text-[17px] font-bold text-white mb-2">
                 ZENA AI AGENT OS
@@ -217,13 +222,21 @@ export const ChatTimeline = ({
                   {renderMessageContent(msg.content, idx)}
                 </div>
               ) : (
-                // 어시스턴트(ZENA) 메시지 버블 (좌측 정렬, Z 뱃지 + 다크 그레이 버블)
+                // 어시스턴트(ZENA) 메시지 버블 (좌측 정렬, 아바타 얼굴 + 다크 그레이 버블)
                 <div key={idx} className="flex gap-3 max-w-[620px] items-start">
                   <div
-                    className="w-[30px] h-[30px] rounded-[10px] flex items-center justify-center text-[13px] font-bold text-[#1a0a12] shrink-0 select-none shadow-sm mt-0.5"
-                    style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                    className="w-[32px] h-[32px] rounded-[10px] overflow-hidden shrink-0 select-none shadow-sm mt-0.5 border"
+                    style={{
+                      borderColor: "var(--zena-pink, #ff5c8a)",
+                      boxShadow: "0 0 10px var(--zena-pink-glow, rgba(255,92,138,0.25))",
+                      backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                    }}
                   >
-                    Z
+                    <img
+                      src="/zena-avatar.png"
+                      alt="ZENA"
+                      className="w-full h-full object-cover object-top"
+                    />
                   </div>
                   <div className="flex flex-col gap-2 min-w-0">
                     <div className="px-4 py-3 rounded-[4px_16px_16px_16px] bg-[#1a1a26] border border-[#2b2b3b] text-[14px] leading-relaxed text-[#ececf4] shadow-sm select-text">
@@ -239,10 +252,18 @@ export const ChatTimeline = ({
           {isStreaming && (
             <div className="flex gap-3 max-w-[620px] items-start animate-fadeIn">
               <div
-                className="w-[30px] h-[30px] rounded-[10px] flex items-center justify-center text-[13px] font-bold text-[#1a0a12] shrink-0 select-none shadow-sm animate-pulse mt-0.5"
-                style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                className="w-[32px] h-[32px] rounded-[10px] overflow-hidden shrink-0 select-none shadow-sm animate-pulse mt-0.5 border"
+                style={{
+                  borderColor: "var(--zena-pink, #ff5c8a)",
+                  boxShadow: "0 0 12px var(--zena-pink-glow, rgba(255,92,138,0.35))",
+                  backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                }}
               >
-                Z
+                <img
+                  src="/zena-avatar.png"
+                  alt="ZENA"
+                  className="w-full h-full object-cover object-top"
+                />
               </div>
               <div className="flex flex-col gap-2 min-w-0">
                 <div
