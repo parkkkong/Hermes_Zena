@@ -53,14 +53,28 @@ body {
   }
 }
 
+/* 전역 스크롤바 숨김 (휠 스크롤은 유지) */
+::-webkit-scrollbar {
+  display: none !important;
+  width: 0px !important;
+  height: 0px !important;
+}
+
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
 @layer utilities {
   .scroll-hidden {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
+    -ms-overflow-style: none !important;
+    scrollbar-width: none !important;
   }
 
   .scroll-hidden::-webkit-scrollbar {
-    display: none;
+    display: none !important;
+    width: 0px !important;
+    height: 0px !important;
   }
 
   @keyframes dot-bounce {

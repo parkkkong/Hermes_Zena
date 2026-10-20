@@ -182,26 +182,31 @@ export const SidebarRail = ({
                 <div className="flex items-center justify-between">
                   <div className="text-[16px] font-bold text-white flex items-center gap-2">
                     <span>대화 기록</span>
-                    <span className="font-mono text-[12px] text-[#9a9ab0] font-normal">
+                    <span 
+                      className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[#9a9ab0]"
+                      style={{ borderRadius: "9999px" }}
+                    >
                       {sessions.length}
                     </span>
                   </div>
                   <button
                     onClick={onNewChat}
-                    className="h-[34px] px-3.5 rounded-full text-[13px] font-bold flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
+                    className="h-[32px] px-3.5 rounded-full text-[12px] font-bold flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer hover:brightness-110"
                     style={{
+                      borderRadius: "9999px",
                       border: "1px solid var(--zena-pink, #ff5c8a)",
-                      backgroundColor: "#2a1522",
+                      backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
                       color: "var(--zena-pink-sub, #ffa3c0)",
-                      boxShadow: "0 0 10px var(--zena-pink-glow, rgba(255,92,138,0.2))",
+                      boxShadow: "0 0 12px var(--zena-pink-glow, rgba(255,92,138,0.25))",
                     }}
                   >
-                    <span>+</span> 새 대화
+                    <span className="text-[14px] leading-none">+</span>
+                    <span>새 대화</span>
                   </button>
                 </div>
 
                 {/* 대화 검색창 */}
-                <div className="mt-3.5 h-[40px] box-border rounded-xl bg-[#1a1a26] border border-[#2b2b3b] flex items-center px-3 gap-2.5">
+                <div className="mt-3.5 h-[38px] box-border rounded-xl bg-[#1a1a26] border border-[#2b2b3b] flex items-center px-3 gap-2.5">
                   <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#8a8aa0" strokeWidth="1.6">
                     <circle cx="7" cy="7" r="5" />
                     <line x1="11" y1="11" x2="15" y2="15" />
@@ -216,62 +221,86 @@ export const SidebarRail = ({
                 </div>
               </div>
 
-              {/* 일자별 대화 목록 컨테이너 */}
-              <div className="flex-1 overflow-y-auto p-3.5 flex flex-col gap-2">
+              {/* 일자별 대화 목록 컨테이너 (스크롤바 제거 및 워크룸 카드 형태) */}
+              <div 
+                className="flex-1 overflow-y-auto scroll-hidden p-[14px] flex flex-col gap-[10px]"
+                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+              >
                 {sessions.length === 0 ? (
                   <div className="text-center text-[#9a9ab0] text-xs py-10">
                     저장된 대화 세션이 없습니다.
                   </div>
                 ) : (
                   <>
-                    <div className="text-[11px] text-[#9a9ab0] px-1 mt-1 mb-0.5 tracking-wider font-mono">
+                    <div className="text-[11px] text-[#9a9ab0] px-1 mb-[-2px] tracking-wider font-mono">
                       최근 대화
                     </div>
                     {sessions
                       .filter((s) => s.title.toLowerCase().includes(searchQuery.toLowerCase()))
                       .map((s) => {
                         const isCurrent = currentSessionId === s.id;
+                        const formattedDate = new Date(s.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
                         return (
                           <div
                             key={s.id}
                             onClick={() => onSelectSession(s.id)}
-                            className={`group h-[68px] box-border px-3.5 py-3 rounded-2xl cursor-pointer transition-all flex items-center justify-between border ${
+                            className={`group p-[14px] rounded-[14px] border cursor-pointer transition-all flex flex-col gap-[6px] ${
                               isCurrent
-                                ? "shadow-md"
-                                : "bg-[#1a1a26] border-[#2b2b3b] hover:border-white/20 text-[#ececf4]"
+                                ? "bg-white/[0.06] shadow-lg"
+                                : "bg-[#181824] border-[#2b2b3b] hover:border-white/20 text-white/80"
                             }`}
-                            style={
-                              isCurrent
-                                ? {
-                                    backgroundColor: "#2a1522",
-                                    borderColor: "var(--zena-pink, #ff5c8a)",
-                                    boxShadow: "0 0 12px var(--zena-pink-glow, rgba(255,92,138,0.25))",
-                                  }
-                                : undefined
-                            }
+                            style={{
+                              borderColor: isCurrent ? "var(--zena-pink, #ff5c8a)" : undefined,
+                              boxShadow: isCurrent ? "0 0 16px var(--zena-pink-glow, rgba(255,92,138,0.25))" : undefined,
+                            }}
                           >
-                            <div className="flex flex-col min-w-0 pr-2 flex-1">
+                            {/* 1행: 대화 제목 + 상태 배지 */}
+                            <div className="flex items-center justify-between gap-2">
                               <b
-                                className="text-[14px] font-bold truncate mb-1"
-                                style={
-                                  isCurrent
-                                    ? { color: "var(--zena-pink-sub, #ffa3c0)" }
-                                    : { color: "#ececf4" }
-                                }
+                                className="text-[14px] font-bold truncate flex-1"
+                                style={{ color: isCurrent ? "var(--zena-pink-sub, #ffa3c0)" : "#ececf4" }}
                               >
                                 {s.title || "새로운 대화"}
                               </b>
-                              <span className="text-[11px] text-[#9a9ab0]">
-                                {s.message_count}개 메시지 · {new Date(s.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })}.
+                              <span
+                                className={`text-[10px] font-mono px-2 py-0.5 rounded-full border shrink-0 ${
+                                  isCurrent
+                                    ? "bg-white/10 font-bold"
+                                    : "text-white/40 border-white/10"
+                                }`}
+                                style={{
+                                  borderRadius: "9999px",
+                                  borderColor: isCurrent ? "var(--zena-pink, #ff5c8a)" : undefined,
+                                  color: isCurrent ? "var(--zena-pink-sub, #ffa3c0)" : undefined,
+                                }}
+                              >
+                                {isCurrent ? "선택됨" : "대기 중"}
                               </span>
                             </div>
-                            <button
-                              onClick={(e) => onDeleteSession(s.id, e)}
-                              className="opacity-0 group-hover:opacity-100 p-1.5 hover:text-[#ff5c8a] rounded-lg text-xs transition-opacity"
-                              title="세션 삭제"
-                            >
-                              🗑️
-                            </button>
+
+                            {/* 2행: 메시지 통계 및 날짜 */}
+                            <div className="flex items-center justify-between text-[11px] text-[#9a9ab0]">
+                              <span>{s.message_count || 0}개 메시지 · {formattedDate}</span>
+                            </div>
+
+                            {/* 3행: 컬러 도트 인디케이터 & 호버 삭제 버튼 */}
+                            <div className="flex items-center justify-between mt-[2px] pt-[2px]">
+                              <div className="flex items-center gap-[5px]">
+                                <i
+                                  className="w-[8px] h-[8px] rounded-full inline-block shadow-sm"
+                                  style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                                />
+                                <i className="w-[8px] h-[8px] rounded-full inline-block shadow-sm bg-[#7cc4ff]" />
+                                <i className="w-[8px] h-[8px] rounded-full inline-block shadow-sm bg-[#ffd479]" />
+                              </div>
+                              <button
+                                onClick={(e) => onDeleteSession(s.id, e)}
+                                className="opacity-0 group-hover:opacity-100 p-1 hover:text-[#ff5c8a] rounded text-xs transition-opacity"
+                                title="세션 삭제"
+                              >
+                                🗑️
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -293,7 +322,10 @@ export const SidebarRail = ({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-[12px] flex flex-col gap-[10px]">
+              <div 
+                className="flex-1 overflow-y-auto scroll-hidden p-[12px] flex flex-col gap-[10px]"
+                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+              >
                 {models.map((m) => {
                   const isSelected = selectedModel === m.id;
                   return (
@@ -362,7 +394,10 @@ export const SidebarRail = ({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-[12px] flex flex-col gap-[12px]">
+              <div 
+                className="flex-1 overflow-y-auto scroll-hidden p-[12px] flex flex-col gap-[12px]"
+                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+              >
                 {workflows.map((wf) => (
                   <div
                     key={wf.id}
@@ -511,7 +546,10 @@ export const SidebarRail = ({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-[12px] flex flex-col gap-[12px]">
+              <div 
+                className="flex-1 overflow-y-auto scroll-hidden p-[12px] flex flex-col gap-[12px]"
+                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+              >
                 {mcpServers.map((server) => {
                   const isConnected = server.status === "connected";
                   return (
@@ -580,7 +618,10 @@ export const SidebarRail = ({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-[12px] flex flex-col gap-[8px]">
+              <div 
+                className="flex-1 overflow-y-auto scroll-hidden p-[12px] flex flex-col gap-[8px]"
+                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+              >
                 {artifacts.length === 0 ? (
                   <div className="text-center text-white/30 text-[12px] py-[32px]">
                     아직 생성된 아티팩트가 없습니다.
@@ -632,7 +673,10 @@ export const SidebarRail = ({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-[14px] flex flex-col gap-[10px]">
+              <div 
+                className="flex-1 overflow-y-auto scroll-hidden p-[14px] flex flex-col gap-[10px]"
+                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+              >
                 {[
                   {
                     id: "clinic" as const,
