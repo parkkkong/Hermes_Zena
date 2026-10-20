@@ -2,6 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --zena-pink: #ff5c8a;
+  --zena-pink-rgb: 255, 92, 138;
+  --zena-pink-glow: rgba(255, 92, 138, 0.35);
+  --zena-pink-bg: rgba(255, 92, 138, 0.12);
+  --zena-pink-border: rgba(255, 92, 138, 0.45);
+  --zena-pink-sub: #ffa3c0;
+}
+
 html, body {
   background: transparent !important;
   margin: 0;

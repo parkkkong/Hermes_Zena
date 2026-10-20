@@ -35,6 +35,9 @@ type Props = {
   panelWidth?: number;
   activeWorkspaceCategory?: import("@/types/workspace").WorkspaceCategory;
   onSelectWorkspaceCategory?: (cat: import("@/types/workspace").WorkspaceCategory) => void;
+  onOpenBuilderModal?: () => void;
+  onOpenSettings?: () => void;
+  customWorkspaces?: import("@/types/workspace").WorkspaceConfig[];
 };
 
 export const SidebarRail = ({
@@ -63,6 +66,9 @@ export const SidebarRail = ({
   panelWidth = 320,
   activeWorkspaceCategory = "trading",
   onSelectWorkspaceCategory,
+  onOpenBuilderModal,
+  onOpenSettings,
+  customWorkspaces = [],
 }: Props) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -118,11 +124,18 @@ export const SidebarRail = ({
 
                 {/* 뱃지 */}
                 {tab.badge !== undefined && (
-                  <span className={`absolute -top-[2px] -right-[2px] px-[6px] py-[1px] text-[9px] font-bold rounded-full border border-[#0E0E14] ${
-                    tab.badge === "RUN" 
-                      ? "bg-emerald-500 text-black animate-pulse" 
-                      : "bg-[#FF617F] text-white"
-                  }`}>
+                  <span
+                    className={`absolute -top-[2px] -right-[2px] px-[6px] py-[1px] text-[9px] font-bold rounded-full border border-[#0E0E14] ${
+                      tab.badge === "RUN" 
+                        ? "bg-emerald-500 text-black animate-pulse" 
+                        : "text-white"
+                    }`}
+                    style={
+                      tab.badge === "RUN"
+                        ? undefined
+                        : { backgroundColor: "var(--zena-pink, #ff5c8a)" }
+                    }
+                  >
                     {tab.badge}
                   </span>
                 )}
@@ -131,14 +144,28 @@ export const SidebarRail = ({
           })}
         </div>
 
-        {/* 하단 패널 접기/펼치기 토글 */}
-        <button
-          onClick={onToggleCollapse}
-          className="w-[44px] h-[44px] rounded-[10px] flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 transition-colors"
-          title={isCollapsed ? "사이드바 펼치기" : "사이드바 접기"}
-        >
-          {isCollapsed ? "➡️" : "⬅️"}
-        </button>
+        {/* 하단 유틸리티 (글로벌 설정 & 사이드바 토글) */}
+        <div className="flex flex-col items-center gap-2 w-full">
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="w-[44px] h-[44px] rounded-[12px] flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 transition-all border border-white/5 shadow-sm"
+              title="글로벌 OS 설정 (테마 컬러, 에이전트/사용자 명칭)"
+            >
+              <span className="text-[18px]">⚙️</span>
+            </button>
+          )}
+
+          {/* 패널 접기/펼치기 토글 */}
+          <button
+            onClick={onToggleCollapse}
+            className="w-[44px] h-[44px] rounded-[10px] flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 transition-colors"
+            title={isCollapsed ? "사이드바 펼치기" : "사이드바 접기"}
+          >
+            {isCollapsed ? "➡️" : "⬅️"}
+          </button>
+        </div>
       </div>
 
       {/* 2. 서브 패널 컨텐츠 (선택된 탭 상세 내용) */}
@@ -147,67 +174,108 @@ export const SidebarRail = ({
           style={{ width: `${panelWidth}px` }}
           className="flex flex-col h-full bg-[#16161F] text-white/90 shrink-0 overflow-hidden border-r border-white/5 transition-[width] duration-75"
         >
-          {/* TAB 1: 대화 기록 */}
+          {/* TAB 1: 대화 기록 (시안 1_ZENA 메인 1:1) */}
           {currentTab === "chat" && (
-            <div className="flex flex-col h-full">
-              <div className="p-[16px] border-b border-white/10 flex flex-col gap-[12px] bg-[#1B1B26]">
+            <div className="flex flex-col h-full bg-[#12121a]">
+              {/* 상단 툴바 & + 새 대화 버튼 */}
+              <div className="p-4 border-b border-[#23233a] flex flex-col bg-[#161622]">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-[14px] text-white flex items-center gap-[6px]">
-                    <span>💬</span> 대화 기록 ({sessions.length})
-                  </span>
+                  <div className="text-[16px] font-bold text-white flex items-center gap-2">
+                    <span>대화 기록</span>
+                    <span className="font-mono text-[12px] text-[#9a9ab0] font-normal">
+                      {sessions.length}
+                    </span>
+                  </div>
                   <button
                     onClick={onNewChat}
-                    className="px-[12px] py-[6px] bg-gradient-to-r from-[#856292] to-[#FF617F] hover:opacity-90 text-white text-[12px] font-bold rounded-[8px] flex items-center gap-[4px] shadow-sm active:scale-95 transition-all"
+                    className="h-[34px] px-3.5 rounded-full text-[13px] font-bold flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
+                    style={{
+                      border: "1px solid var(--zena-pink, #ff5c8a)",
+                      backgroundColor: "#2a1522",
+                      color: "var(--zena-pink-sub, #ffa3c0)",
+                      boxShadow: "0 0 10px var(--zena-pink-glow, rgba(255,92,138,0.2))",
+                    }}
                   >
                     <span>+</span> 새 대화
                   </button>
                 </div>
-                {/* 검색창 */}
-                <input
-                  type="text"
-                  placeholder="대화 검색..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full px-[12px] py-[8px] bg-black/40 border border-white/10 rounded-[8px] text-[12px] text-white placeholder-white/30 focus:outline-none focus:border-[#856292]"
-                />
+
+                {/* 대화 검색창 */}
+                <div className="mt-3.5 h-[40px] box-border rounded-xl bg-[#1a1a26] border border-[#2b2b3b] flex items-center px-3 gap-2.5">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#8a8aa0" strokeWidth="1.6">
+                    <circle cx="7" cy="7" r="5" />
+                    <line x1="11" y1="11" x2="15" y2="15" />
+                  </svg>
+                  <input
+                    type="text"
+                    placeholder="대화 검색"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="flex-1 text-[13px] text-white placeholder-[#8a8aa0] bg-transparent border-none outline-none"
+                  />
+                </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-[10px] flex flex-col gap-[6px]">
+              {/* 일자별 대화 목록 컨테이너 */}
+              <div className="flex-1 overflow-y-auto p-3.5 flex flex-col gap-2">
                 {sessions.length === 0 ? (
-                  <div className="text-center text-white/30 text-[12px] py-[32px]">
+                  <div className="text-center text-[#9a9ab0] text-xs py-10">
                     저장된 대화 세션이 없습니다.
                   </div>
                 ) : (
-                  sessions
-                    .filter((s) => s.title.toLowerCase().includes(searchQuery.toLowerCase()))
-                    .map((s) => {
-                      const isCurrent = currentSessionId === s.id;
-                      return (
-                        <div
-                          key={s.id}
-                          onClick={() => onSelectSession(s.id)}
-                          className={`group p-[12px] rounded-[10px] cursor-pointer transition-all flex items-center justify-between border ${
-                            isCurrent
-                              ? "bg-[#856292]/25 border-[#856292] text-white font-medium shadow-sm"
-                              : "bg-white/[0.02] border-transparent hover:bg-white/[0.06] text-white/80"
-                          }`}
-                        >
-                          <div className="flex flex-col min-w-0 pr-[8px] flex-1">
-                            <span className="text-[13px] font-medium truncate">{s.title || "새로운 대화"}</span>
-                            <span className="text-[11px] text-white/40 mt-[3px]">
-                              {new Date(s.updated_at).toLocaleDateString()} • {s.message_count}개 메시지
-                            </span>
-                          </div>
-                          <button
-                            onClick={(e) => onDeleteSession(s.id, e)}
-                            className="opacity-0 group-hover:opacity-100 p-[4px] hover:text-[#FF617F] rounded text-[12px] transition-opacity"
-                            title="삭제"
+                  <>
+                    <div className="text-[11px] text-[#9a9ab0] px-1 mt-1 mb-0.5 tracking-wider font-mono">
+                      최근 대화
+                    </div>
+                    {sessions
+                      .filter((s) => s.title.toLowerCase().includes(searchQuery.toLowerCase()))
+                      .map((s) => {
+                        const isCurrent = currentSessionId === s.id;
+                        return (
+                          <div
+                            key={s.id}
+                            onClick={() => onSelectSession(s.id)}
+                            className={`group h-[68px] box-border px-3.5 py-3 rounded-2xl cursor-pointer transition-all flex items-center justify-between border ${
+                              isCurrent
+                                ? "shadow-md"
+                                : "bg-[#1a1a26] border-[#2b2b3b] hover:border-white/20 text-[#ececf4]"
+                            }`}
+                            style={
+                              isCurrent
+                                ? {
+                                    backgroundColor: "#2a1522",
+                                    borderColor: "var(--zena-pink, #ff5c8a)",
+                                    boxShadow: "0 0 12px var(--zena-pink-glow, rgba(255,92,138,0.25))",
+                                  }
+                                : undefined
+                            }
                           >
-                            🗑️
-                          </button>
-                        </div>
-                      );
-                    })
+                            <div className="flex flex-col min-w-0 pr-2 flex-1">
+                              <b
+                                className="text-[14px] font-bold truncate mb-1"
+                                style={
+                                  isCurrent
+                                    ? { color: "var(--zena-pink-sub, #ffa3c0)" }
+                                    : { color: "#ececf4" }
+                                }
+                              >
+                                {s.title || "새로운 대화"}
+                              </b>
+                              <span className="text-[11px] text-[#9a9ab0]">
+                                {s.message_count}개 메시지 · {new Date(s.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })}.
+                              </span>
+                            </div>
+                            <button
+                              onClick={(e) => onDeleteSession(s.id, e)}
+                              className="opacity-0 group-hover:opacity-100 p-1.5 hover:text-[#ff5c8a] rounded-lg text-xs transition-opacity"
+                              title="세션 삭제"
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        );
+                      })}
+                  </>
                 )}
               </div>
             </div>
@@ -551,54 +619,44 @@ export const SidebarRail = ({
 
           {/* TAB 6: 2D 픽셀 워크스페이스 (멀티 에이전트 룸) */}
           {currentTab === "workspace" && (
-            <div className="flex flex-col h-full">
-              <div className="p-[16px] border-b border-white/10 bg-[#1B1B26]">
+            <div className="flex flex-col h-full bg-[#12121a]">
+              <div className="p-[16px] border-b border-white/10 bg-[#161622]">
                 <div className="flex items-center justify-between">
-                  <div className="font-bold text-[14px] text-white flex items-center gap-[6px]">
-                    <span>👾</span> 픽셀 워크스페이스
-                  </div>
-                  <span className="text-[10px] font-mono px-[6px] py-[1px] bg-emerald-500/20 text-emerald-400 rounded-full border border-emerald-500/30">
+                  <b className="font-bold text-[16px] text-white">워크룸</b>
+                  <span className="text-[10px] font-mono px-[6px] py-[1px] bg-white/10 text-white/70 rounded border border-white/10">
                     HERMES 2D
                   </span>
                 </div>
-                <div className="text-[11px] text-white/50 mt-[4px]">
-                  2D 도트 미니미 에이전트들이 협업하는 가상 룸을 선택하세요.
+                <div className="text-[12px] text-[#9a9ab0] mt-[4px]">
+                  에이전트들이 협업하는 가상 룸을 고르세요
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-[12px] flex flex-col gap-[10px]">
+              <div className="flex-1 overflow-y-auto p-[14px] flex flex-col gap-[10px]">
                 {[
                   {
                     id: "clinic" as const,
-                    title: "한의원 (Clinic)",
-                    icon: "🏥",
-                    desc: "중앙 원장실 + 진료실, 장서각, 치료실, 처방실",
-                    agents: ["허준 원장", "수석 한의사", "장서각 사서", "침구의", "탕전사"],
-                    color: "#10b981",
+                    title: "한의원",
+                    subtitle: "진료실 · 장서각 · 처방실",
+                    dots: ["#7cc4ff", "#ffd479", "#9be39b"],
                   },
                   {
                     id: "trading" as const,
-                    title: "트레이딩룸 (Trading)",
-                    icon: "📈",
-                    desc: "중앙 CIO실 + 국내주식, 해외주식, 선물옵션, 코인",
-                    agents: ["수석 CIO", "국내 퀀트", "해외 매크로", "선물 스나이퍼", "크립토 봇"],
-                    color: "#3b82f6",
+                    title: "트레이딩룸",
+                    subtitle: "CIO + 국내 · 해외 · 파생 · 크립토",
+                    dots: ["#ff5c8a", "#7cc4ff", "#ffd479", "#9be39b", "#c59cff"],
                   },
                   {
                     id: "music_studio" as const,
-                    title: "음악작업실 (Music Studio)",
-                    icon: "🎵",
-                    desc: "중앙 프로듀서실 + 작곡실, 보컬부스, 믹싱룸, 마스터링실",
-                    agents: ["총괄 프로듀서", "멜로디 작곡", "보컬 디렉터", "믹싱", "마스터링"],
-                    color: "#a855f7",
+                    title: "음악작업실",
+                    subtitle: "프로듀싱 · 작곡 · 믹싱",
+                    dots: ["#c59cff", "#7cc4ff", "#ffd479"],
                   },
                   {
                     id: "video_studio" as const,
-                    title: "영상작업실 (Video Studio)",
-                    icon: "🎬",
-                    desc: "중앙 총감독실 + 스토리보드, 5090렌더팜, 컷편집, 색보정",
-                    agents: ["총괄 총감독", "시나리오", "모션 VFX", "컷편집", "컬러리스트"],
-                    color: "#f43f5e",
+                    title: "영상작업실",
+                    subtitle: "총감독 · 시나리오 · 컷편집",
+                    dots: ["#ffd479", "#9be39b", "#7cc4ff"],
                   },
                 ].map((room) => {
                   const isCurrent = activeWorkspaceCategory === room.id;
@@ -606,57 +664,132 @@ export const SidebarRail = ({
                     <div
                       key={room.id}
                       onClick={() => onSelectWorkspaceCategory?.(room.id)}
-                      className={`p-[12px] rounded-[10px] border cursor-pointer transition-all flex flex-col gap-[8px] ${
+                      className={`p-[14px] rounded-[14px] border cursor-pointer transition-all flex flex-col gap-[6px] ${
                         isCurrent
-                          ? "bg-[#856292]/30 border-[#FF617F] shadow-md text-white"
-                          : "bg-white/[0.02] border-white/5 hover:bg-white/[0.06] text-white/80"
+                          ? "bg-white/[0.06] shadow-lg"
+                          : "bg-[#181824] border-[#2b2b3b] hover:border-white/20 text-white/80"
                       }`}
+                      style={{
+                        borderColor: isCurrent ? "var(--zena-pink, #ff5c8a)" : undefined,
+                        boxShadow: isCurrent ? "0 0 16px var(--zena-pink-glow, rgba(255,92,138,0.25))" : undefined,
+                      }}
                     >
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-[8px]">
-                          <span className="text-[18px] p-[6px] bg-black/40 rounded-[8px] border border-white/10">
-                            {room.icon}
-                          </span>
-                          <div className="flex flex-col">
-                            <span className="font-bold text-[13px] text-white">
-                              {room.title}
-                            </span>
-                            <span className="text-[10px] font-mono text-white/40">
-                              3 AGENTS ACTIVE
-                            </span>
-                          </div>
-                        </div>
-
-                        {isCurrent ? (
-                          <span className="text-[9px] font-bold px-[6px] py-[2px] rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-[3px]">
-                            <span className="w-[4px] h-[4px] rounded-full bg-emerald-400 animate-pulse" />
-                            선택됨
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-white/30 font-mono">
-                            대기 중
-                          </span>
-                        )}
+                        <b
+                          className="text-[14px] font-bold"
+                          style={{ color: isCurrent ? "var(--zena-pink-sub, #ffa3c0)" : "#ececf4" }}
+                        >
+                          {room.title}
+                        </b>
+                        <span
+                          className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                            isCurrent
+                              ? "bg-white/10 font-bold"
+                              : "text-white/40 border-white/10"
+                          }`}
+                          style={
+                            isCurrent
+                              ? {
+                                  borderColor: "var(--zena-pink, #ff5c8a)",
+                                  color: "var(--zena-pink-sub, #ffa3c0)",
+                                }
+                              : undefined
+                          }
+                        >
+                          {isCurrent ? "선택됨" : "대기 중"}
+                        </span>
                       </div>
 
-                      <div className="text-[11px] text-white/60 leading-snug">
-                        {room.desc}
-                      </div>
+                      <span className="text-[11px] text-[#9a9ab0]">{room.subtitle}</span>
 
-                      {/* 에이전트 뱃지 미리보기 */}
-                      <div className="flex flex-wrap gap-[4px] pt-[4px] border-t border-white/5">
-                        {room.agents.map((ag) => (
-                          <span
-                            key={ag}
-                            className="px-[6px] py-[1px] bg-white/5 rounded text-[10px] text-white/70 font-mono"
-                          >
-                            🤖 {ag}
-                          </span>
+                      {/* 에이전트 도트 인디케이터 */}
+                      <div className="flex items-center gap-[5px] mt-[4px]">
+                        {room.dots.map((d, i) => (
+                          <i
+                            key={i}
+                            className="w-[8px] h-[8px] rounded-full inline-block shadow-sm"
+                            style={{ backgroundColor: d === "#ff5c8a" ? "var(--zena-pink, #ff5c8a)" : d }}
+                          />
                         ))}
                       </div>
                     </div>
                   );
                 })}
+
+                {/* 사용자가 동적으로 생성한 커스텀 룸 목록 */}
+                {customWorkspaces.map((cws) => {
+                  const isCurrent = activeWorkspaceCategory === cws.workspace_id;
+                  const dots = cws.agents?.map((a) => a.color || "#3ddc97") || ["#3ddc97"];
+                  return (
+                    <div
+                      key={cws.workspace_id}
+                      onClick={() => onSelectWorkspaceCategory?.(cws.workspace_id)}
+                      className={`p-[14px] rounded-[14px] border cursor-pointer transition-all flex flex-col gap-[6px] ${
+                        isCurrent
+                          ? "bg-white/[0.06] shadow-lg"
+                          : "bg-[#181824] border-[#2b2b3b] hover:border-white/20 text-white/80"
+                      }`}
+                      style={{
+                        borderColor: isCurrent ? "var(--zena-pink, #ff5c8a)" : undefined,
+                        boxShadow: isCurrent ? "0 0 16px var(--zena-pink-glow, rgba(255,92,138,0.25))" : undefined,
+                      }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <b
+                          className="text-[14px] font-bold"
+                          style={{ color: isCurrent ? "var(--zena-pink-sub, #ffa3c0)" : "#ececf4" }}
+                        >
+                          {cws.title}
+                        </b>
+                        <span
+                          className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                            isCurrent
+                              ? "bg-white/10 font-bold"
+                              : "text-white/40 border-white/10"
+                          }`}
+                          style={
+                            isCurrent
+                              ? {
+                                  borderColor: "var(--zena-pink, #ff5c8a)",
+                                  color: "var(--zena-pink-sub, #ffa3c0)",
+                                }
+                              : undefined
+                          }
+                        >
+                          {isCurrent ? "선택됨" : "커스텀"}
+                        </span>
+                      </div>
+
+                      <span className="text-[11px] text-[#9a9ab0] truncate">
+                        {cws.description || `${cws.agents?.length || 4}인 멀티에이전트 워크플로`}
+                      </span>
+
+                      {/* 에이전트 도트 인디케이터 */}
+                      <div className="flex items-center gap-[5px] mt-[4px]">
+                        {dots.slice(0, 6).map((d, i) => (
+                          <i
+                            key={i}
+                            className="w-[8px] h-[8px] rounded-full inline-block shadow-sm"
+                            style={{ backgroundColor: d }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* ★ 시안 2_ZENA 워크룸의 + 새 작업실 (스마트 빌더) 버튼 */}
+                <div
+                  onClick={() => onOpenBuilderModal?.()}
+                  className="h-[54px] rounded-[14px] border border-dashed border-[#3a3a52] hover:border-[#ff5c8a] flex items-center justify-center text-[13px] font-bold cursor-pointer transition-all group mt-2 bg-white/[0.01] hover:bg-white/[0.04]"
+                  style={{
+                    color: "var(--zena-pink-sub, #ffa3c0)",
+                  }}
+                >
+                  <span className="group-hover:scale-105 transition-transform flex items-center gap-1.5">
+                    <span>✨</span> + 새 작업실 (스마트 빌더)
+                  </span>
+                </div>
               </div>
             </div>
           )}

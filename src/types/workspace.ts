@@ -16,6 +16,20 @@ export type WorkspaceStation = {
   description?: string;
 };
 
+export type MultiAgentTopology =
+  | "hierarchical"      // 1 수석 총괄 리더 + N 분과 전문 워커 (하달 및 종합)
+  | "sequential"        // 순차적 릴레이 파이프라인 (A -> B -> C -> 검수)
+  | "consensus"         // 동등한 피어 간 라운드 테이블 상호 토론 및 합의
+  | "generator_critic"  // 생성자 - 비평가/검수자 순환 피드백 루프 (2~3인)
+  | "fan_out_in";       // 1 디스패처 -> N 병렬 도구 수집 -> 1 애그리게이터
+
+export type WorkflowEdge = {
+  from: string;
+  to: string;
+  label?: string;
+  flowType?: "dispatch" | "relay" | "feedback" | "aggregate" | "peer";
+};
+
 export type CustomAgentInput = {
   agent_id: string;
   name: string;
@@ -27,6 +41,8 @@ export type CustomAgentInput = {
   mcp_tools: string[];
   stationType?: string;
   zoneName?: string;
+  isLeader?: boolean;
+  step_order?: number; // Sequential 단계 순서
 };
 
 export type CustomWorkspaceInput = {
@@ -37,8 +53,12 @@ export type CustomWorkspaceInput = {
   themeColor: string;
   interiorTheme: InteriorTheme;
   description?: string;
-  leader: CustomAgentInput;
-  subAgents: CustomAgentInput[];
+  topology: MultiAgentTopology;
+  agentCount: number;
+  leader?: CustomAgentInput; // hierarchical 등에서 사용
+  agents: CustomAgentInput[]; // 2~8인 동적 에이전트 배열
+  subAgents?: CustomAgentInput[]; // 하위 호환용 (optional)
+  edges?: WorkflowEdge[];
 };
 
 export type WorkspaceZone = {
@@ -97,10 +117,12 @@ export type WorkspaceConfig = {
   grid_size: [number, number]; // [cols, rows]
   interiorTheme?: InteriorTheme;
   isCustom?: boolean;
+  topology?: MultiAgentTopology;
   zones?: WorkspaceZone[];
   stations: WorkspaceStation[];
   agents: WorkspaceAgent[];
   workflow_nodes?: WorkflowNode[];
+  workflow_edges?: WorkflowEdge[];
 };
 
 

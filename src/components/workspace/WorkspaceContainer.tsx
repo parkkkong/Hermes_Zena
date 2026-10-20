@@ -9,6 +9,7 @@ import {
 import { PixelCanvasView } from "./pixel/PixelCanvasView";
 import { InspectorPanel } from "./pixel/InspectorPanel";
 import { WorkspaceBuilderModal } from "./WorkspaceBuilderModal";
+import { OfficeBgSvg, OfficeThemeKey } from "./pixel/OfficeBackgrounds";
 
 type Props = {
   category: WorkspaceCategory;
@@ -132,16 +133,33 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
     }
   };
 
+  // 테마 배경 표시 여부
+  const [showOfficeBg, setShowOfficeBg] = useState(true);
+
+  // 현재 활성 룸의 활동 배경 키 결정
+  const getOfficeThemeKey = (): OfficeThemeKey => {
+    if (category === "clinic") return "hanok";
+    if (category === "trading") return "trading";
+    if (category === "music_studio") return "music";
+    if (category === "video_studio") return "video";
+    const theme = currentConfig.interiorTheme;
+    if (theme === "clinic") return "hanok";
+    if (theme === "trading") return "trading";
+    if (theme === "music_studio") return "music";
+    if (theme === "video_studio") return "video";
+    if (theme === "office") return "law";
+    if (theme === "cyber_lab") return "server";
+    return "trading";
+  };
+
+  const activeThemeKey = getOfficeThemeKey();
+
   return (
     <div className="flex flex-col h-full w-full bg-[#0e0e16] overflow-hidden select-none">
-      {/* 1. 상단 서브 네비게이션: 워크스페이스 카테고리 탭 바 */}
-      <div className="h-[48px] bg-[#141420] border-b border-white/10 px-[16px] flex items-center justify-between shrink-0 z-10 gap-3">
-        {/* 좌측: 워크스페이스 목록 (기본 4종 + 커스텀) & +새작업실 버튼 */}
-        <div className="flex items-center gap-[6px] overflow-x-auto no-scrollbar py-1">
-          <span className="text-[12px] font-bold text-white/40 uppercase tracking-widest font-mono mr-[4px] shrink-0">
-            ROOMS:
-          </span>
-
+      {/* 1. 상단 서브 네비게이션: 워크스페이스 카테고리 탭 바 (시안 2_ZENA 워크룸 1:1) */}
+      <div className="h-[52px] bg-[#141420] border-b border-white/10 px-[16px] flex items-center justify-between shrink-0 z-10 gap-3">
+        {/* 좌측: 워크스페이스 룸 칩들 (기본 4종 + 커스텀) & +새작업실 버튼 */}
+        <div className="flex items-center gap-[8px] overflow-x-auto no-scrollbar py-1">
           {/* 빌트인 4대 룸 */}
           {builtinCategories.map((cat) => {
             const isActive = category === cat.id;
@@ -149,16 +167,28 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
               <button
                 key={cat.id}
                 onClick={() => onChangeCategory(cat.id)}
-                className={`h-[34px] px-[12px] rounded-[8px] flex items-center gap-[6px] text-[12px] font-bold transition-all shrink-0 ${
+                className={`h-[34px] px-[14px] rounded-[10px] flex items-center gap-[6px] text-[12px] font-bold transition-all shrink-0 border ${
                   isActive
-                    ? "bg-[#856292]/40 text-white shadow-md border border-[#FF617F]/60"
-                    : "text-white/60 hover:text-white hover:bg-white/5 border border-transparent"
+                    ? "bg-white/10 shadow-md"
+                    : "bg-[#1a1a26] text-white/60 hover:text-white border-[#2b2b3b]"
                 }`}
+                style={
+                  isActive
+                    ? {
+                        borderColor: "var(--zena-pink, #ff5c8a)",
+                        color: "var(--zena-pink-sub, #ffa3c0)",
+                        boxShadow: "0 0 12px var(--zena-pink-glow, rgba(255,92,138,0.25))",
+                      }
+                    : undefined
+                }
               >
-                <span className="text-[14px]">{cat.icon}</span>
+                <span className="text-[13px]">{cat.icon}</span>
                 <span>{cat.title}</span>
                 {isActive && (
-                  <span className="w-[6px] h-[6px] rounded-full bg-emerald-400 animate-pulse ml-[2px]" />
+                  <span
+                    className="w-[5px] h-[5px] rounded-full animate-pulse ml-[2px]"
+                    style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                  />
                 )}
               </button>
             );
@@ -171,23 +201,29 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
               <div
                 key={cws.workspace_id}
                 onClick={() => onChangeCategory(cws.workspace_id)}
-                className={`h-[34px] pl-[10px] pr-[6px] rounded-[8px] flex items-center gap-[6px] text-[12px] font-bold cursor-pointer transition-all group shrink-0 ${
+                className={`h-[34px] pl-[12px] pr-[8px] rounded-[10px] flex items-center gap-[6px] text-[12px] font-bold cursor-pointer transition-all border shrink-0 ${
                   isActive
-                    ? "bg-indigo-600/30 text-white shadow-md border border-indigo-400/60"
-                    : "text-white/70 hover:text-white hover:bg-white/5 border border-white/10"
+                    ? "bg-white/10 shadow-md"
+                    : "bg-[#1a1a26] text-white/70 hover:text-white border-[#2b2b3b]"
                 }`}
+                style={
+                  isActive
+                    ? {
+                        borderColor: "var(--zena-pink, #ff5c8a)",
+                        color: "var(--zena-pink-sub, #ffa3c0)",
+                        boxShadow: "0 0 12px var(--zena-pink-glow, rgba(255,92,138,0.25))",
+                      }
+                    : undefined
+                }
               >
-                <span className="text-[14px]">{cws.icon || "🏢"}</span>
+                <span className="text-[13px]">{cws.icon || "🏢"}</span>
                 <span className="max-w-[120px] truncate">{cws.title}</span>
-                {isActive && (
-                  <span className="w-[6px] h-[6px] rounded-full bg-indigo-400 animate-pulse ml-[2px]" />
-                )}
                 {/* 커스텀 룸 삭제 버튼 */}
                 <button
                   type="button"
                   onClick={(e) => handleDeleteCustomWorkspace(e, cws.workspace_id)}
                   title="이 워크스페이스 삭제"
-                  className="w-5 h-5 rounded hover:bg-rose-500/30 text-white/40 hover:text-rose-300 flex items-center justify-center transition-colors text-[10px] ml-1"
+                  className="w-4 h-4 rounded hover:bg-rose-500/30 text-white/40 hover:text-rose-300 flex items-center justify-center transition-colors text-[10px] ml-1"
                 >
                   ✕
                 </button>
@@ -198,36 +234,65 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
           {/* ★ + 새 작업실 빌더 오픈 버튼 */}
           <button
             onClick={() => setIsBuilderModalOpen(true)}
-            className="h-[34px] px-[12px] rounded-[8px] bg-gradient-to-r from-purple-600/30 via-pink-600/30 to-indigo-600/30 hover:from-purple-600/50 hover:to-indigo-600/50 text-white text-[12px] font-black border border-purple-400/40 hover:border-purple-300 shadow-sm flex items-center gap-[6px] transition-all shrink-0 active:scale-95"
-            title="새 5인 Hermes 에이전트 워크스페이스 생성"
+            className="h-[34px] px-[12px] rounded-[10px] bg-white/[0.04] hover:bg-white/[0.08] text-[12px] font-bold border border-dashed border-[#3a3a52] hover:border-white/30 flex items-center gap-[6px] transition-all shrink-0 active:scale-95"
+            style={{
+              color: "var(--zena-pink-sub, #ffa3c0)",
+            }}
+            title="새 멀티에이전트 워크스페이스 생성"
           >
-            <span className="text-[14px]">✨</span>
+            <span className="text-[13px]">✨</span>
             <span>+ 새 작업실</span>
           </button>
         </div>
 
-        {/* 우측: 레이아웃 및 뷰 제어 도구 */}
+        {/* 우측: 시안 2_ZENA 워크룸 제어 도구 (100% 줌, 테마 배경, 인스펙터 ON) */}
         <div className="flex items-center gap-[8px] shrink-0">
+          {/* 테마 배경 토글 */}
+          <button
+            onClick={() => setShowOfficeBg((prev) => !prev)}
+            className={`h-[30px] px-[10px] rounded-[8px] text-[11px] font-medium flex items-center gap-[4px] border transition-colors ${
+              showOfficeBg
+                ? "bg-white/10 text-white border-white/20"
+                : "bg-white/5 text-white/40 border-white/5 hover:text-white"
+            }`}
+            title="에이전트 활동 배경 레이어 On/Off"
+          >
+            <span>🖼️ 배경 {showOfficeBg ? "ON" : "OFF"}</span>
+          </button>
+
+          {/* 줌 배율 표시 */}
+          <span className="h-[30px] px-[10px] rounded-[8px] bg-white/5 border border-white/10 text-[11px] font-mono text-white/70 flex items-center justify-center">
+            100%
+          </span>
+
           {/* 레이아웃 분할 방향 전환 */}
           <button
             onClick={() => setLayoutMode((m) => (m === "horizontal" ? "vertical" : "horizontal"))}
-            className="px-[8px] py-[5px] rounded-[6px] bg-white/5 hover:bg-white/10 text-white/70 hover:text-white text-[11px] font-medium flex items-center gap-[4px] border border-white/5 transition-colors"
+            className="h-[30px] px-[10px] rounded-[8px] bg-white/5 hover:bg-white/10 text-white/70 hover:text-white text-[11px] font-medium flex items-center gap-[4px] border border-white/10 transition-colors"
             title={layoutMode === "horizontal" ? "상하 분할로 전환" : "좌우 분할로 전환"}
           >
-            <span>{layoutMode === "horizontal" ? "▥ 좌우 70:30" : "▤ 상하 분할"}</span>
+            <span>{layoutMode === "horizontal" ? "▥ 분할" : "▤ 분할"}</span>
           </button>
 
           {/* 인스펙터 패널 열기/닫기 토글 */}
           <button
             onClick={() => setIsInspectorOpen((open) => !open)}
-            className={`px-[8px] py-[5px] rounded-[6px] text-[11px] font-medium flex items-center gap-[4px] border transition-colors ${
+            className={`h-[30px] px-[12px] rounded-[8px] text-[11px] font-bold flex items-center gap-[4px] border transition-all ${
               isInspectorOpen
-                ? "bg-[#856292]/20 text-[#FF8DA1] border-[#FF617F]/40"
-                : "bg-white/5 text-white/50 border-white/5 hover:text-white"
+                ? "bg-white/10 shadow-sm"
+                : "bg-white/5 text-white/50 border-white/10 hover:text-white"
             }`}
+            style={
+              isInspectorOpen
+                ? {
+                    borderColor: "var(--zena-pink, #ff5c8a)",
+                    color: "var(--zena-pink-sub, #ffa3c0)",
+                  }
+                : undefined
+            }
             title="에이전트 인스펙터 패널 열기/닫기"
           >
-            <span>🔍 인스펙터 {isInspectorOpen ? "ON" : "OFF"}</span>
+            <span>인스펙터 {isInspectorOpen ? "ON" : "OFF"}</span>
           </button>
         </div>
       </div>
@@ -239,7 +304,7 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
           layoutMode === "horizontal" ? "flex-row" : "flex-col"
         }`}
       >
-        {/* 상단 또는 좌측 (70%): PixelCanvasView */}
+        {/* 상단 또는 좌측 (70%): PixelCanvasView + 6대 활동 배경 레이어 */}
         <div
           style={
             isInspectorOpen
@@ -250,13 +315,22 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
           }
           className="relative overflow-hidden shrink-0 transition-[width,height] duration-75"
         >
-          <PixelCanvasView
-            config={currentConfig}
-            selectedAgentId={selectedAgentId}
-            onSelectAgent={setSelectedAgentId}
-            isSimulating={isSimulating}
-            onToggleSimulate={() => setIsSimulating((s) => !s)}
-          />
+          {/* 테마별 에이전트 활동 배경 레이어 */}
+          {showOfficeBg && (
+            <div className="absolute inset-0 pointer-events-none overflow-hidden z-0 flex items-center justify-center opacity-25">
+              <OfficeBgSvg theme={activeThemeKey} width="100%" height="100%" />
+            </div>
+          )}
+
+          <div className="relative z-10 w-full h-full">
+            <PixelCanvasView
+              config={currentConfig}
+              selectedAgentId={selectedAgentId}
+              onSelectAgent={setSelectedAgentId}
+              isSimulating={isSimulating}
+              onToggleSimulate={() => setIsSimulating((s) => !s)}
+            />
+          </div>
         </div>
 
         {/* 2단 분할 리사이저 바 (드래그하여 크기 조절) */}

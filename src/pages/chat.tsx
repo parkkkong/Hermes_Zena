@@ -7,6 +7,10 @@ import { ChatTimeline } from "@/components/workspace/ChatTimeline";
 import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
 import { TopNavbar } from "@/components/workspace/TopNavbar";
 import { WorkspaceContainer } from "@/components/workspace/WorkspaceContainer";
+import { GlobalSettingsModal } from "@/components/workspace/GlobalSettingsModal";
+import { WorkspaceBuilderModal } from "@/components/workspace/WorkspaceBuilderModal";
+import { loadGlobalSettings, applyThemeColor, GlobalSettings } from "@/utils/themeSettings";
+import { loadCustomWorkspacesFromStorage } from "@/utils/workspaceStorage";
 import { getChatResponseStream } from "@/features/chat/openAiChat";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
@@ -57,11 +61,20 @@ export default function ChatWorkspacePage() {
   const [selectedModel, setSelectedModel] = useState("solar");
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const [userName, setUserName] = useState("ZenAbyss");
+  const [agentName, setAgentName] = useState("ZENA");
+  const [isGlobalSettingsOpen, setIsGlobalSettingsOpen] = useState(false);
+  const [isBuilderModalOpen, setIsBuilderModalOpen] = useState(false);
+  const [customWorkspaces, setCustomWorkspaces] = useState<any[]>([]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("zena_user_name");
-      if (saved) setUserName(saved);
+      const gSettings = loadGlobalSettings();
+      setUserName(gSettings.userName);
+      setAgentName(gSettings.agentName);
+      applyThemeColor(gSettings.themeColor);
+
+      const loadedWorkspaces = loadCustomWorkspacesFromStorage();
+      setCustomWorkspaces(loadedWorkspaces);
     }
 
     // Hermes Gateway 모델 목록 동적 로드
@@ -863,7 +876,9 @@ if __name__ == "__main__":
                       ? "트레이딩룸 (Trading Room)"
                       : activeWorkspaceCategory === "music_studio"
                       ? "음악작업실 (Music Studio)"
-                      : "영상작업실 (Video Studio)"
+                      : activeWorkspaceCategory === "video_studio"
+                      ? "영상작업실 (Video Studio)"
+                      : customWorkspaces.find((w) => w.workspace_id === activeWorkspaceCategory)?.title || "커스텀 워크스페이스"
                   }`
                 : sessions.find((s) => s.id === currentSessionId)?.title || ""
             }
@@ -871,6 +886,8 @@ if __name__ == "__main__":
             isBodySynced={isBodySynced}
             sidebarWidth={sidebarWidth}
             canvasWidth={canvasWidth}
+            agentName={agentName}
+            onOpenSettings={() => setIsGlobalSettingsOpen(true)}
           />
 
           {/* 3단 분할 레이아웃 컨테이너 */}
@@ -908,6 +925,9 @@ if __name__ == "__main__":
                     setActiveWorkspaceCategory(cat);
                     setCurrentTab("workspace");
                   }}
+                  customWorkspaces={customWorkspaces}
+                  onOpenBuilderModal={() => setIsBuilderModalOpen(true)}
+                  onOpenSettings={() => setIsGlobalSettingsOpen(true)}
                 />
 
                 {/* 좌측 리사이저 바 (드래그하여 사이드바 너비 조절) */}
@@ -974,6 +994,35 @@ if __name__ == "__main__":
             )}
           </div>
         </div>
+
+        {/* 4. 글로벌 환경설정 모달 (아이덴티티 & 테마 컬러) */}
+        <GlobalSettingsModal
+          isOpen={isGlobalSettingsOpen}
+          onClose={() => setIsGlobalSettingsOpen(false)}
+          onSettingsSaved={(newSettings) => {
+            setAgentName(newSettings.agentName);
+            setUserName(newSettings.userName);
+          }}
+        />
+
+        {/* 5. 스마트 워크플로 빌더 모달 */}
+        <WorkspaceBuilderModal
+          isOpen={isBuilderModalOpen}
+          onClose={() => setIsBuilderModalOpen(false)}
+          onCreated={(newConfig) => {
+            setCustomWorkspaces((prev) => {
+              const exists = prev.findIndex((w) => w.workspace_id === newConfig.workspace_id);
+              if (exists >= 0) {
+                const copy = [...prev];
+                copy[exists] = newConfig;
+                return copy;
+              }
+              return [...prev, newConfig];
+            });
+            setActiveWorkspaceCategory(newConfig.workspace_id);
+            setCurrentTab("workspace");
+          }}
+        />
       </>
     );
   }

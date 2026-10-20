@@ -48,6 +48,18 @@
   - 원클릭 완성형 프리셋 3종 내장 (지식재산권 특허팀, 바이오 연구팀, AI 스타트업팀)
   - 로컬스토리지 및 백엔드 CRUD API (`/api/workspace/custom`, `data/custom_workspaces.json`) 영속화 연동
   - 생성 즉시 상단 ROOMS 탭 바에 실시간 마운트 및 2D Canvas / Inspector Panel 5인 에이전트 렌더링 무결점 검증
+- [x] **Task 4-2: LangGraph / Hermes 스타일 동적 멀티에이전트 오케스트레이션 토폴로지 빌더 완성**:
+  - **5대 핵심 워크플로 토폴로지 패턴 지원**:
+    1. `HIERARCHICAL`: 수직 계층형 (총괄 팀장 1인 + 분과 워커 N인 하달/취합)
+    2. `SEQUENTIAL`: 선형 릴레이 파이프라인 (기획 ➔ 수집 ➔ 구현 ➔ 검수 순차 바톤 터치)
+    3. `CONSENSUS`: 라운드 테이블 피어 토론 (동등한 전문가 다자간 교차 비평 및 합의)
+    4. `GENERATOR_CRITIC`: 생성자-비평가 루프 (Creator ⇄ Critic 결함 반려/개선 순환 루프)
+    5. `FAN_OUT_IN`: 병렬 분산 수집 & 종합 (Dispatcher ➔ N 병렬 샤드 ➔ Aggregator 취합)
+  - **동적 에이전트 스케일링**: 2인부터 8인까지 슬라이더/카운터로 유연한 팀 규모 조절 및 추천 슬롯 자동 매핑
+  - **SOUL.md 표준 명세서 자동 생성 유틸 (`generateAgentSoulMarkdown`)**: 에이전트별 시스템 프롬프트, 목표, 파이프라인, MCP 툴셋 마크다운 직렬화
+  - **토폴로지별 2D 캔버스 공간 자동 최적화**: 릴레이 화살표, 라운드 테이블, 대칭 배틀 데스크 등 토폴로지에 맞춘 레이아웃 렌더링
+  - **우측 텔레메트리 매트릭스 & DAG 인터랙션 그래프 엣지(Graph Edges)** 실시간 시각화
+  - `npx tsc --noEmit` 무결점 통과 및 Headless Browser Subagent를 통한 토폴로지 전환/스케일링/도구 토글 실측 검증 완료
 - [ ] 워크스페이스 활성화 API 엔드포인트 구현 (`POST /api/workspace/activate`)
   - 요청 바디: `{ "workspace_id": string }`
   - 동작: `Hermes Agent` 런타임에서 해당 워크스페이스 소속 에이전트 인스턴스들을 깨우고(Wake-up) 지정된 워크플로 파이프라인에 바인딩
