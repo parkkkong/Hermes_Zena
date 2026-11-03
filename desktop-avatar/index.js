@@ -502,6 +502,7 @@ function createWindow() {
     win.setBounds({ x: posX, y: posY, width: winWidth, height: winHeight });
     win.show();
     win.focus();
+    minimizeConsoleWindow();
   });
 
   win.webContents.on('did-finish-load', () => {
@@ -510,6 +511,7 @@ function createWindow() {
     console.log(`[Main] 일렉트론 윈도우 배치 완료: (x=${x}, y=${y}, 크기: ${curW}x${curH})`);
     win.show();
     win.focus();
+    minimizeConsoleWindow();
 
     // 6초 후 렌더링 상태 캡처
     setTimeout(async () => {
@@ -558,6 +560,32 @@ function createWindow() {
   globalShortcut.register('F12', () => {
     win.webContents.toggleDevTools();
   });
+}
+
+/**
+ * 아바타 창 로드 완료 시 콘솔(cmd) 창을 작업표시줄/트레이로 자동 최소화
+ */
+function minimizeConsoleWindow() {
+  try {
+    const psScript = path.join(PROJECT_ROOT, 'scripts', 'minimize_console.ps1');
+    if (fs.existsSync(psScript)) {
+      const ppid = process.ppid || 0;
+      spawn('powershell', [
+        '-WindowStyle', 'Hidden',
+        '-ExecutionPolicy', 'Bypass',
+        '-File', psScript,
+        '-Title', 'ZENA 3D Desktop Avatar',
+        '-Action', 'minimize',
+        '-ParentPid', String(ppid)
+      ], {
+        detached: true,
+        stdio: 'ignore'
+      });
+      console.log(`[Main] 아바타 준비 완료 -> 콘솔창 작업표시줄/트레이로 자동 최소화 요청 (PPID: ${ppid})`);
+    }
+  } catch (err) {
+    console.warn('[Main] 콘솔창 최소화 실패:', err.message);
+  }
 }
 
 /**
@@ -612,6 +640,10 @@ function createTray() {
     {
       label: '🖥️ 와이드 워크스페이스 열기',
       click: () => openWorkspaceWindow(),
+    },
+    {
+      label: '📟 콘솔 창 트레이로 최소화',
+      click: () => minimizeConsoleWindow(),
     },
     { type: 'separator' },
     {
