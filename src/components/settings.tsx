@@ -61,6 +61,7 @@ type Props = {
   onToggleZeroTwo?: (enabled: boolean) => void;
   onTriggerZeroTwo?: (durationMs?: number) => void;
   onTriggerChestWave?: (durationMs?: number) => void;
+  onTriggerSexySway?: (durationMs?: number) => void;
 };
 export const Settings = ({
   openAiKey,
@@ -112,6 +113,7 @@ export const Settings = ({
   onToggleZeroTwo,
   onTriggerZeroTwo,
   onTriggerChestWave,
+  onTriggerSexySway,
 }: Props) => {
   const [vrmList, setVrmList] = React.useState<Array<{ name: string; url: string; size: number; thumbnailUrl?: string }>>([]);
   const [isLoadingVrms, setIsLoadingVrms] = React.useState(false);
@@ -416,6 +418,9 @@ export const Settings = ({
                 </div>
               </div>
               <div className="flex items-center gap-12 shrink-0">
+                <TextButton onClick={() => onTriggerSexySway?.(2500)}>
+                  좌우 찰랑 스웨이 (2.5초)
+                </TextButton>
                 <TextButton onClick={() => onTriggerChestWave?.(2600)}>
                   체스트 웨이브 (2.6초)
                 </TextButton>

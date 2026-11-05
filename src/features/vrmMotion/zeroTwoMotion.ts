@@ -39,6 +39,7 @@ const MOTION_BONE_NAMES = [
  * VRM 절차적(Procedural) 모션 제어 엔진
  * 1) 제로투(Zero Two) 116 BPM 힙스웨이 댄스
  * 2) 슬로우 체스트 웨이브(Chest Wave) & 우아한 여운 바운스 (DSH jiggle 1:1 완벽 이식)
+ * 3) 좌우 찰랑 스웨이(Sexy Sway) (DSH sexySway 1:1 완벽 이식 - 상체/가슴을 좌우로 크게 흔드는 매혹적 리듬)
  * - restQuats 기준 절대 회전 보장 (프레임 누적 및 굳음 방지)
  * - Three-VRM SpringBone 물리 엔진과 공명하여 가슴·머리칼·리본이 자연스럽게 찰랑임
  */
@@ -52,6 +53,11 @@ export class ZeroTwoMotion {
   private _waveStart: number = 0;
   private _waveDuration: number = 2600;
   private _waveDir: number = 1;
+
+  // 좌우 찰랑 스웨이(Sexy Sway) 상태
+  private _swayStart: number = 0;
+  private _swayDuration: number = 2500;
+  private _swayDir: number = 1;
 
   private _prevActive: boolean = false;
   private _legLength: number = 0.65;
@@ -103,7 +109,7 @@ export class ZeroTwoMotion {
   }
 
   /**
-   * 부드러운 가슴 흔들림 & 슬로우 체스트 웨이브 모션 1회 발동
+   * 부드러운 가슴 흔들림 & 슬로우 체스트 웨이브 모션 1회 발동 (앞뒤 호흡 중심)
    */
   public triggerChestWave(durationMs: number = 2600) {
     this._waveStart = performance.now();
@@ -111,11 +117,21 @@ export class ZeroTwoMotion {
     this._waveDir = Math.random() < 0.5 ? -1 : 1;
   }
 
+  /**
+   * 상체와 어깨를 좌우로 크게 리듬감 있게 흔들며 가슴과 머리칼을 찰랑이는 스웨이 모션 (DSH sexySway 1:1)
+   */
+  public triggerSexySway(durationMs: number = 2500) {
+    this._swayStart = performance.now();
+    this._swayDuration = durationMs;
+    this._swayDir = Math.random() < 0.5 ? -1 : 1;
+  }
+
   public isDancing(): boolean {
     const now = performance.now();
     const isZeroTwoOneShot = this._oneShotStart > 0 && now - this._oneShotStart < this._oneShotDuration;
     const isWaveActive = this._waveStart > 0 && now - this._waveStart < this._waveDuration;
-    return this._isActive || isZeroTwoOneShot || isWaveActive;
+    const isSwayActive = this._swayStart > 0 && now - this._swayStart < this._swayDuration;
+    return this._isActive || isZeroTwoOneShot || isWaveActive || isSwayActive;
   }
 
   private _setBoneRot(boneName: string, rxDeg: number, ryDeg: number, rzDeg: number) {
@@ -175,7 +191,20 @@ export class ZeroTwoMotion {
       }
     }
 
-    const isAnyMotionActive = ztActive > 0.005 || waveEnv > 0.005;
+    // 3. 좌우 찰랑 스웨이(Sexy Sway) 엔벨로프 계산
+    let swayEnv = 0;
+    let swayP = 0;
+    if (this._swayStart > 0) {
+      const elapsedSway = now - this._swayStart;
+      if (elapsedSway < this._swayDuration) {
+        swayP = elapsedSway / this._swayDuration;
+        swayEnv = Math.sin(Math.PI * swayP);
+      } else {
+        this._swayStart = 0;
+      }
+    }
+
+    const isAnyMotionActive = ztActive > 0.005 || waveEnv > 0.005 || swayEnv > 0.005;
 
     // 모든 모션 종료 시 즉시 기본 자세 복원
     if (!isAnyMotionActive) {
@@ -219,7 +248,66 @@ export class ZeroTwoMotion {
       return;
     }
 
-    // B. 슬로우 체스트 웨이브 (우아하고 부드러운 가슴 S자 호흡 & 여운 바운스)
+    // B. 좌우 찰랑 스웨이 (상체와 어깨를 좌우로 크게 흔들며 가슴과 머리칼을 좌우로 풍성하게 찰랑임)
+    if (swayEnv > 0.005) {
+      const cycle = swayP * Math.PI * 5; // 2.5주기 좌우 찰랑 리듬
+      const swX = Math.sin(cycle);
+      const cwX = Math.cos(cycle);
+      const d = this._swayDir;
+
+      // 씬 위치를 좌우로 2.2cm 슬라이드하여 한층 더 다이나믹하고 풍성한 좌우 스텝감
+      const ztHipX = swX * 0.022 * swayEnv * d;
+      this._vrm.scene.position.x = ztHipX;
+
+      const lean = -5.0 * swayEnv;
+      const jiggleYaw = swX * 9.5 * swayEnv * d;      // 상체 좌우 9.5도 시원한 트위스트!
+      const jiggleRoll = cwX * 4.2 * swayEnv * d;     // 좌우 4.2도 롤링
+      const jigglePitch = swX * 1.8 * swayEnv;
+      const hipTwist = -swX * 5.0 * swayEnv * d;      // 골반 반대 방향 5.0도 트위스트
+
+      // 1) 골반: 상체와 반대 위상으로 트위스트하여 S자 라인 형성
+      this._setBoneRot("hips", 0, hipTwist, -cwX * 1.5 * swayEnv * d);
+
+      // 2) 척추/허리: 중심을 탄탄하게 잡아주는 S자 비틀림
+      const spinePitch = -lean * 0.35 + jigglePitch * 0.30;
+      const spineYaw = jiggleYaw * 0.35;
+      const spineRoll = -jiggleRoll * 0.35;
+      this._setBoneRot("spine", spinePitch, spineYaw, spineRoll);
+
+      // 3) 가슴(Chest): 좌우로 시원하게 9.5도 회전하며 SpringBone 좌우 스윙 유도
+      const chestPitch = -lean * 0.45 + jigglePitch * 0.50;
+      const chestYaw = jiggleYaw * 0.55;
+      const chestRoll = -jiggleRoll * 0.55;
+      this._setBoneRot("chest", chestPitch, chestYaw, chestRoll);
+
+      // 4) 상부 흉곽(UpperChest): 쇄골과 어깨 라인의 풍성한 좌우 흔들림
+      const upPitch = jigglePitch * 0.65;
+      const upYaw = jiggleYaw * 0.65;
+      const upRoll = -jiggleRoll * 0.45;
+      this._setBoneRot("upperChest", upPitch, upYaw, upRoll);
+
+      // 5) 목과 머리: 상체 좌우 트위스트를 역보상하여 시선을 정면에 편안하게 고정
+      const neckPitch = -chestPitch * 0.35;
+      const neckYaw = -jiggleYaw * 0.45;
+      const neckRoll = jiggleRoll * 0.35;
+      this._setBoneRot("neck", neckPitch, neckYaw, neckRoll);
+
+      const headPitch = -upPitch * 0.45;
+      const headYaw = -jiggleYaw * 0.50;
+      const headRoll = jiggleRoll * 0.45;
+      this._setBoneRot("head", headPitch, headYaw, headRoll);
+
+      // 6) 팔: 상체 회전에 맞춰 치마를 뚫지 않도록 좌우 미세 수평 보정
+      this._setBoneRot("leftUpperArm", 0, swX * 2.0 * swayEnv * d, 0);
+      this._setBoneRot("rightUpperArm", 0, swX * 2.0 * swayEnv * d, 0);
+
+      // 7) 다리는 바닥에 단정하게 고정
+      this._blendBonePose("leftUpperLeg", 0, 0, 0, 1);
+      this._blendBonePose("rightUpperLeg", 0, 0, 0, 1);
+      return;
+    }
+
+    // C. 슬로우 체스트 웨이브 (우아하고 부드러운 가슴 S자 호흡 & 앞뒤 여운 바운스)
     if (waveEnv > 0.005) {
       this._vrm.scene.position.x = 0;
       const h = holdCurve(waveP, 0.25, 0.72);

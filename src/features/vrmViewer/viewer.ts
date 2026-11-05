@@ -119,6 +119,10 @@ export class Viewer {
     this.model?.triggerChestWave(durationMs);
   }
 
+  public triggerSexySway(durationMs: number = 2500) {
+    this.model?.triggerSexySway(durationMs);
+  }
+
   public isDancing(): boolean {
     return this.model?.isDancing() ?? false;
   }

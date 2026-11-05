@@ -60,6 +60,7 @@ type Props = {
   onToggleZeroTwo?: (enabled: boolean) => void;
   onTriggerZeroTwo?: (durationMs?: number) => void;
   onTriggerChestWave?: (durationMs?: number) => void;
+  onTriggerSexySway?: (durationMs?: number) => void;
 };
 export const Menu = ({
   openAiKey,
@@ -112,6 +113,7 @@ export const Menu = ({
   onToggleZeroTwo,
   onTriggerZeroTwo,
   onTriggerChestWave,
+  onTriggerSexySway,
 }: Props) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showChatLog, setShowChatLog] = useState(false);

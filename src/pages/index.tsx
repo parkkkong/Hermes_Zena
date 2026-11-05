@@ -85,6 +85,48 @@ export default function Home() {
   }, [viewer]);
 
 
+
+  const handleTriggerSexySway = useCallback((durationMs: number = 2500) => {
+    viewer.triggerSexySway(durationMs);
+    const dialogue = getChestWaveDialogue(speechStyleRef.current, "ZENA");
+    if (dialogue) {
+      setAssistantMessage(dialogue.cleanText);
+      if (dialogue.expressions.length > 0) {
+        dialogue.expressions.forEach((tag) => viewer.model?.flashExpression(tag));
+      }
+      if (isTtsEnabledRef.current && viewer?.model) {
+        fetchAudio(
+          {
+            message: dialogue.cleanText,
+            speakerX: 0,
+            speakerY: 0,
+            style: "talk",
+          },
+          "",
+          voicePitch,
+          voiceRate
+        ).then((audioBuffer) => {
+          if (audioBuffer && viewer?.model) {
+            setIsSpeaking(true);
+            viewer.model.speak(audioBuffer, {
+              expression: "neutral",
+              talk: {
+                style: "talk",
+                speakerX: 0,
+                speakerY: 0,
+                message: dialogue.cleanText,
+              },
+            }).finally(() => {
+              setIsSpeaking(false);
+            });
+          }
+        }).catch((err) => {
+          console.error("[ZENA] 좌우 스웨이 TTS 재생 실패:", err);
+        });
+      }
+    }
+  }, [viewer, voicePitch, voiceRate]);
+
   const handleTriggerChestWave = useCallback((durationMs: number = 2600) => {
     viewer.triggerChestWave(durationMs);
     const dialogue = getChestWaveDialogue(speechStyleRef.current, "ZENA");
@@ -264,7 +306,9 @@ export default function Home() {
             });
           }
           // 가끔 가슴흔들며 부드러운 웨이브 동작 연동 (약 40% 확률 또는 웨이브 대사 시)
-          if (Math.random() < 0.4 || dialogue.cleanText.includes("리듬") || dialogue.cleanText.includes("움직")) {
+          if (dialogue.cleanText.includes("시선") || dialogue.cleanText.includes("살랑") || Math.random() < 0.25) {
+            viewer.triggerSexySway(2500);
+          } else if (Math.random() < 0.35 || dialogue.cleanText.includes("리듬") || dialogue.cleanText.includes("움직")) {
             viewer.triggerChestWave(2600);
           }
 
@@ -784,6 +828,15 @@ export default function Home() {
       }
 
 
+
+
+      // [Fast-Path] 좌우 찰랑 스웨이/크게 흔들기 명령 즉각 실행
+      if (/스웨이|좌우\s*흔들|찰랑|크게\s*흔들/i.test(cleanText)) {
+        console.log("[MotionIntent] 좌우 스웨이 명령 감지 -> 좌우 찰랑 스웨이 발동");
+        handleTriggerSexySway(2500);
+        setChatProcessing(false);
+        return;
+      }
 
       // [Fast-Path] 체스트 웨이브/가슴 흔들기 명령 즉각 실행
       if (/웨이브|가슴\s*흔들|체스트|바운스/i.test(cleanText)) {
@@ -1437,6 +1490,7 @@ export default function Home() {
           onToggleZeroTwo={handleToggleZeroTwo}
           onTriggerZeroTwo={handleTriggerZeroTwo}
           onTriggerChestWave={handleTriggerChestWave}
+          onTriggerSexySway={handleTriggerSexySway}
         />
       </div>
     </div>

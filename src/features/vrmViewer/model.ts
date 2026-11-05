@@ -164,6 +164,10 @@ export class Model {
     this.zeroTwoMotion?.triggerChestWave(durationMs);
   }
 
+  public triggerSexySway(durationMs: number = 2500) {
+    this.zeroTwoMotion?.triggerSexySway(durationMs);
+  }
+
   public isDancing(): boolean {
     return this.zeroTwoMotion?.isDancing() ?? false;
   }
