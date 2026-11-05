@@ -59,6 +59,7 @@ type Props = {
   isZeroTwoActive?: boolean;
   onToggleZeroTwo?: (enabled: boolean) => void;
   onTriggerZeroTwo?: (durationMs?: number) => void;
+  onTriggerChestWave?: (durationMs?: number) => void;
 };
 export const Menu = ({
   openAiKey,
@@ -110,6 +111,7 @@ export const Menu = ({
   isZeroTwoActive = false,
   onToggleZeroTwo,
   onTriggerZeroTwo,
+  onTriggerChestWave,
 }: Props) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showChatLog, setShowChatLog] = useState(false);

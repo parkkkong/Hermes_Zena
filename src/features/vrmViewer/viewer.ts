@@ -115,6 +115,10 @@ export class Viewer {
     this.model?.triggerZeroTwo(durationMs);
   }
 
+  public triggerChestWave(durationMs: number = 2600) {
+    this.model?.triggerChestWave(durationMs);
+  }
+
   public isDancing(): boolean {
     return this.model?.isDancing() ?? false;
   }

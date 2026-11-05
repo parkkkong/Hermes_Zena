@@ -28,6 +28,7 @@ import {
   getModeSwitchDialogue,
   getIdleSmalltalkDialogue,
   getZeroTwoDialogue,
+  getChestWaveDialogue,
 } from "@/features/speechStyle";
 
 
@@ -82,6 +83,48 @@ export default function Home() {
       }
     }
   }, [viewer]);
+
+
+  const handleTriggerChestWave = useCallback((durationMs: number = 2600) => {
+    viewer.triggerChestWave(durationMs);
+    const dialogue = getChestWaveDialogue(speechStyleRef.current, "ZENA");
+    if (dialogue) {
+      setAssistantMessage(dialogue.cleanText);
+      if (dialogue.expressions.length > 0) {
+        dialogue.expressions.forEach((tag) => viewer.model?.flashExpression(tag));
+      }
+      if (isTtsEnabledRef.current && viewer?.model) {
+        fetchAudio(
+          {
+            message: dialogue.cleanText,
+            speakerX: 0,
+            speakerY: 0,
+            style: "talk",
+          },
+          "",
+          voicePitch,
+          voiceRate
+        ).then((audioBuffer) => {
+          if (audioBuffer && viewer?.model) {
+            setIsSpeaking(true);
+            viewer.model.speak(audioBuffer, {
+              expression: "neutral",
+              talk: {
+                style: "talk",
+                speakerX: 0,
+                speakerY: 0,
+                message: dialogue.cleanText,
+              },
+            }).finally(() => {
+              setIsSpeaking(false);
+            });
+          }
+        }).catch((err) => {
+          console.error("[ZENA] 체스트 웨이브 TTS 재생 실패:", err);
+        });
+      }
+    }
+  }, [viewer, voicePitch, voiceRate]);
 
   const handleTriggerZeroTwo = useCallback((durationMs: number = 4200) => {
     viewer.triggerZeroTwo(durationMs);
@@ -220,6 +263,11 @@ export default function Home() {
               viewer.model?.flashExpression(tag);
             });
           }
+          // 가끔 가슴흔들며 부드러운 웨이브 동작 연동 (약 40% 확률 또는 웨이브 대사 시)
+          if (Math.random() < 0.4 || dialogue.cleanText.includes("리듬") || dialogue.cleanText.includes("움직")) {
+            viewer.triggerChestWave(2600);
+          }
+
           if (dialogue.cleanText.includes("윙크") || dialogue.cleanText.includes("찡긋")) {
             viewer.model?.flashWink(speechStyleRef.current === "tsundere" ? "left" : "right");
           }
@@ -735,6 +783,15 @@ export default function Home() {
         return;
       }
 
+
+
+      // [Fast-Path] 체스트 웨이브/가슴 흔들기 명령 즉각 실행
+      if (/웨이브|가슴\s*흔들|체스트|바운스/i.test(cleanText)) {
+        console.log("[MotionIntent] 체스트 웨이브 명령 감지 -> 체스트 웨이브 발동");
+        handleTriggerChestWave(2600);
+        setChatProcessing(false);
+        return;
+      }
 
       // [Fast-Path] 제로투 댄스/춤 명령은 즉시 댄스 모션 및 모드별 전용 대사 발동!
       if (/제로투|춤춰|춤\s*춰|댄스/i.test(cleanText)) {
@@ -1379,6 +1436,7 @@ export default function Home() {
           isZeroTwoActive={isZeroTwoActive}
           onToggleZeroTwo={handleToggleZeroTwo}
           onTriggerZeroTwo={handleTriggerZeroTwo}
+          onTriggerChestWave={handleTriggerChestWave}
         />
       </div>
     </div>

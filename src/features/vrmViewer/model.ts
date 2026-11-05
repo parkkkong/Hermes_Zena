@@ -147,7 +147,7 @@ export class Model {
   }
 
   /**
-   * 제로투(Zero Two) 댄스 제어
+   * 제로투(Zero Two) 댄스 및 절차적 모션 제어
    */
   public setZeroTwoEnabled(enabled: boolean) {
     this.zeroTwoMotion?.setEnabled(enabled);
@@ -158,6 +158,10 @@ export class Model {
 
   public triggerZeroTwo(durationMs: number = 4200) {
     this.zeroTwoMotion?.triggerOneShot(durationMs);
+  }
+
+  public triggerChestWave(durationMs: number = 2600) {
+    this.zeroTwoMotion?.triggerChestWave(durationMs);
   }
 
   public isDancing(): boolean {
@@ -185,7 +189,7 @@ export class Model {
 
     this.emoteController?.update(delta);
     this.mixer?.update(delta);
-    // 믹서 갱신 직후, VRM 갱신 직전에 제로투 댄스 절차적 오프셋 적용
+    // 믹서 갱신 직후, VRM 갱신 직전에 모션 절차적 오프셋 적용
     this.zeroTwoMotion?.update(delta);
     this.vrm?.update(delta);
   }

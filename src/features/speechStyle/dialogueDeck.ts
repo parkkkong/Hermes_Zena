@@ -57,6 +57,7 @@ export class DialogueDeckManager {
       "idle_shy",
       "idle_wink",
       "idle_sway",
+      "idle_jiggle",
     ];
     const category =
       IDLE_CATEGORIES[Math.floor(Math.random() * IDLE_CATEGORIES.length)];
@@ -124,6 +125,27 @@ export function getZeroTwoDialogue(
     globalDialogueDeck.draw(style, "outfit_zerotwo") ||
     globalDialogueDeck.draw(style, "idle_zerotwo") ||
     "[하트] 제로투 댄스 시작할게요~♪";
+  const formatted = formatAvatarText(rawLine, avatarName);
+  const { cleanText, expressions } = parseExpressionTags(formatted);
+
+  return {
+    rawLine,
+    cleanText,
+    expressions,
+  };
+}
+
+/**
+ * 슬로우 체스트 웨이브 전용 대사 추출 및 한국어 조사/태그 정제
+ */
+export function getChestWaveDialogue(
+  style: SpeechStyle,
+  avatarName: string = "ZENA"
+): ProcessedDialogue {
+  const rawLine =
+    globalDialogueDeck.draw(style, "idle_jiggle") ||
+    globalDialogueDeck.draw(style, "idle_sway") ||
+    "[홍조] 살짝 리듬 타봤는데… 어때요?";
   const formatted = formatAvatarText(rawLine, avatarName);
   const { cleanText, expressions } = parseExpressionTags(formatted);
 

@@ -7,9 +7,17 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function sstep(x: number): number {
+// DSH smootherstep: 천천히 가속해서 머물렀다가 천천히 감속
+function smootherstep(x: number): number {
   const c = Math.max(0, Math.min(1, x));
-  return c * c * (3 - 2 * c);
+  return c * c * c * (c * (c * 6 - 15) + 10);
+}
+
+// DSH holdCurve: 0~a 구간 진입, a~b 구간 유지, b~1 구간 완만한 복귀
+function holdCurve(p: number, a: number = 0.25, b: number = 0.72): number {
+  if (p < a) return smootherstep(p / a);
+  if (p > b) return smootherstep((1 - p) / (1 - b));
+  return 1;
 }
 
 const MOTION_BONE_NAMES = [
@@ -28,18 +36,24 @@ const MOTION_BONE_NAMES = [
 ] as const;
 
 /**
- * deepseek-harness client.js 1:1 완벽 이식 제로투(Zero Two) 댄스 엔진
- * - restQuats 기준 절대 델타 계산으로 프레임 누적 및 자세 꺾임 100% 차단
- * - Math.sin(PI * progress) 벨커브 엔벨로프로 4.2초간 실키하고 부드러운 8비트 스웨이
- * - hips 본 직접 이동이 아닌 vrm.scene.position.x 이동으로 스켈레톤 분리 방지
- * - 댄스 종료 즉시 restQuats 및 씬 오프셋(0) 원복으로 끝난 후 이상한 자세 완전 제거
+ * VRM 절차적(Procedural) 모션 제어 엔진
+ * 1) 제로투(Zero Two) 116 BPM 힙스웨이 댄스
+ * 2) 슬로우 체스트 웨이브(Chest Wave) & 우아한 여운 바운스 (DSH jiggle 1:1 완벽 이식)
+ * - restQuats 기준 절대 회전 보장 (프레임 누적 및 굳음 방지)
+ * - Three-VRM SpringBone 물리 엔진과 공명하여 가슴·머리칼·리본이 자연스럽게 찰랑임
  */
 export class ZeroTwoMotion {
   private _vrm: VRM;
-  private _isActive: boolean = false;
-  private _oneShotStart: number = 0;
+  private _isActive: boolean = false; // 상시 제로투 토글
+  private _oneShotStart: number = 0;   // 단발성 제로투 시작 시각
   private _oneShotDuration: number = 4200;
-  private _prevActive: number = 0;
+
+  // 체스트 웨이브(Chest Wave) 상태
+  private _waveStart: number = 0;
+  private _waveDuration: number = 2600;
+  private _waveDir: number = 1;
+
+  private _prevActive: boolean = false;
   private _legLength: number = 0.65;
   private _restQuats: Record<string, THREE.Quaternion> = {};
 
@@ -88,13 +102,23 @@ export class ZeroTwoMotion {
     this._oneShotDuration = durationMs;
   }
 
-  public isDancing(): boolean {
-    const now = performance.now();
-    const isOneShot = this._oneShotStart > 0 && now - this._oneShotStart < this._oneShotDuration;
-    return this._isActive || isOneShot;
+  /**
+   * 부드러운 가슴 흔들림 & 슬로우 체스트 웨이브 모션 1회 발동
+   */
+  public triggerChestWave(durationMs: number = 2600) {
+    this._waveStart = performance.now();
+    this._waveDuration = durationMs;
+    this._waveDir = Math.random() < 0.5 ? -1 : 1;
   }
 
-  private _addBoneRot(boneName: string, rxDeg: number, ryDeg: number, rzDeg: number) {
+  public isDancing(): boolean {
+    const now = performance.now();
+    const isZeroTwoOneShot = this._oneShotStart > 0 && now - this._oneShotStart < this._oneShotDuration;
+    const isWaveActive = this._waveStart > 0 && now - this._waveStart < this._waveDuration;
+    return this._isActive || isZeroTwoOneShot || isWaveActive;
+  }
+
+  private _setBoneRot(boneName: string, rxDeg: number, ryDeg: number, rzDeg: number) {
     const node = this._vrm.humanoid?.getNormalizedBoneNode(boneName as any);
     const rest = this._restQuats[boneName];
     if (!node || !rest) return;
@@ -125,67 +149,124 @@ export class ZeroTwoMotion {
 
   public update(delta: number) {
     const now = performance.now();
-    let ztGestureEnv = 0;
 
+    // 1. 제로투 댄스 엔벨로프 계산
+    let ztGestureEnv = 0;
     if (this._oneShotStart > 0) {
       const elapsed = now - this._oneShotStart;
       if (elapsed < this._oneShotDuration) {
-        // DSH 동일: 시작 0 -> 중간 1 -> 끝 0의 완벽한 반주기 사인벨 엔벨로프
         ztGestureEnv = Math.sin(Math.PI * (elapsed / this._oneShotDuration));
       } else {
         this._oneShotStart = 0;
       }
     }
-
     const ztActive = Math.max(this._isActive ? 1.0 : 0.0, ztGestureEnv);
 
-    // 댄스가 방금 종료된 경우: 즉시 원래 기본 자세(restQuats) 및 씬 위치 복원
-    if (ztActive <= 0.005) {
-      if (this._prevActive > 0.005) {
+    // 2. 체스트 웨이브(Chest Wave) 엔벨로프 계산
+    let waveEnv = 0;
+    let waveP = 0;
+    if (this._waveStart > 0) {
+      const elapsedWave = now - this._waveStart;
+      if (elapsedWave < this._waveDuration) {
+        waveP = elapsedWave / this._waveDuration;
+        waveEnv = Math.sin(Math.PI * waveP);
+      } else {
+        this._waveStart = 0;
+      }
+    }
+
+    const isAnyMotionActive = ztActive > 0.005 || waveEnv > 0.005;
+
+    // 모든 모션 종료 시 즉시 기본 자세 복원
+    if (!isAnyMotionActive) {
+      if (this._prevActive) {
         this.resetToRestPose();
       }
-      this._prevActive = 0;
+      this._prevActive = false;
       return;
     }
 
-    this._prevActive = ztActive;
-    const w = sstep(ztActive);
-    const T = now / 1000;
+    this._prevActive = true;
 
-    // 116 BPM 기준 1싸이클(좌-우 왕복) = 약 1.03초 -> 각속도 ~ 6.1 rad/s
-    const beat = T * 6.1;
-    const sw = Math.sin(beat);        // 좌우 골반 힙스웨이 (-1 ~ +1)
-    const p2 = Math.sin(beat * 2);    // 2배수 가슴 탄력 리듬 (-1 ~ +1)
+    // A. 제로투 댄스 우선 처리 (상시 또는 원샷 진행 중)
+    if (ztActive > 0.005) {
+      const w = smootherstep(ztActive);
+      const T = now / 1000;
+      const beat = T * 6.1;
+      const sw = Math.sin(beat);
+      const p2 = Math.sin(beat * 2);
 
-    // 골반 수평 이동 (스켈레톤 찢김 방지를 위해 scene.position.x에 적용)
-    const ztHipX = sw * 0.032 * w;
-    this._vrm.scene.position.x = ztHipX;
+      const ztHipX = sw * 0.032 * w;
+      this._vrm.scene.position.x = ztHipX;
 
-    // 두 발 땅 고정 역기구학 각도
-    const ikLegRollDeg = Math.asin(clamp(ztHipX / this._legLength, -0.35, 0.35)) / DEG;
-    const hipRoll = sw * 10.5 * w;
+      const ikLegRollDeg = Math.asin(clamp(ztHipX / this._legLength, -0.35, 0.35)) / DEG;
+      const hipRoll = sw * 10.5 * w;
 
-    // 1) 골반: Roll(Z축)만 적용하여 걷는 느낌 없이 깔끔한 힙범프
-    this._addBoneRot("hips", 0, 0, hipRoll);
+      this._setBoneRot("hips", 0, 0, hipRoll);
+      this._setBoneRot("spine", 0.8 * p2 * w, 0, -sw * 6.0 * w);
+      this._setBoneRot("chest", 1.5 * p2 * w, 0, -sw * 4.5 * w);
+      this._setBoneRot("upperChest", 2.0 * p2 * w, 0, -sw * 2.0 * w);
+      this._setBoneRot("neck", -2.1 * p2 * w, 0, sw * 1.0 * w);
+      this._setBoneRot("head", -2.2 * p2 * w, 0, sw * 1.0 * w);
+      this._setBoneRot("leftUpperArm", 0, 0, sw * 2.0 * w);
+      this._setBoneRot("rightUpperArm", 0, 0, sw * 2.0 * w);
 
-    // 2) 척추/상체: S자 역곡선 아이솔레이션 (과격함 없이 자연스러운 바운스)
-    this._addBoneRot("spine", 0.8 * p2 * w, 0, -sw * 6.0 * w);
-    this._addBoneRot("chest", 1.5 * p2 * w, 0, -sw * 4.5 * w);
-    this._addBoneRot("upperChest", 2.0 * p2 * w, 0, -sw * 2.0 * w);
+      const legCounterRoll = -hipRoll - ikLegRollDeg;
+      this._blendBonePose("leftUpperLeg", 0, 0, legCounterRoll, w);
+      this._blendBonePose("rightUpperLeg", 0, 0, legCounterRoll, w);
+      this._blendBonePose("leftLowerLeg", 0, 0, 0, w);
+      this._blendBonePose("rightLowerLeg", 0, 0, 0, w);
+      return;
+    }
 
-    // 3) 목/머리: 상체 기울기를 역보상하여 시선을 정면에 안정적으로 유지
-    this._addBoneRot("neck", -2.1 * p2 * w, 0, sw * 1.0 * w);
-    this._addBoneRot("head", -2.2 * p2 * w, 0, sw * 1.0 * w);
+    // B. 슬로우 체스트 웨이브 (우아하고 부드러운 가슴 S자 호흡 & 여운 바운스)
+    if (waveEnv > 0.005) {
+      this._vrm.scene.position.x = 0;
+      const h = holdCurve(waveP, 0.25, 0.72);
+      const wave = Math.sin(waveP * Math.PI * 3.5);
+      const subWave = Math.cos(waveP * Math.PI * 3.5);
+      const d = this._waveDir;
 
-    // 4) 팔: 상체 기울기에 맞춰 치마 관통을 막는 미세 보정
-    this._addBoneRot("leftUpperArm", 0, 0, sw * 2.0 * w);
-    this._addBoneRot("rightUpperArm", 0, 0, sw * 2.0 * w);
+      // 과격하지 않고 아주 부드럽고 자연스러운 각도 설정
+      const lean = -4.0 * h;                                // 미세한 앞기울임 (단정함 유지)
+      const jigglePitch = (wave * 2.2 - 0.8 * h) * waveEnv; // 가슴 S자 호흡 피치
+      const jiggleRoll = subWave * 1.8 * waveEnv * d;       // 좌우 살랑거리는 롤
+      const jiggleYaw = wave * 2.2 * waveEnv * d;           // 자연스러운 상체 트위스트
+      const roll = subWave * 1.5 * waveEnv * d;
 
-    // 5) 두 발 바닥 고정(Foot-Planting IK): 골반 회전 + 수평 이동을 허벅지에서 역보상
-    const legCounterRoll = -hipRoll - ikLegRollDeg;
-    this._blendBonePose("leftUpperLeg", 0, 0, legCounterRoll, w);
-    this._blendBonePose("rightUpperLeg", 0, 0, legCounterRoll, w);
-    this._blendBonePose("leftLowerLeg", 0, 0, 0, w);
-    this._blendBonePose("rightLowerLeg", 0, 0, 0, w);
+      // 1) 척추/허리: 중심을 받쳐주는 완만한 지지
+      const spinePitch = -lean * 0.35 + jigglePitch * 0.30;
+      const spineYaw = jiggleYaw * 0.35;
+      const spineRoll = -jiggleRoll * 0.35;
+      this._setBoneRot("spine", spinePitch, spineYaw, spineRoll);
+
+      // 2) 가슴(Chest): 부드러운 볼륨감과 스프링본 탄력 유도
+      const chestPitch = -lean * 0.45 + jigglePitch * 0.50;
+      const chestYaw = jiggleYaw * 0.55;
+      const chestRoll = -jiggleRoll * 0.55;
+      this._setBoneRot("chest", chestPitch, chestYaw, chestRoll);
+
+      // 3) 상부 흉곽(UpperChest): 쇄골 라인의 우아한 호흡 곡선
+      const upPitch = jigglePitch * 0.65;
+      const upYaw = jiggleYaw * 0.65;
+      const upRoll = -jiggleRoll * 0.45;
+      this._setBoneRot("upperChest", upPitch, upYaw, upRoll);
+
+      // 4) 목과 머리: 상체 웨이브를 부드럽게 역보상하여 시선을 정면에 편안하게 고정
+      const neckPitch = -chestPitch * 0.45;
+      const neckYaw = -chestYaw * 0.45;
+      const neckRoll = (-roll * 0.35 + jiggleRoll * 0.5) * 0.5;
+      this._setBoneRot("neck", neckPitch, neckYaw, neckRoll);
+
+      const headPitch = -upPitch * 0.55;
+      const headYaw = -upYaw * 0.55;
+      const headRoll = (-roll * 0.5 + jiggleRoll * 0.6) * 0.5;
+      this._setBoneRot("head", headPitch, headYaw, headRoll);
+
+      // 5) 골반과 다리는 바닥에 단정하게 고정
+      this._setBoneRot("hips", 0, 0, 0);
+      this._blendBonePose("leftUpperLeg", 0, 0, 0, 1);
+      this._blendBonePose("rightUpperLeg", 0, 0, 0, 1);
+    }
   }
 }
