@@ -2,12 +2,12 @@ import * as THREE from "three";
 import { VRM, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 import { VRMAnimation } from "../../lib/VRMAnimation/VRMAnimation";
-import { VRMLookAtSmootherLoaderPlugin } from "@/lib/VRMLookAtSmootherLoaderPlugin/VRMLookAtSmootherLoaderPlugin";
 import { LipSync } from "../lipSync/lipSync";
 import { EmoteController } from "../emoteController/emoteController";
 import { Screenplay } from "../messages/messages";
-
 import { VisualLipSync } from "../lipSync/visualLipSync";
+import type { SpeechStyle } from "../speechStyle/speechBank";
+import { ZeroTwoMotion } from "../vrmMotion/zeroTwoMotion";
 
 /**
  * 3Dキャラクターを管理するクラス
@@ -16,6 +16,7 @@ export class Model {
   public vrm?: VRM | null;
   public mixer?: THREE.AnimationMixer;
   public emoteController?: EmoteController;
+  public zeroTwoMotion?: ZeroTwoMotion;
 
   private _lookAtTargetParent: THREE.Object3D;
   private _lipSync?: LipSync;
@@ -61,25 +62,33 @@ export class Model {
 
   public async loadVRM(url: string): Promise<void> {
     const loader = new GLTFLoader();
-    loader.register(
-      (parser) =>
-        new VRMLoaderPlugin(parser, {
-          lookAtPlugin: new VRMLookAtSmootherLoaderPlugin(parser),
-        })
-    );
+    // VRMLookAtSmootherLoaderPlugin 제거: 안구 회전 오류 및 백안 현상 원천 차단
+    loader.register((parser) => new VRMLoaderPlugin(parser));
 
     const gltf = await loader.loadAsync(url);
 
     const vrm = (this.vrm = gltf.userData.vrm);
     vrm.scene.name = "VRMRoot";
 
+    // LookAt 자동 업데이트 비활성화 및 안구 본 각도 초기화 (정면 유지)
+    if (vrm.lookAt) {
+      vrm.lookAt.target = undefined;
+      vrm.lookAt.autoUpdate = false;
+    }
+    const leftEye = vrm.humanoid?.getNormalizedBoneNode("leftEye");
+    const rightEye = vrm.humanoid?.getNormalizedBoneNode("rightEye");
+    if (leftEye) leftEye.quaternion.identity();
+    if (rightEye) rightEye.quaternion.identity();
+
     VRMUtils.rotateVRM0(vrm);
     this.mixer = new THREE.AnimationMixer(vrm.scene);
 
     this.emoteController = new EmoteController(vrm, this._lookAtTargetParent);
+    this.zeroTwoMotion = new ZeroTwoMotion(vrm);
   }
 
   public unLoadVrm() {
+    this.zeroTwoMotion = undefined;
     if (this.vrm) {
       VRMUtils.deepDispose(this.vrm.scene);
       this.vrm = null;
@@ -88,8 +97,6 @@ export class Model {
 
   /**
    * VRMアニメーションを読み込む
-   *
-   * https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm_animation-1.0/README.ja.md
    */
   public async loadAnimation(vrmAnimation: VRMAnimation): Promise<void> {
     const { vrm, mixer } = this;
@@ -119,8 +126,35 @@ export class Model {
   }
 
   /**
-   * TTS 음성 재생 및 립싱크/시각적 발화를 즉시 정지합니다.
+   * 성격 모드 및 표정/윙크 제어 (공식 ExpressionManager 기반 안전 연동)
    */
+  public setSpeechStyle(style: SpeechStyle) {
+    this.emoteController?.setSpeechStyle(style);
+  }
+
+  public flashWink(side: "right" | "left" = "right", durationMs: number = 1400) {
+    this.emoteController?.flashWink(side, durationMs);
+  }
+
+  public flashExpression(tag: string, durationMs: number = 2200) {
+    this.emoteController?.flashExpression(tag, durationMs);
+  }
+
+  /**
+   * 제로투(Zero Two) 댄스 제어
+   */
+  public setZeroTwoEnabled(enabled: boolean) {
+    this.zeroTwoMotion?.setEnabled(enabled);
+  }
+
+  public triggerZeroTwo(durationMs: number = 4200) {
+    this.zeroTwoMotion?.triggerOneShot(durationMs);
+  }
+
+  public isDancing(): boolean {
+    return this.zeroTwoMotion?.isDancing() ?? false;
+  }
+
   public stopSpeak() {
     this._lipSync?.stop();
     if (this._speakResolve) {
@@ -130,7 +164,6 @@ export class Model {
     this.stopVisualSpeak();
     this.emoteController?.playEmotion("neutral");
   }
-
 
   public update(delta: number): void {
     if (this._lipSync) {
@@ -143,6 +176,8 @@ export class Model {
 
     this.emoteController?.update(delta);
     this.mixer?.update(delta);
+    // 믹서 갱신 직후, VRM 갱신 직전에 제로투 댄스 절차적 오프셋 적용
+    this.zeroTwoMotion?.update(delta);
     this.vrm?.update(delta);
   }
 }

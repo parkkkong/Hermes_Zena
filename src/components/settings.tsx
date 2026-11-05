@@ -9,6 +9,7 @@ import {
   PRESET_D,
 } from "@/features/constants/koeiroParam";
 import { Link } from "./link";
+import { SpeechStyle, SPEECH_STYLE_OPTIONS } from "@/features/speechStyle";
 
 type Props = {
   openAiKey: string;
@@ -54,6 +55,11 @@ type Props = {
   onClickResetCustomPrompt?: () => void;
   customPromptMode?: "append" | "replace";
   onChangeCustomPromptMode?: (mode: "append" | "replace") => void;
+  speechStyle?: SpeechStyle;
+  onChangeSpeechStyle?: (style: SpeechStyle) => void;
+  isZeroTwoActive?: boolean;
+  onToggleZeroTwo?: (enabled: boolean) => void;
+  onTriggerZeroTwo?: (durationMs?: number) => void;
 };
 export const Settings = ({
   openAiKey,
@@ -99,6 +105,11 @@ export const Settings = ({
   onClickResetCustomPrompt,
   customPromptMode = "append",
   onChangeCustomPromptMode,
+  speechStyle = "cute",
+  onChangeSpeechStyle,
+  isZeroTwoActive = false,
+  onToggleZeroTwo,
+  onTriggerZeroTwo,
 }: Props) => {
   const [vrmList, setVrmList] = React.useState<Array<{ name: string; url: string; size: number; thumbnailUrl?: string }>>([]);
   const [isLoadingVrms, setIsLoadingVrms] = React.useState(false);
@@ -339,6 +350,85 @@ export const Settings = ({
               >
                 3D
               </button>
+            </div>
+          </div>
+
+          {/* 캐릭터 성격 및 말투 (Speech Style) */}
+          <div className="my-40">
+            <div className="my-16 typography-20 font-bold text-text1">
+              성격 및 말투 모드
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-12 select-none">
+              {SPEECH_STYLE_OPTIONS.map((opt) => {
+                const isSelected = (speechStyle || "cute") === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => onChangeSpeechStyle?.(opt.key)}
+                    className={`p-16 rounded-12 border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                      isSelected
+                        ? "bg-[#FF617F]/10 border-[#FF617F] shadow-sm ring-2 ring-[#FF617F]/30"
+                        : "bg-surface1 hover:bg-surface1-hover border-black/10 hover:border-black/20"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-8">
+                        <span className={`font-bold typography-16 ${isSelected ? "text-[#FF617F]" : "text-text1"}`}>
+                          {opt.label}
+                        </span>
+                        <span className={`text-11 px-6 py-2 rounded-full font-bold ${
+                          isSelected ? "bg-[#FF617F] text-white" : "bg-black/10 text-text2"
+                        }`}>
+                          {opt.badge}
+                        </span>
+                      </div>
+                      <p className="text-13 text-text2 leading-snug">
+                        {opt.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+
+          {/* 제로투 댄스 모션 제어 */}
+          <div className="my-40">
+            <div className="flex items-center justify-between mb-8">
+              <div className="my-16 typography-20 font-bold text-text1">
+                💃 제로투(Zero Two) 댄스
+              </div>
+              <span className="text-11 px-8 py-2 rounded-full font-bold bg-[#FF617F]/20 text-[#FF617F]">
+                발바닥 접지 고정 IK
+              </span>
+            </div>
+            <div className="p-16 rounded-12 border border-black/10 bg-surface1 flex flex-col md:flex-row md:items-center justify-between gap-16">
+              <div>
+                <div className="font-bold typography-16 text-text1 mb-4">
+                  무결점 제로투 힙스웨이 댄스
+                </div>
+                <div className="typography-14 text-text2">
+                  상체 중심과 골반만 리드미컬하게 흔들며, 팔/어깨와 얼굴은 안정적인 기본 자세를 유지합니다.
+                </div>
+              </div>
+              <div className="flex items-center gap-12 shrink-0">
+                <TextButton onClick={() => onTriggerZeroTwo?.(4200)}>
+                  한번 추기 (4.2초)
+                </TextButton>
+                <button
+                  type="button"
+                  onClick={() => onToggleZeroTwo?.(!isZeroTwoActive)}
+                  className={`px-16 py-8 rounded-8 font-bold typography-14 transition-all cursor-pointer ${
+                    isZeroTwoActive
+                      ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
+                      : "bg-black/5 hover:bg-black/10 text-text1 border border-black/10"
+                  }`}
+                >
+                  {isZeroTwoActive ? "상시 댄스 ON" : "상시 댄스 OFF"}
+                </button>
+              </div>
             </div>
           </div>
 

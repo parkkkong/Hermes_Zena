@@ -22,6 +22,13 @@ import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
 import { cleanDisplayMessage, cleanTtsSpeech } from "@/utils/textSanitizer";
+import {
+  SpeechStyle,
+  DEFAULT_SPEECH_STYLE,
+  getModeSwitchDialogue,
+  getIdleSmalltalkDialogue,
+  getZeroTwoDialogue,
+} from "@/features/speechStyle";
 
 
 
@@ -58,6 +65,201 @@ export default function Home() {
   const [savedCameraState, setSavedCameraState] = useState<{px:number;py:number;pz:number;tx:number;ty:number;tz:number;zoom:number} | null>(null);
   const [is2dMode, setIs2dMode] = useState<boolean>(false);
   const [staticImageUrl, setStaticImageUrl] = useState<string | null>(null);
+  const [speechStyle, setSpeechStyle] = useState<SpeechStyle>(DEFAULT_SPEECH_STYLE);
+
+  const [isZeroTwoActive, setIsZeroTwoActive] = useState<boolean>(false);
+
+  const handleToggleZeroTwo = useCallback((enabled: boolean) => {
+    setIsZeroTwoActive(enabled);
+    viewer.setZeroTwoEnabled(enabled);
+    if (enabled) {
+      const dialogue = getZeroTwoDialogue(speechStyleRef.current, "ZENA");
+      if (dialogue) {
+        setAssistantMessage(dialogue.cleanText);
+        if (dialogue.expressions.length > 0) {
+          dialogue.expressions.forEach((tag) => viewer.model?.flashExpression(tag));
+        }
+      }
+    }
+  }, [viewer]);
+
+  const handleTriggerZeroTwo = useCallback((durationMs: number = 4200) => {
+    viewer.triggerZeroTwo(durationMs);
+    const dialogue = getZeroTwoDialogue(speechStyleRef.current, "ZENA");
+    if (dialogue) {
+      setAssistantMessage(dialogue.cleanText);
+      if (dialogue.expressions.length > 0) {
+        dialogue.expressions.forEach((tag) => viewer.model?.flashExpression(tag));
+      }
+      if (isTtsEnabledRef.current && viewer?.model) {
+        fetchAudio(
+          {
+            message: dialogue.cleanText,
+            speakerX: 0,
+            speakerY: 0,
+            style: "talk",
+          },
+          "",
+          voicePitch,
+          voiceRate
+        ).then((audioBuffer) => {
+          if (audioBuffer && viewer?.model) {
+            setIsSpeaking(true);
+            viewer.model.speak(audioBuffer, {
+              expression: "neutral",
+              talk: {
+                style: "talk",
+                speakerX: 0,
+                speakerY: 0,
+                message: dialogue.cleanText,
+              },
+            }).finally(() => {
+              setIsSpeaking(false);
+            });
+          }
+        }).catch((err) => {
+          console.error("[ZENA] 제로투 댄스 TTS 재생 실패:", err);
+        });
+      }
+    }
+  }, [viewer, voicePitch, voiceRate]);
+
+  const speechStyleRef = useRef<SpeechStyle>(DEFAULT_SPEECH_STYLE);
+  const nextIdleSmalltalkTimeRef = useRef<number>(Date.now() + 30000);
+
+  // 성격 모드 로컬 스토리지 복원
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const savedStyle = window.localStorage.getItem("zena_speech_style") as SpeechStyle;
+      if (savedStyle === "cute" || savedStyle === "tsundere" || savedStyle === "queen") {
+        setSpeechStyle(savedStyle);
+        speechStyleRef.current = savedStyle;
+        viewer.setSpeechStyle(savedStyle);
+      }
+    }
+  }, []);
+
+  // 성격 모드 변경 핸들러 (모드 전환 알림 대사 즉시 출력)
+  const handleChangeSpeechStyle = useCallback((newStyle: SpeechStyle) => {
+    setSpeechStyle(newStyle);
+    speechStyleRef.current = newStyle;
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("zena_speech_style", newStyle);
+    }
+
+    // 뷰어 및 얼굴 모프 컨트롤러에 즉시 모드(눈매·입매·홍조) 통지
+    viewer.setSpeechStyle(newStyle);
+
+    const switchDialogue = getModeSwitchDialogue(newStyle, "ZENA");
+    if (switchDialogue) {
+      setAssistantMessage(switchDialogue.cleanText);
+
+      // 대사 표정 태그 및 윙크 발동
+      if (switchDialogue.expressions.length > 0) {
+        switchDialogue.expressions.forEach((tag) => {
+          viewer.model?.flashExpression(tag);
+        });
+      }
+      if (switchDialogue.cleanText.includes("윙크") || switchDialogue.cleanText.includes("찡긋")) {
+        viewer.model?.flashWink("right");
+      }
+
+      if (isTtsEnabledRef.current && viewer?.model) {
+        fetchAudio(
+          {
+            message: switchDialogue.cleanText,
+            speakerX: 0,
+            speakerY: 0,
+            style: "talk",
+          },
+          "",
+          voicePitch,
+          voiceRate
+        ).then((audioBuffer) => {
+          if (audioBuffer && viewer?.model) {
+            setIsSpeaking(true);
+            viewer.model.speak(audioBuffer, {
+              expression: "neutral",
+              talk: {
+                style: "talk",
+                speakerX: 0,
+                speakerY: 0,
+                message: switchDialogue.cleanText,
+              },
+            }).finally(() => {
+              setIsSpeaking(false);
+            });
+          }
+        }).catch((err) => {
+          console.error("[ZENA] 모드 전환 TTS 재생 실패:", err);
+        });
+      }
+    }
+  }, [viewer, voicePitch, voiceRate]);
+
+  // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 - 25~45초 주기 화면 말풍선 자연 출력
+  useEffect(() => {
+    const idleCheckInterval = setInterval(() => {
+      const now = Date.now();
+      if (chatProcessing || isSpeaking) {
+        nextIdleSmalltalkTimeRef.current = now + 25000 + Math.random() * 20000;
+        return;
+      }
+
+      if (now >= nextIdleSmalltalkTimeRef.current) {
+        nextIdleSmalltalkTimeRef.current = now + 25000 + Math.random() * 20000;
+
+        const dialogue = getIdleSmalltalkDialogue(speechStyleRef.current, "ZENA");
+        if (dialogue && dialogue.cleanText) {
+          console.log("[ZENA] 자율 스몰톡: [" + speechStyleRef.current + "]", dialogue.cleanText);
+          setAssistantMessage(dialogue.cleanText);
+
+          // 대사 표정 태그 및 윙크 발동
+          if (dialogue.expressions.length > 0) {
+            dialogue.expressions.forEach((tag) => {
+              viewer.model?.flashExpression(tag);
+            });
+          }
+          if (dialogue.cleanText.includes("윙크") || dialogue.cleanText.includes("찡긋")) {
+            viewer.model?.flashWink(speechStyleRef.current === "tsundere" ? "left" : "right");
+          }
+
+          if (isTtsEnabledRef.current && viewer?.model) {
+            fetchAudio(
+              {
+                message: dialogue.cleanText,
+                speakerX: 0,
+                speakerY: 0,
+                style: "talk",
+              },
+              "",
+              voicePitch,
+              voiceRate
+            ).then((audioBuffer) => {
+              if (audioBuffer && viewer?.model) {
+                setIsSpeaking(true);
+                viewer.model.speak(audioBuffer, {
+                  expression: "neutral",
+                  talk: {
+                    style: "talk",
+                    speakerX: 0,
+                    speakerY: 0,
+                    message: dialogue.cleanText,
+                  },
+                }).finally(() => {
+                  setIsSpeaking(false);
+                });
+              }
+            }).catch((err) => {
+              console.error("[ZENA] 스몰톡 TTS 재생 실패:", err);
+            });
+          }
+        }
+      }
+    }, 2000);
+
+    return () => clearInterval(idleCheckInterval);
+  }, [chatProcessing, isSpeaking, viewer, voicePitch, voiceRate]);
 
   // 사용자 지정 프롬프트를 기존 기본 시스템 프롬프트에 더하거나(append) 대체(replace)하는 헬퍼
   const getEffectiveSystemPrompt = useCallback(() => {
@@ -510,6 +712,7 @@ export default function Home() {
     async (text: string, overrideMessages?: Message[]) => {
       const validKey = openAiKey || "zena-local-api-key-2026";
       const cleanText = text ? text.trim() : "";
+      nextIdleSmalltalkTimeRef.current = Date.now() + 30000 + Math.random() * 20000;
       if (!cleanText) return;
 
       // [Fast-Path] 미디어 제어 명령은 답변/TTS/말풍선 없이 오직 OS 액션만 조용히 즉각 실행!
@@ -528,6 +731,15 @@ export default function Home() {
       if (isNewChatIntent(cleanText)) {
         console.log(`[ChatCommand] 새 대화 명령 감지 -> 자동 세션 보관 및 새 대화 시작`);
         await handleSaveAndNewChat();
+        setChatProcessing(false);
+        return;
+      }
+
+
+      // [Fast-Path] 제로투 댄스/춤 명령은 즉시 댄스 모션 및 모드별 전용 대사 발동!
+      if (/제로투|춤춰|춤\s*춰|댄스/i.test(cleanText)) {
+        console.log("[DanceIntent] 제로투 댄스 명령 감지 -> 제로투 댄스 발동");
+        handleTriggerZeroTwo(6000);
         setChatProcessing(false);
         return;
       }
@@ -1162,6 +1374,11 @@ export default function Home() {
           onClickResetCustomPrompt={handleResetCustomPrompt}
           customPromptMode={customPromptMode}
           onChangeCustomPromptMode={handleChangeCustomPromptMode}
+          speechStyle={speechStyle}
+          onChangeSpeechStyle={handleChangeSpeechStyle}
+          isZeroTwoActive={isZeroTwoActive}
+          onToggleZeroTwo={handleToggleZeroTwo}
+          onTriggerZeroTwo={handleTriggerZeroTwo}
         />
       </div>
     </div>

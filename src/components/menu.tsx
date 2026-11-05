@@ -1,3 +1,4 @@
+import { SpeechStyle } from "@/features/speechStyle";
 import { IconButton } from "./iconButton";
 import { Message } from "@/features/messages/messages";
 import { KoeiroParam } from "@/features/constants/koeiroParam";
@@ -53,6 +54,11 @@ type Props = {
   onClickResetCustomPrompt?: () => void;
   customPromptMode?: "append" | "replace";
   onChangeCustomPromptMode?: (mode: "append" | "replace") => void;
+  speechStyle?: SpeechStyle;
+  onChangeSpeechStyle?: (style: SpeechStyle) => void;
+  isZeroTwoActive?: boolean;
+  onToggleZeroTwo?: (enabled: boolean) => void;
+  onTriggerZeroTwo?: (durationMs?: number) => void;
 };
 export const Menu = ({
   openAiKey,
@@ -99,6 +105,11 @@ export const Menu = ({
   onClickResetCustomPrompt,
   customPromptMode = "append",
   onChangeCustomPromptMode,
+  speechStyle = "cute",
+  onChangeSpeechStyle,
+  isZeroTwoActive = false,
+  onToggleZeroTwo,
+  onTriggerZeroTwo,
 }: Props) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showChatLog, setShowChatLog] = useState(false);
@@ -329,6 +340,11 @@ export const Menu = ({
           onClickResetCustomPrompt={onClickResetCustomPrompt}
           customPromptMode={customPromptMode}
           onChangeCustomPromptMode={onChangeCustomPromptMode}
+          speechStyle={speechStyle}
+          onChangeSpeechStyle={onChangeSpeechStyle}
+          isZeroTwoActive={isZeroTwoActive}
+          onToggleZeroTwo={onToggleZeroTwo}
+          onTriggerZeroTwo={onTriggerZeroTwo}
         />
       )}
       <input

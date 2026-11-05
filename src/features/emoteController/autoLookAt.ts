@@ -1,16 +1,16 @@
 import * as THREE from "three";
 import { VRM } from "@pixiv/three-vrm";
+
 /**
- * 目線を制御するクラス
- *
- * 카메라/위치 추적 없이 lookAt 비활성화.
- * 눈 동작은 VRM 애니메이션(idle_loop.vrma)이 자연스럽게 제어.
+ * 눈동자 및 시선을 제어하는 클래스
+ * VRM 1.0 안구 본 회전 충돌 및 백안 현상 방지를 위해
+ * lookAt 자동 추적을 끄고 정면 시선을 유지합니다.
  */
 export class AutoLookAt {
   constructor(vrm: VRM, _camera: THREE.Object3D) {
-    // lookAt 추적을 끄면 애니메이션이 눈을 자연스럽게 제어
     if (vrm.lookAt) {
       vrm.lookAt.target = undefined;
+      vrm.lookAt.autoUpdate = false;
     }
   }
 }

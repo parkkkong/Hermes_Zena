@@ -3,6 +3,7 @@ import { Model } from "./model";
 import { loadVRMAnimation } from "@/lib/VRMAnimation/loadVRMAnimation";
 import { buildUrl } from "@/utils/buildUrl";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls";
+import type { SpeechStyle } from "../speechStyle/speechBank";
 
 /**
  * three.jsを使った3Dビューワー
@@ -15,6 +16,8 @@ export class Viewer {
   public zoomFactor: number = 1.0;
   public isControlsLocked: boolean = true;
   public is2dMode: boolean = false;
+  public currentSpeechStyle: SpeechStyle = "cute";
+  public isZeroTwoActive: boolean = false;
   private _pendingCameraState: { px: number; py: number; pz: number; tx: number; ty: number; tz: number; zoom: number } | null = null;
 
   private _renderer?: THREE.WebGLRenderer;
@@ -69,6 +72,8 @@ export class Viewer {
       const vrma = await loadVRMAnimation(buildUrl("/idle_loop.vrma"));
       if (vrma) {
         this.model.loadAnimation(vrma);
+        this.model.setSpeechStyle(this.currentSpeechStyle);
+        this.model.setZeroTwoEnabled(this.isZeroTwoActive);
         console.log("[Viewer] 애니메이션 로드 완료");
       }
 
@@ -96,10 +101,27 @@ export class Viewer {
     }
   }
 
+  public setSpeechStyle(style: SpeechStyle) {
+    this.currentSpeechStyle = style;
+    this.model?.setSpeechStyle(style);
+  }
+
+  public setZeroTwoEnabled(enabled: boolean) {
+    this.isZeroTwoActive = enabled;
+    this.model?.setZeroTwoEnabled(enabled);
+  }
+
+  public triggerZeroTwo(durationMs: number = 4200) {
+    this.model?.triggerZeroTwo(durationMs);
+  }
+
+  public isDancing(): boolean {
+    return this.model?.isDancing() ?? false;
+  }
+
   public stopSpeak(): void {
     this.model?.stopSpeak();
   }
-
 
   /**
    * Reactで管理しているCanvasを後から設定する
