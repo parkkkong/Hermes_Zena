@@ -88,6 +88,7 @@ export class Model {
   }
 
   public unLoadVrm() {
+    this.zeroTwoMotion?.resetToRestPose();
     this.zeroTwoMotion = undefined;
     if (this.vrm) {
       VRMUtils.deepDispose(this.vrm.scene);
@@ -107,6 +108,11 @@ export class Model {
     const clip = vrmAnimation.createAnimationClip(vrm);
     const action = mixer.clipAction(clip);
     action.play();
+
+    // 첫 프레임 업데이트 후 기준 자세(restQuats) 캡처
+    mixer.update(0.016);
+    vrm.update(0.016);
+    this.zeroTwoMotion?.captureRestQuats();
   }
 
   /**
@@ -145,6 +151,9 @@ export class Model {
    */
   public setZeroTwoEnabled(enabled: boolean) {
     this.zeroTwoMotion?.setEnabled(enabled);
+    if (!enabled) {
+      this.zeroTwoMotion?.resetToRestPose();
+    }
   }
 
   public triggerZeroTwo(durationMs: number = 4200) {
