@@ -11,8 +11,7 @@ if not "%1"=="--minimized" (
 REM RVC 서버(포트 8002)가 꺼져있으면 백그라운드로 자동 실행
 powershell -Command "if (!(Test-NetConnection -ComputerName 127.0.0.1 -Port 8002 -InformationLevel Quiet)) { Start-Process -WindowStyle Hidden -FilePath '%~dp0.venv\Scripts\python.exe' -ArgumentList '%~dp0scripts\rvc_server.py --port 8002' }"
 
-REM Hermes 게이트웨이(포트 8643)가 꺼져있으면 백그라운드로 자동 실행
-powershell -Command "if (!(Test-NetConnection -ComputerName 127.0.0.1 -Port 8643 -InformationLevel Quiet)) { Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c hermes -p default gateway start' }"
+REM Hermes 게이트웨이(포트 8643)는 Electron 부트스트랩(desktop-avatar/index.js)에서 기존 프로세스를 정리하고 최신 설정으로 자동 재시작함
 
 cd /d "%~dp0desktop-avatar"
 npm start

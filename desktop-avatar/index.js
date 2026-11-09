@@ -77,6 +77,25 @@ function killStaleProcesses() {
     }
   } catch (_) {}
 
+  // 포트 8643 점유 프로세스 정리 (기존 Hermes 게이트웨이 강제 재시작을 통해 최신 config.yaml 반영)
+  try {
+    const result = execSync(
+      `netstat -ano -p TCP | findstr ":${HERMES_PORT} "`,
+      { encoding: 'utf8', timeout: 5000 }
+    );
+    const lines = result.trim().split('\n').filter(l => l.includes('LISTENING'));
+    for (const line of lines) {
+      const parts = line.trim().split(/\s+/);
+      const pid = parseInt(parts[parts.length - 1]);
+      if (pid && pid !== myPid) {
+        try {
+          execSync(`taskkill /PID ${pid} /T /F`, { timeout: 3000 });
+          console.log(`[Init] 기존 Hermes 게이트웨이(포트 ${HERMES_PORT}) 종료: PID ${pid}`);
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+
   console.log('[Init] 기존 프로세스 정리 완료');
 }
 
@@ -121,18 +140,55 @@ function findHermesExe() {
 
 function startHermes() {
   return new Promise((resolve) => {
-    const hermesExe = findHermesExe();
-    if (!hermesExe) {
-      console.warn('[Hermes] hermes.exe 를 찾을 수 없습니다. 건너뜁니다.');
-      return resolve(false);
-    }
+    const localAppData = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Local');
+    const hermesRoot = path.join(localAppData, 'hermes');
+    const gatewayCmd = path.join(hermesRoot, 'gateway-service', 'Hermes_Gateway.cmd');
+    const hermesPython = path.join(hermesRoot, 'hermes-agent', 'venv', 'Scripts', 'python.exe');
 
-    console.log(`[Hermes] 게이트웨이 시작: ${hermesExe}`);
-    hermesProcess = spawn(hermesExe, ['gateway', 'run'], {
-      detached: false,
-      stdio: 'ignore',
-      env: { ...process.env },
-    });
+    const cleanEnv = {
+      ...process.env,
+      HERMES_HOME: hermesRoot,
+      PYTHONIOENCODING: 'utf-8',
+      HERMES_GATEWAY_DETACHED: '1',
+      HERMES_SUPERVISED_CHILD: '1',
+      VIRTUAL_ENV: path.join(hermesRoot, 'hermes-agent', 'venv'),
+      PYTHONPATH: path.join(hermesRoot, 'hermes-agent') + (process.env.PYTHONPATH ? `;${process.env.PYTHONPATH}` : ''),
+    };
+    delete cleanEnv.HERMES_PROFILE;
+
+    if (fs.existsSync(hermesPython)) {
+      console.log(`[Hermes] 호스트 게이트웨이 새로 시작: ${hermesPython} -m hermes_cli.main gateway run`);
+      hermesProcess = spawn(hermesPython, ['-m', 'hermes_cli.main', 'gateway', 'run', '--replace'], {
+        cwd: hermesRoot,
+        detached: false,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: cleanEnv,
+      });
+    } else if (fs.existsSync(gatewayCmd)) {
+      console.log(`[Hermes] 게이트웨이 서비스 스크립트로 시작: ${gatewayCmd}`);
+      hermesProcess = spawn('cmd.exe', ['/c', gatewayCmd], {
+        cwd: hermesRoot,
+        detached: false,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: cleanEnv,
+      });
+    } else {
+      const hermesExe = findHermesExe();
+      if (!hermesExe) {
+        console.warn('[Hermes] 실행 가능한 Hermes 런타임을 찾을 수 없습니다. 건너뜁니다.');
+        return resolve(false);
+      }
+      console.log(`[Hermes] 게이트웨이 시작: ${hermesExe}`);
+      hermesProcess = spawn(hermesExe, ['-p', 'default', 'gateway', 'run', '--replace'], {
+        cwd: hermesRoot,
+        detached: false,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: cleanEnv,
+      });
+    }
 
     hermesProcess.on('error', (err) => {
       console.error('[Hermes] 게이트웨이 실행 실패:', err.message);
@@ -145,8 +201,8 @@ function startHermes() {
       hermesProcess = null;
     });
 
-    // 포트 8643이 열릴 때까지 최대 8초 대기
-    waitForPort(HERMES_PORT, 8000)
+    // 포트 8643이 열릴 때까지 최대 12초 대기
+    waitForPort(HERMES_PORT, 12000)
       .then(() => {
         console.log(`[Hermes] 게이트웨이 준비 완료 (port ${HERMES_PORT})`);
         resolve(true);

@@ -75,7 +75,7 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
   }
   if (lAlias.includes("deepseek") || lTarget.includes("deepseek")) {
     return {
-      name: `🐋 ${alias} (DeepSeek)`,
+      name: `🐋 ${alias} (DeepSeek ${target.split("/").pop() || target})`,
       description: `심층 추론 특화 DeepSeek 모델 (${target})`,
     };
   }
@@ -99,19 +99,30 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
   const lines = yamlText.split(/\r?\n/);
   const aliases: Record<string, string> = {};
 
-  // 1. model: 아래의 aliases: 섹션 탐색 상태
+    // 1. model: 아래의 aliases: 섹션 탐색 상태
   let inModel = false;
   let modelIndent = 0;
   let inModelSubAliases = false;
   let modelSubAliasesIndent = 0;
+  let currentSubAliasObjKey = "";
+  let subAliasObjIndent = 0;
 
   // 2. 최상위 aliases: 섹션 탐색 상태
   let inRootAliases = false;
   let rootAliasesIndent = 0;
+  let currentRootAliasObjKey = "";
+  let rootAliasObjIndent = 0;
 
   // 3. 최상위 model_aliases: 섹션 탐색 상태 (하위 구조: alias -> model: target)
   let inModelAliases = false;
   let currentModelAliasKey = "";
+  let modelAliasesEntryIndent = 0;
+
+  // 4. platforms.api_server.extra.model_routes 섹션 탐색 상태
+  let inModelRoutes = false;
+  let modelRoutesIndent = 0;
+  let currentRouteKey = "";
+  let routeEntryIndent = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -122,34 +133,80 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
 
     const currentIndent = line.search(/\S/);
 
+    // [D] model_routes: 섹션 감지
+    if (/^model_routes:\s*$/.test(trimmed)) {
+      inModelRoutes = true;
+      modelRoutesIndent = currentIndent;
+      currentRouteKey = "";
+      inModelAliases = false;
+      inRootAliases = false;
+      inModel = false;
+      inModelSubAliases = false;
+      continue;
+    }
+
+    if (inModelRoutes) {
+      if (currentIndent <= modelRoutesIndent) {
+        inModelRoutes = false;
+        currentRouteKey = "";
+      } else {
+        const headerMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
+        if (headerMatch && (!currentRouteKey || currentIndent <= routeEntryIndent)) {
+          currentRouteKey = headerMatch[1];
+          routeEntryIndent = currentIndent;
+          continue;
+        }
+        if (currentRouteKey && currentIndent > routeEntryIndent) {
+          const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
+          if (modelTargetMatch) {
+            const val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+            if (val && !aliases[currentRouteKey]) {
+              aliases[currentRouteKey] = val;
+            }
+          }
+        }
+        continue;
+      }
+    }
+
     // [A] 최상위 model_aliases: 섹션 감지 (들여쓰기 0)
     if (/^model_aliases:\s*$/.test(trimmed) && currentIndent === 0) {
       inModelAliases = true;
       inModel = false;
       inModelSubAliases = false;
       inRootAliases = false;
+      currentModelAliasKey = "";
       continue;
     }
 
     if (inModelAliases) {
       if (currentIndent === 0) {
-        // 최상위 다른 키로 빠져나감
         inModelAliases = false;
         currentModelAliasKey = "";
       } else {
-        // model_aliases 하위 항목 파싱
-        // 예: "coder:" (들여쓰기 2)
-        //       "model: qwen/qwen3-coder-30b" (들여쓰기 4)
+        const singleLineMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
+        if (singleLineMatch && (!currentModelAliasKey || currentIndent <= modelAliasesEntryIndent)) {
+          const key = singleLineMatch[1];
+          const val = singleLineMatch[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+          if (val && !val.endsWith(":")) {
+            aliases[key] = val;
+            currentModelAliasKey = "";
+            modelAliasesEntryIndent = currentIndent;
+            continue;
+          }
+        }
+
         const aliasHeaderMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
-        if (aliasHeaderMatch) {
+        if (aliasHeaderMatch && (!currentModelAliasKey || currentIndent <= modelAliasesEntryIndent)) {
           currentModelAliasKey = aliasHeaderMatch[1];
+          modelAliasesEntryIndent = currentIndent;
           continue;
         }
 
-        if (currentModelAliasKey) {
+        if (currentModelAliasKey && currentIndent > modelAliasesEntryIndent) {
           const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
           if (modelTargetMatch) {
-            let val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+            const val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
             if (val) {
               aliases[currentModelAliasKey] = val;
             }
@@ -163,6 +220,7 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     if (/^aliases:\s*$/.test(trimmed) && currentIndent === 0) {
       inRootAliases = true;
       rootAliasesIndent = currentIndent;
+      currentRootAliasObjKey = "";
       inModel = false;
       inModelSubAliases = false;
       continue;
@@ -171,11 +229,31 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     if (inRootAliases) {
       if (currentIndent <= rootAliasesIndent) {
         inRootAliases = false;
+        currentRootAliasObjKey = "";
       } else {
+        if (currentRootAliasObjKey && currentIndent > rootAliasObjIndent) {
+          const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
+          if (modelTargetMatch) {
+            const val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+            if (val) {
+              aliases[currentRootAliasObjKey] = val;
+            }
+          }
+          continue;
+        }
+        currentRootAliasObjKey = "";
+
+        const objHeader = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
+        if (objHeader) {
+          currentRootAliasObjKey = objHeader[1];
+          rootAliasObjIndent = currentIndent;
+          continue;
+        }
+
         const entry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
         if (entry) {
           const key = entry[1];
-          let val = entry[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+          const val = entry[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
           if (val && !val.endsWith(":")) {
             aliases[key] = val;
           }
@@ -198,6 +276,7 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     if (currentIndent <= modelIndent) {
       inModel = false;
       inModelSubAliases = false;
+      currentSubAliasObjKey = "";
       const modelMatch = line.match(/^(\s*)model:\s*$/);
       if (modelMatch) {
         inModel = true;
@@ -212,6 +291,7 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
       if (aliasMatch) {
         inModelSubAliases = true;
         modelSubAliasesIndent = aliasMatch[1].length;
+        currentSubAliasObjKey = "";
       }
       continue;
     }
@@ -219,14 +299,36 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     // model.aliases 범위를 벗어났는지 확인
     if (currentIndent <= modelSubAliasesIndent) {
       inModelSubAliases = false;
+      currentSubAliasObjKey = "";
       continue;
     }
 
-    // model.aliases 엔트리 파싱
+    // model.aliases 하위에서 중첩 객체(예: deepseek: \n model: ...) 내부를 읽고 있는 경우
+    if (currentSubAliasObjKey && currentIndent > subAliasObjIndent) {
+      const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
+      if (modelTargetMatch) {
+        const val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+        if (val) {
+          aliases[currentSubAliasObjKey] = val;
+        }
+      }
+      continue;
+    }
+    currentSubAliasObjKey = "";
+
+    // model.aliases 하위에서 중첩 객체 헤더(예: deepseek:) 감지
+    const subObjHeader = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
+    if (subObjHeader) {
+      currentSubAliasObjKey = subObjHeader[1];
+      subAliasObjIndent = currentIndent;
+      continue;
+    }
+
+    // model.aliases 단일 라인 엔트리 파싱 (예: solar: openrouter/upstage/solar-mini4)
     const subEntry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
     if (subEntry) {
       const key = subEntry[1];
-      let val = subEntry[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+      const val = subEntry[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
       if (val && !val.endsWith(":")) {
         aliases[key] = val;
       }
@@ -237,7 +339,7 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
 }
 
 // 기본 권장 별칭 화이트리스트 (설정이나 게이트웨이 어디서도 별칭을 못 찾았을 때의 안전 폴백)
-const DEFAULT_KNOWN_ALIASES = ["solar", "qwen", "gemma", "coder"];
+const DEFAULT_KNOWN_ALIASES = ["solar", "qwen", "gemma", "coder", "deepseek"];
 
 export default async function handler(
   req: NextApiRequest,
@@ -310,13 +412,14 @@ export default async function handler(
     res.status(200).json({ models });
   } catch (error) {
     console.error("Failed to load model aliases / gateway models:", error);
-    // 긴급 폴백: 등록된 기본 4대 별칭만 리턴
+    // 긴급 폴백: 등록된 기본 5대 별칭만 리턴
     res.status(200).json({
       models: [
         { id: "solar", name: "☀️ solar (Upstage Solar Mini 4)", root: "openrouter/upstage/solar-mini4" },
         { id: "qwen", name: "🖥️ qwen (LM Studio Qwen 3.8 27B)", root: "lmstudio/qwen/qwen3.8-27b" },
         { id: "gemma", name: "💎 gemma (LM Studio Gemma 4 26B)", root: "lmstudio/google/gemma-4-26b-a4b" },
         { id: "coder", name: "💻 coder (LM Studio Qwen Coder 30B)", root: "lmstudio/qwen/qwen3-coder-30b" },
+        { id: "deepseek", name: "🐋 deepseek (DeepSeek DeepSeek-V4-Flash)", root: "DeepSeek-V4-Flash" },
       ],
     });
   }

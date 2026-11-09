@@ -52,6 +52,9 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
 
       // 1. aliases 섹션 확인
       let inAliases = false;
+      let aliasesIndent = 0;
+      let currentAliasObjKey = "";
+      let aliasObjIndent = 0;
       let inModelAliases = false;
       let currentModelAliasKey = "";
 
@@ -65,6 +68,7 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
         if (/^model_aliases:\s*$/.test(trimmed) && currentIndent === 0) {
           inModelAliases = true;
           inAliases = false;
+          currentAliasObjKey = "";
           continue;
         }
 
@@ -95,15 +99,43 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
         // B. aliases: (model.aliases 또는 최상위)
         if (/^\s*aliases:\s*$/.test(line)) {
           inAliases = true;
+          aliasesIndent = currentIndent;
+          currentAliasObjKey = "";
           continue;
         }
         if (inAliases) {
-          if (/^\S/.test(line)) {
+          if (currentIndent <= aliasesIndent) {
             inAliases = false;
+            currentAliasObjKey = "";
           } else {
+            if (currentAliasObjKey && currentIndent > aliasObjIndent) {
+              if (currentAliasObjKey === lowerId) {
+                const modelMatch = trimmed.match(/^model:\s*(.+)$/);
+                if (modelMatch && !aliasTarget) {
+                  aliasTarget = modelMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+                }
+                const provMatch = trimmed.match(/^provider:\s*(.+)$/);
+                if (provMatch && !provider) {
+                  provider = provMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+                }
+              }
+              continue;
+            }
+            currentAliasObjKey = "";
+
+            const objHeaderMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
+            if (objHeaderMatch) {
+              currentAliasObjKey = objHeaderMatch[1].toLowerCase();
+              aliasObjIndent = currentIndent;
+              continue;
+            }
+
             const match = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
             if (match && match[1].toLowerCase() === lowerId && !aliasTarget) {
-              aliasTarget = match[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+              const val = match[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+              if (val && !val.endsWith(":")) {
+                aliasTarget = val;
+              }
             }
           }
         }
@@ -121,7 +153,7 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
               for (let k = j + 1; k < Math.min(j + 8, lines.length); k++) {
                 const sub = lines[k].trim();
                 if (sub.startsWith("provider:") && !provider) {
-                  provider = sub.split(":")[1].replace(/^["']|["']$/g, "").trim();
+                  provider = sub.slice("provider:".length).trim().replace(/^["']|["']$/g, "").trim();
                   break;
                 }
               }
