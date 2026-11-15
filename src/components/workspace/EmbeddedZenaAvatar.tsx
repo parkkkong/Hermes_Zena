@@ -4,6 +4,11 @@ import { VrmDb } from "@/utils/vrmDb";
 import { buildUrl } from "@/utils/buildUrl";
 import { SpeechStyle } from "@/utils/themeSettings";
 import { cleanDisplayMessage } from "@/utils/textSanitizer";
+import {
+  LINES_CUTE,
+  LINES_TSUNDERE,
+  LINES_QUEEN,
+} from "@/features/speechStyle/speechBank";
 
 interface Props {
   speechStyle?: SpeechStyle;
@@ -101,47 +106,99 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
     }
   }, [streamingText, isStreaming, isSpeaking]);
 
-  // 4. 아바타 클릭 인터랙션 (터치 반응 & 제스처)
+  // 클릭 연속 횟수 추적 (스팸 방지)
+  const clickHistoryRef = useRef<number[]>([]);
+
+  // 4. 아바타 클릭 인터랙션 (DSH 원본 1:1 제스처 및 대사 시스템)
   const handleAvatarClick = useCallback(() => {
     if (!viewerRef.current?.model) return;
     const v = viewerRef.current;
+    const now = performance.now();
 
-    // 표정 플래시 & 윙크
-    v.model?.flashWink(speechStyle === "tsundere" ? "left" : "right");
+    // 3초 이내 클릭 기록 필터링
+    clickHistoryRef.current = clickHistoryRef.current.filter((t) => now - t < 3000);
+    clickHistoryRef.current.push(now);
 
-    const lines: Record<SpeechStyle, string[]> = {
-      tsundere: [
-        "뭐, 뭘 봐? 일에 집중이나 해!",
-        "흥, 콕콕 찌른다고 뭐가 나오는 줄 알아?",
-        "기, 기다린 건 아니니까 착각하지 마!",
-        "…만지지 마, 집중 안 되잖아!",
-      ],
-      cute: [
-        "헤헤, 주인님! {name} 보고 계셨어요? 💕",
-        "에헤헤~ 간지러워요! 쓰담쓰담 좋아요♪",
-        "오늘도 저랑 같이 힘내봐요~☆",
-      ],
-      queen: [
-        "…할 말 있어? 괜히 툭툭 치지 말고 용건만 말해.",
-        "시선 돌리지 마. 결과물은 확인했어?",
-        "건방지게 어딜 찔러?",
-      ],
-    };
+    const isSpam = clickHistoryRef.current.length >= 5;
 
-    const pool = lines[speechStyle] || lines.tsundere;
-    const pick = pool[Math.floor(Math.random() * pool.length)].replace("{name}", "제나");
+    // 성격 모드별 DSH 공식 대사 선택
+    let rawText = "";
+    if (isSpam) {
+      clickHistoryRef.current = [];
+      const spamLines = {
+        tsundere: LINES_TSUNDERE.spam,
+        cute: LINES_CUTE.spam,
+        queen: LINES_QUEEN.spam,
+      }[speechStyle];
+      rawText = spamLines[Math.floor(Math.random() * spamLines.length)];
+      v.model?.flashExpression("dark", 2500);
+    } else {
+      // 일반 터치: body, head, arm 대사 중 랜덤 풀 구성
+      const source = {
+        tsundere: [...LINES_TSUNDERE.body, ...LINES_TSUNDERE.head, ...LINES_TSUNDERE.arm],
+        cute: [...LINES_CUTE.body, ...LINES_CUTE.head, ...LINES_CUTE.arm],
+        queen: [...LINES_QUEEN.body, ...LINES_QUEEN.head, ...LINES_QUEEN.arm],
+      }[speechStyle];
 
-    setBubbleText(pick);
+      rawText = source[Math.floor(Math.random() * source.length)];
+    }
+
+    // 이름 치환 ({name} -> 제나)
+    const formatted = rawText.replace(/\{name\}/g, "제나");
+
+    // 감정 태그 추출 ([홍조], [하트], [><], [얄미운] 등)
+    const tags = formatted.match(/\[(.*?)\]/g);
+    if (tags && tags.length > 0) {
+      tags.forEach((t) => {
+        const inner = t.replace(/[\[\]]/g, "").trim();
+        inner.split(",").forEach((sub) => {
+          const s = sub.trim();
+          if (s === "하트") v.model?.flashExpression("heart", 2200);
+          else if (s === "홍조") v.model?.flashExpression("blush", 2200);
+          else if (s === "><") v.model?.flashExpression("><", 1800);
+          else if (s === "얄미운" || s === "어두운") v.model?.flashExpression("smug", 2000);
+          else if (s === "식은땀") v.model?.flashExpression("surprised", 2000);
+        });
+      });
+    }
+
+    // 말풍선에는 태그 제거된 깔끔한 대사 출력
+    const clean = cleanDisplayMessage(formatted, true);
+    setBubbleText(clean);
     setShowBubble(true);
 
     if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
     bubbleTimerRef.current = setTimeout(() => {
       setShowBubble(false);
-    }, 3500);
+    }, 4000);
 
-    // 미니 제스처 (체스트웨이브 또는 틸트)
-    if (Math.random() > 0.5) {
-      v.triggerChestWave(2000);
+    // DSH 원본 제스처 확률 분기
+    const r = Math.random();
+    if (speechStyle === "queen") {
+      // 퀸/광녀 모드: 시크하고 도도한 제스처
+      if (r < 0.45) {
+        v.triggerSexySway(2500);
+      } else if (r < 0.8) {
+        v.triggerChestWave(2200);
+      } else {
+        v.model?.flashWink("left", 1400);
+      }
+    } else {
+      // 츤데레 / 귀요미 모드:
+      if (r < 0.28) {
+        // 1) 제로투 댄스
+        v.triggerZeroTwo(3800);
+      } else if (r < 0.52) {
+        // 2) 윙크 포즈 (상큼 반달 윙크 + 가슴 바운스)
+        v.model?.flashWink(Math.random() < 0.5 ? "right" : "left", 1600);
+        v.triggerChestWave(1800);
+      } else if (r < 0.78) {
+        // 3) 상체 좌우 찰랑 스웨이
+        v.triggerSexySway(2500);
+      } else {
+        // 4) 우아한 가슴 호흡 웨이브
+        v.triggerChestWave(2000);
+      }
     }
   }, [speechStyle]);
 

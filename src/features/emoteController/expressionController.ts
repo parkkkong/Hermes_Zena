@@ -14,20 +14,30 @@ import type { SpeechStyle } from "../speechStyle/speechBank";
  * (본/메쉬를 절대 건드리지 않고 공식 프리셋만 안전하게 사용)
  */
 export class ExpressionController {
+  private _vrm: VRM;
   private _autoLookAt: AutoLookAt;
   private _autoBlink?: AutoBlink;
   private _expressionManager?: VRMExpressionManager;
   private _currentEmotion: VRMExpressionPresetName;
   private _currentLipSync: LipSyncWeights | null;
+  private _morphMeshes: THREE.Mesh[] = [];
 
   private _speechStyle: SpeechStyle = "cute";
   private _winkTimeout?: NodeJS.Timeout;
   private _flashTimeout?: NodeJS.Timeout;
 
   constructor(vrm: VRM, camera: THREE.Object3D) {
+    this._vrm = vrm;
     this._autoLookAt = new AutoLookAt(vrm, camera);
     this._currentEmotion = "neutral";
     this._currentLipSync = null;
+
+    // DSH 원본 1:1 VRoid 메쉬 모프 타깃 수집 (안전하고 섬세한 표정/윙크 제어용)
+    vrm.scene.traverse((obj: any) => {
+      if (obj.isMesh && obj.morphTargetDictionary && obj.morphTargetInfluences) {
+        this._morphMeshes.push(obj);
+      }
+    });
 
     if (vrm.expressionManager) {
       this._expressionManager = vrm.expressionManager;
@@ -35,6 +45,22 @@ export class ExpressionController {
     }
 
     this.setSpeechStyle("cute");
+  }
+
+  /**
+   * VRoid 서브메쉬에 특정 morphTarget 가중치를 직접 주입 (프리셋 충돌 및 백안 원천 방지)
+   */
+  public setDirectMorph(name: string, val: number) {
+    for (const m of this._morphMeshes) {
+      const dict = (m as any).morphTargetDictionary;
+      const influences = (m as any).morphTargetInfluences;
+      if (dict && influences) {
+        const idx = dict[name];
+        if (idx !== undefined) {
+          influences[idx] = val;
+        }
+      }
+    }
   }
 
   /**
@@ -66,34 +92,87 @@ export class ExpressionController {
   }
 
   /**
-   * 상큼한 윙크 동작 (오른쪽 / 왼쪽)
+   * DSH 원본 1:1 반달 눈웃음 윙크 (Fcl_EYE_Joy_R / Joy_L)
+   * (blinkRight/blinkLeft로 인한 눈꺼풀 찌그러짐 및 백안 결함 완전 방지)
    */
   public flashWink(side: "right" | "left" = "right", durationMs: number = 1400) {
-    if (!this._expressionManager) return;
-
     if (this._winkTimeout) {
       clearTimeout(this._winkTimeout);
     }
 
-    const preset: VRMExpressionPresetName =
-      side === "right" ? "blinkRight" : "blinkLeft";
+    const winkMorph = side === "right" ? "Fcl_EYE_Joy_R" : "Fcl_EYE_Joy_L";
 
-    this._expressionManager.setValue(preset, 1.0);
-    this._winkTimeout = setTimeout(() => {
-      this._expressionManager?.setValue(preset, 0);
-      this._winkTimeout = undefined;
-    }, durationMs);
+    // 1. 직접 모프 타깃 지원 시 DSH 스타일 반달 윙크 적용 (초롱초롱함 유지)
+    if (this._morphMeshes.length > 0) {
+      this.setDirectMorph(winkMorph, 0.95);
+      this.setDirectMorph("Fcl_EYE_Fun", 0.35);
+      this.setDirectMorph("Fcl_BRW_Joy", 0.65);
+
+      this._winkTimeout = setTimeout(() => {
+        this.setDirectMorph(winkMorph, 0);
+        this.setDirectMorph("Fcl_EYE_Fun", 0);
+        this.setDirectMorph("Fcl_BRW_Joy", 0);
+        this._winkTimeout = undefined;
+      }, durationMs);
+      return;
+    }
+
+    // 2. fallback: morphTarget이 없을 때만 expressionManager 사용
+    if (this._expressionManager) {
+      const preset: VRMExpressionPresetName =
+        side === "right" ? "blinkRight" : "blinkLeft";
+      this._expressionManager.setValue(preset, 0.8);
+      this._winkTimeout = setTimeout(() => {
+        this._expressionManager?.setValue(preset, 0);
+        this._winkTimeout = undefined;
+      }, durationMs);
+    }
   }
 
   /**
    * 대사 표정 태그 플래시 (하트, 홍조, 얄미운, 어두운 등)
    */
   public flashExpression(tag: string, durationMs: number = 2200) {
-    if (!this._expressionManager) return;
-
     if (this._flashTimeout) {
       clearTimeout(this._flashTimeout);
     }
+
+    if (this._morphMeshes.length > 0) {
+      if (tag === "heart" || tag === "blush") {
+        this.setDirectMorph("Fcl_EYE_Joy", 0.55);
+        this.setDirectMorph("Fcl_BRW_Joy", 0.5);
+        this.setDirectMorph("Fcl_MTH_Joy", 0.35);
+      } else if (tag === "smug" || tag === "dark" || tag === "얄미운") {
+        this.setDirectMorph("Fcl_BRW_Angry", 0.4);
+        this.setDirectMorph("Fcl_EYE_Angry", 0.3);
+        this.setDirectMorph("Fcl_MTH_Small", 0.35);
+      } else if (tag === "surprised" || tag === "식은땀") {
+        this.setDirectMorph("Fcl_EYE_Surprised", 0.65);
+        this.setDirectMorph("Fcl_BRW_Surprised", 0.65);
+        this.setDirectMorph("Fcl_MTH_Surprised", 0.45);
+      } else if (tag === "><") {
+        this.setDirectMorph("Fcl_EYE_Joy", 0.8);
+        this.setDirectMorph("Fcl_EYE_Fun", 0.55);
+      }
+
+      this._flashTimeout = setTimeout(() => {
+        this.setDirectMorph("Fcl_EYE_Joy", 0);
+        this.setDirectMorph("Fcl_BRW_Joy", 0);
+        this.setDirectMorph("Fcl_MTH_Joy", 0);
+        this.setDirectMorph("Fcl_BRW_Angry", 0);
+        this.setDirectMorph("Fcl_EYE_Angry", 0);
+        this.setDirectMorph("Fcl_MTH_Small", 0);
+        this.setDirectMorph("Fcl_EYE_Surprised", 0);
+        this.setDirectMorph("Fcl_BRW_Surprised", 0);
+        this.setDirectMorph("Fcl_MTH_Surprised", 0);
+        this.setDirectMorph("Fcl_EYE_Fun", 0);
+        this.setSpeechStyle(this._speechStyle);
+        this._flashTimeout = undefined;
+      }, durationMs);
+      return;
+    }
+
+    if (!this._expressionManager) return;
 
     let preset: VRMExpressionPresetName = "happy";
     let weight = 0.6;
@@ -101,10 +180,10 @@ export class ExpressionController {
     if (tag === "heart" || tag === "blush") {
       preset = "happy";
       weight = 0.65;
-    } else if (tag === "smug" || tag === "dark") {
+    } else if (tag === "smug" || tag === "dark" || tag === "얄미운") {
       preset = "angry";
       weight = 0.45;
-    } else if (tag === "surprised") {
+    } else if (tag === "surprised" || tag === "식은땀") {
       preset = "surprised";
       weight = 0.7;
     }
