@@ -834,9 +834,40 @@ if __name__ == "__main__":
           const nonMedia = prev.filter((a) => !mediaIds.has(a.id) && !a.id.startsWith("media-"));
           return [...data.artifacts, ...nonMedia];
         });
+        // 캔버스가 열려있거나 열릴 때 activeArtifact가 없으면 최신 미디어 자동 선택
+        setActiveArtifact((cur) => {
+          if (!cur && data.artifacts.length > 0) {
+            return data.artifacts[0];
+          }
+          return cur;
+        });
       }
     } catch (e) {
       console.warn("[MediaSync] 아티팩트 동기화 실패:", e);
+    }
+  }, []);
+
+  // localStorage를 통한 아티팩트 자동 오픈 동기화 (창 생성/전환 시 지연 완벽 보정)
+  const checkAutoOpenArtifact = useCallback(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const saved = localStorage.getItem("zena_auto_open_artifact");
+      const force = localStorage.getItem("zena_force_canvas_open");
+      if (saved || force === "true") {
+        if (saved) {
+          const parsed: Artifact = JSON.parse(saved);
+          if (parsed && parsed.id) {
+            setActiveArtifact(parsed);
+            setArtifacts((prev) => [parsed, ...prev.filter((a) => a.id !== parsed.id)]);
+          }
+        }
+        setIsCanvasOpen(true);
+        setIsCanvasOnly(false);
+        localStorage.removeItem("zena_auto_open_artifact");
+        localStorage.removeItem("zena_force_canvas_open");
+      }
+    } catch (e) {
+      console.warn("[AutoOpenArtifact] 확인 실패:", e);
     }
   }, []);
 
@@ -845,6 +876,15 @@ if __name__ == "__main__":
     fetchSessions();
     fetchWorkflows();
     fetchMediaArtifacts();
+    checkAutoOpenArtifact();
+
+    // 창이 포커스를 받거나 localStorage 이벤트 발생 시 즉시 감지하여 캔버스 오픈
+    const handleFocus = () => {
+      checkAutoOpenArtifact();
+      fetchMediaArtifacts();
+    };
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("storage", checkAutoOpenArtifact);
 
     // 주기적으로 5090 워크플로우 상태 및 미디어 아티팩트 갱신 (10초 주기)
     const pollTimer = setInterval(() => {
@@ -873,7 +913,11 @@ if __name__ == "__main__":
                 setSelectedModel(data.payload.selectedModel);
               }
               if (data.payload.currentArtifact) {
-                setActiveArtifact(data.payload.currentArtifact);
+                const art = data.payload.currentArtifact;
+                setActiveArtifact(art);
+                setArtifacts((prev) => [art, ...prev.filter((a) => a.id !== art.id)]);
+                setIsCanvasOpen(true);
+                setIsCanvasOnly(false);
               }
               if (typeof data.payload.isTtsEnabled === "boolean") {
                 setIsTtsEnabled(data.payload.isTtsEnabled);
@@ -983,13 +1027,17 @@ if __name__ == "__main__":
 
         return () => {
           clearInterval(pollTimer);
+          window.removeEventListener("focus", handleFocus);
+          window.removeEventListener("storage", checkAutoOpenArtifact);
           channel.close();
         };
       }
       return () => {
         clearInterval(pollTimer);
+        window.removeEventListener("focus", handleFocus);
+        window.removeEventListener("storage", checkAutoOpenArtifact);
       };
-    }, [fetchSessions, fetchWorkflows]);
+    }, [fetchSessions, fetchWorkflows, fetchMediaArtifacts, checkAutoOpenArtifact]);
 
     return (
       <>
@@ -1119,7 +1167,7 @@ if __name__ == "__main__":
                 )}
 
                 {/* 우측 리사이저 바 (드래그하여 캔버스 너비 조절) */}
-                {isCanvasOpen && activeArtifact && (
+                {isCanvasOpen && (activeArtifact || artifacts.length > 0) && (
                   <div
                     onMouseDown={() => setIsDraggingRight(true)}
                     onDoubleClick={() => setCanvasWidth(560)}
@@ -1133,7 +1181,7 @@ if __name__ == "__main__":
             )}
 
             {/* 3. 우측 Claude 스타일 아티팩트 분할 캔버스 패널 (일반 분할 or 결과 전용 전체화면) */}
-            {(isCanvasOnly || (isCanvasOpen && activeArtifact)) && (
+            {(isCanvasOnly || (isCanvasOpen && (activeArtifact || artifacts.length > 0))) && (
               <ArtifactCanvas
                 artifact={activeArtifact || (artifacts.length > 0 ? artifacts[0] : null)}
                 onClose={() => {

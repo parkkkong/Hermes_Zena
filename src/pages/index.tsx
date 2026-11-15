@@ -476,6 +476,7 @@ export default function Home() {
   const busRef = useRef<BroadcastChannel | null>(null);
   const chatLogRef = useRef<Message[]>([]);
   const currentSessionIdRef = useRef<string | undefined>(undefined);
+  const currentArtifactRef = useRef<Artifact | null>(null);
 
   useEffect(() => {
     chatLogRef.current = chatLog;
@@ -1028,7 +1029,42 @@ export default function Home() {
                 console.warn("[Fast-Path] 미디어 아티팩트 목록 로드 실패:", e);
               }
 
-              // 3. 워크스페이스 창 열기 & 아티팩트 캔버스 브로드캐스팅
+              // 2-1. 목록 갱신 지연 시 반환된 결과로부터 즉시 Fallback 아티팩트 합성
+              if (!targetArtifact) {
+                const inner = (data && data.data) || {};
+                const mediaList = inner.media || [];
+                const fn = mediaList.length > 0 ? mediaList[0].filename : (isVideo ? "H3_video.mp4" : "H3_image.png");
+                const sub = isVideo ? "video" : "image";
+                const ext = fn.split(".").pop() || (isVideo ? "mp4" : "png");
+                targetArtifact = {
+                  id: `media-${sub}-${fn}`,
+                  title: fn,
+                  type: isVideo ? "video" : "image",
+                  category: isVideo ? "video" : "image",
+                  language: ext,
+                  content: `/api/artifacts/stream?path=${encodeURIComponent(`${sub}/${fn}`)}`,
+                  createdAt: new Date().toISOString(),
+                  metadata: {
+                    filename: fn,
+                    modelUsed: isVideo ? "MiniMax-H3 FL2VA" : "MiniMax-H3 Image",
+                    resolution: optimized.resolution || (isVideo ? "1080p (25fps)" : "2K"),
+                  },
+                };
+              }
+
+              currentArtifactRef.current = targetArtifact;
+
+              // 3. localStorage에 영속화하여 워크스페이스 창 로드/포커스 시 100% 자동 오픈 보장
+              if (typeof window !== "undefined" && targetArtifact) {
+                try {
+                  localStorage.setItem("zena_auto_open_artifact", JSON.stringify(targetArtifact));
+                  localStorage.setItem("zena_force_canvas_open", "true");
+                } catch (e) {
+                  console.warn("[Fast-Path] localStorage 저장 실패:", e);
+                }
+              }
+
+              // 4. 워크스페이스 창 열기 & 아티팩트 캔버스 다중 버스트 브로드캐스팅 (경쟁 상태 완벽 방지)
               if (typeof window !== "undefined") {
                 const api = (window as any).electronAPI;
                 if (api && typeof api.openWorkspace === "function") {
@@ -1041,10 +1077,16 @@ export default function Home() {
               }
 
               if (targetArtifact) {
-                busRef.current?.postMessage({
-                  type: "ARTIFACT_OPEN",
-                  payload: targetArtifact,
-                } as ZenaBusEvent);
+                const sendArtifactOpen = () => {
+                  busRef.current?.postMessage({
+                    type: "ARTIFACT_OPEN",
+                    payload: targetArtifact,
+                  } as ZenaBusEvent);
+                };
+                sendArtifactOpen();
+                setTimeout(sendArtifactOpen, 400);
+                setTimeout(sendArtifactOpen, 1000);
+                setTimeout(sendArtifactOpen, 2000);
               }
             } else {
               setAssistantMessage(`❌ [RTX 5090 실패] ${data.error || "렌더링에 실패했습니다."}`);
@@ -1534,6 +1576,7 @@ export default function Home() {
               sessionId: currentSessionIdRef.current,
               messages: chatLogRef.current.length > 0 ? chatLogRef.current : chatLog,
               selectedModel,
+              currentArtifact: currentArtifactRef.current || undefined,
               isTtsEnabled,
               tps: currentTpsRef.current,
             },
