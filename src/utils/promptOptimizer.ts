@@ -28,11 +28,11 @@ export function detectGenerationTrigger(text: string): { isTrigger: boolean; typ
   }
 
   // 자연어 패턴
-  if (/(영상|비디오|동영상|무비)\s*(만들어|생성해|뽑아|그려)/i.test(trimmed)) {
+  if (/(영상|비디오|동영상|무비).*?(만들어|생성해|뽑아|그려|출력해)/i.test(trimmed)) {
     return { isTrigger: true, type: "video", cleanPrompt: trimmed };
   }
 
-  if (/(이미지|그림|사진|일러스트)\s*(만들어|생성해|뽑아|그려)/i.test(trimmed)) {
+  if (/(이미지|그림|사진|일러스트|포토).*?(만들어|생성해|뽑아|그려|출력해)/i.test(trimmed)) {
     return { isTrigger: true, type: "image", cleanPrompt: trimmed };
   }
 
@@ -99,8 +99,19 @@ export function optimizePrompt(rawPrompt: string, taskType: "video" | "image"): 
   }
 
   // [주제 & 오브젝트 맵핑]
-  if (lower.includes("소녀") || lower.includes("여자") || lower.includes("여성")) {
-    visualTokens.push("young anime girl with detailed expressive eyes and flowing hair gently fluttering in the wind");
+  if (lower.includes("소녀") || lower.includes("여자") || lower.includes("여성") || lower.includes("미인") || lower.includes("미녀") || lower.includes("아이돌")) {
+    const isIdolOrBeauty = lower.includes("아이돌") || lower.includes("미인") || lower.includes("미녀");
+    const isKorean = lower.includes("한국") || lower.includes("korean");
+    
+    let charDesc = "young woman";
+    if (lower.includes("소녀")) charDesc = "young girl";
+    if (isKorean) charDesc = `stunning beautiful Korean ${charDesc}, k-pop idol visual`;
+    else if (isIdolOrBeauty) charDesc = `stunningly attractive ${charDesc}, idol visual`;
+
+    visualTokens.push(`${charDesc}, flawless skin, captivating expressive eyes, detailed hair, elegant aesthetic`);
+  }
+  if (lower.includes("20대") || lower.includes("20년") || lower.includes("20세")) {
+    visualTokens.push("in her early 20s, youthful and fresh look");
   }
   if (lower.includes("바람개비") || lower.includes("풍차")) {
     visualTokens.push("giant rustic windmill spinning in the background on rolling grassy hills");
@@ -124,8 +135,9 @@ export function optimizePrompt(rawPrompt: string, taskType: "video" | "image"): 
     audioTokens.push("warm ambient nature sounds, gentle breeze, peaceful atmospheric texture");
   }
 
-  // 고품질 최종 텍스트 조립
-  const visualPrompt = visualTokens.join(", ");
+  // 원본 프롬프트의 의도를 살리면서 노드 최적화 토큰 결합
+  const cleanRaw = rawPrompt.replace(/^\/(영상|video|이미지|image|그림)\s*/i, "").trim();
+  const visualPrompt = `${cleanRaw}, ${visualTokens.join(", ")}`;
   const audioPrompt = audioTokens.join(", ");
 
   return {
@@ -138,3 +150,4 @@ export function optimizePrompt(rawPrompt: string, taskType: "video" | "image"): 
     rawPrompt,
   };
 }
+
