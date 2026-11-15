@@ -813,8 +813,11 @@ export class DshAvatarRuntime {
             break;
           }
           case "wave": {
-            smile += env * 0.95; eyeSmileAdd += env * 0.85;
-            bodyZ += Math.sin(p * Math.PI * 4) * 2.5 * env;
+            smile += env * 0.95;
+            eyeSmileAdd += env * 0.90;
+            bodyZ += Math.sin(p * Math.PI * 4) * 2.2 * env;
+            roll += Math.sin(p * Math.PI * 2) * 4.5 * env;
+            pitch += 2.0 * env;
             break;
           }
         }
@@ -909,15 +912,20 @@ export class DshAvatarRuntime {
       eyeSmileAdd = Math.max(eyeSmileAdd, 0.65 * w);
     }
 
-    // 손인사/윙크 팔 제스처 블렌딩 (손이 출력창 밖으로 잘리지 않도록 안쪽 귀여운 손인사 각도로 보정)
+    // 손인사/윙크 팔 제스처 블렌딩 (머리 옆에서 귀엽고 앙증맞게 살랑살랑 흔드는 손인사)
     if (this._gest.name === "wave") {
       const wp = Math.min(1, (now - this._gest.start) / this._gest.dur);
-      const wEnv = holdCurve(wp, 0.18, 0.82);
-      const osc = Math.sin(wp * Math.PI * 8);
-      this._blendPoseBone("rightShoulder", 0, 0, -2, wEnv);
-      this._blendPoseBone("rightUpperArm", 28, -8, -26 + osc * 2.0, wEnv);
-      this._blendPoseBone("rightLowerArm", -24, -16, -78 + osc * 8, wEnv);
-      this._blendPoseBone("rightHand", -10, osc * 12, -2, wEnv);
+      const wEnv = holdCurve(wp, 0.16, 0.84);
+      // 부드럽고 앙증맞은 손목 흔들림 주기
+      const osc = Math.sin(wp * Math.PI * 9.0);
+      const oscSub = Math.cos(wp * Math.PI * 9.0);
+      this._blendPoseBone("rightShoulder", 0, 0, -3, wEnv);
+      // 팔을 앞쪽 및 위쪽으로 들어올려 팔꿈치를 안정감 있게 위치
+      this._blendPoseBone("rightUpperArm", 35, -20, -46 + osc * 2.0, wEnv);
+      // 팔꿈치를 104도 접어올려 손이 가슴/턱이 아닌 정확히 머리·귀 옆에 위치하도록 정렬
+      this._blendPoseBone("rightLowerArm", -16, -26, -104 + osc * 4.0, wEnv);
+      // 손바닥이 정면을 바라보며 머리 옆에서 앙증맞게 살랑살랑 까딱까딱 흔들림
+      this._blendPoseBone("rightHand", -6, -8 + osc * 16.0, oscSub * 11.0, wEnv);
     } else if (this._gest.name === "winkPose") {
       const wp = Math.min(1, (now - this._gest.start) / this._gest.dur);
       const wEnv = holdCurve(wp, 0.22, 0.78);
