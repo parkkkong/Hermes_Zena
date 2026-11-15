@@ -249,17 +249,6 @@ export class DshAvatarRuntime {
 
     this._getBone = (name: string) => vrm.humanoid?.getNormalizedBoneNode(name as any) || null;
 
-    // 본 초기 쿼터니언 캡처
-    const BONE_NAMES = [
-      "hips", "spine", "chest", "upperChest", "neck", "head", "leftEye", "rightEye",
-      "leftShoulder", "rightShoulder", "leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm", "leftHand", "rightHand",
-      "leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg", "leftFoot", "rightFoot"
-    ];
-    for (const bn of BONE_NAMES) {
-      const node = this._getBone(bn);
-      if (node) this._restQuats[bn] = node.quaternion.clone();
-    }
-
     // 모프 타깃 수집
     this._morphMeshes = [];
     vrm.scene.traverse((obj: any) => {
@@ -303,7 +292,7 @@ export class DshAvatarRuntime {
     this._camera.position.set(headWPos.x, baseCamY, headWPos.z + baseCamZ);
     this._camera.lookAt(headWPos.x, midY, headWPos.z);
 
-    // 애니메이션 로드
+    // 애니메이션 로드 및 첫 프레임 계산
     this._mixer = new THREE.AnimationMixer(vrm.scene);
     try {
       const vrma = await loadVRMAnimation(vrmaUrl);
@@ -315,6 +304,18 @@ export class DshAvatarRuntime {
       }
     } catch (e) {
       console.warn("[DshAvatar] VRMA load failed:", e);
+    }
+
+    // ★ 핵심 수정: 애니메이션이 적용되어 양팔을 자연스럽게 내린 휴식 자세에서 restQuats 캡처! ★
+    // (T-포즈 십자가 상태에서 캡처하지 않으므로 프레임 사이사이 십자가 깜빡임 원천 소멸)
+    const BONE_NAMES = [
+      "hips", "spine", "chest", "upperChest", "neck", "head", "leftEye", "rightEye",
+      "leftShoulder", "rightShoulder", "leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm", "leftHand", "rightHand",
+      "leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg", "leftFoot", "rightFoot"
+    ];
+    for (const bn of BONE_NAMES) {
+      const node = this._getBone(bn);
+      if (node) this._restQuats[bn] = node.quaternion.clone();
     }
 
     // 준비 완료 즉시 표시 (T-포즈 0초 보장)
@@ -753,15 +754,15 @@ export class DshAvatarRuntime {
       }
     }
 
-    // 대기 제스처 자동 스케줄러
+    // 대기 제스처 자동 스케줄러 (과도한 팔 꺾임 방지: 차분하고 자연스러운 호흡·스웨이 위주로 12~18초 주기 재생)
     if (!this._gest.name && now > this._nextIdleGesture && now >= this._sulkUntil) {
       const picks = isQueen
         ? ["tilt", "sexySway", "jiggle", "stretch"]
-        : ["winkPose", "sexySway", "jiggle", "shyCheek", "stretch", "tilt", "zeroTwo"];
+        : ["sexySway", "jiggle", "tilt", "stretch", "shyCheek"];
       const pick = picks[Math.floor(Math.random() * picks.length)];
-      const dur = pick === "zeroTwo" ? 4200 : pick === "winkPose" ? 2800 : 2500;
+      const dur = pick === "stretch" ? 3200 : 2500;
       this.play(pick, dur);
-      this._nextIdleGesture = now + 7000 + Math.random() * 6000;
+      this._nextIdleGesture = now + 10000 + Math.random() * 8000;
     }
 
     // 삐짐(sulk) 각도 보간
@@ -780,7 +781,7 @@ export class DshAvatarRuntime {
     pitch = clamp(pitch, -30, 30);
     roll = clamp(roll, -30, 30);
 
-    // 본 복원 후 애니메이션 업데이트
+    // 본 복원 후 애니메이션 업데이트 (restQuats가 자연스러운 휴식 자세이므로 십자가 깜빡임 완전 소멸)
     for (const bn in this._restQuats) {
       const node = this._getBone(bn);
       if (node && this._restQuats[bn]) node.quaternion.copy(this._restQuats[bn]);
@@ -805,22 +806,23 @@ export class DshAvatarRuntime {
       eyeSmileAdd = Math.max(eyeSmileAdd, 0.65 * w);
     }
 
-    // 손인사/윙크 팔 제스처 블렌딩
+    // 손인사/윙크 팔 제스처 블렌딩 (경례 각도 배제: 단정하고 사랑스러운 볼터치/턱받침 각도로 보정)
     if (this._gest.name === "wave") {
       const wp = Math.min(1, (now - this._gest.start) / this._gest.dur);
       const wEnv = holdCurve(wp, 0.18, 0.82);
-      const osc = Math.sin(wp * Math.PI * 9);
-      this._blendPoseBone("rightShoulder", 0, 0, -6, wEnv);
-      this._blendPoseBone("rightUpperArm", 22, -24, -52 + osc * 3, wEnv);
-      this._blendPoseBone("rightLowerArm", -42, -32, -114 + osc * 13, wEnv);
-      this._blendPoseBone("rightHand", -26, osc * 10, -6 + osc * 8, wEnv);
+      const osc = Math.sin(wp * Math.PI * 8);
+      this._blendPoseBone("rightShoulder", 0, 0, -4, wEnv);
+      this._blendPoseBone("rightUpperArm", 18, -16, -42 + osc * 2.5, wEnv);
+      this._blendPoseBone("rightLowerArm", -32, -24, -98 + osc * 10, wEnv);
+      this._blendPoseBone("rightHand", -18, osc * 8, -6, wEnv);
     } else if (this._gest.name === "winkPose") {
       const wp = Math.min(1, (now - this._gest.start) / this._gest.dur);
       const wEnv = holdCurve(wp, 0.22, 0.78);
-      this._blendPoseBone("rightShoulder", 0, 0, -5, wEnv);
-      this._blendPoseBone("rightUpperArm", 36, -30, -48, wEnv);
-      this._blendPoseBone("rightLowerArm", -30, -50, -124, wEnv);
-      this._blendPoseBone("rightHand", -10, 14, -14, wEnv);
+      // 경례처럼 이마/관자놀이로 올라가지 않고 볼/턱 아래에 손을 살포시 얹는 귀여운 꽃받침 각도
+      this._blendPoseBone("rightShoulder", 0, 0, -3, wEnv);
+      this._blendPoseBone("rightUpperArm", 22, -18, -32, wEnv);
+      this._blendPoseBone("rightLowerArm", -22, -32, -92, wEnv);
+      this._blendPoseBone("rightHand", -8, 8, -8, wEnv);
     }
 
     // 미세 호흡 및 척추/목/머리 적용
@@ -938,3 +940,4 @@ export class DshAvatarRuntime {
     this._bubble.remove();
   }
 }
+
