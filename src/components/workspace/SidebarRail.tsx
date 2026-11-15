@@ -29,6 +29,7 @@ type Props = {
   onToggleMcpServer: (id: string) => void;
   artifacts: Artifact[];
   onSelectArtifact: (artifact: Artifact) => void;
+  onRefreshArtifacts?: () => void;
   activeArtifactId?: string;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -60,6 +61,7 @@ export const SidebarRail = ({
   onToggleMcpServer,
   artifacts,
   onSelectArtifact,
+  onRefreshArtifacts,
   activeArtifactId,
   isCollapsed,
   onToggleCollapse,
@@ -76,6 +78,7 @@ export const SidebarRail = ({
   const [newWfDesc, setNewWfDesc] = useState("");
   const [newWfImage, setNewWfImage] = useState("");
   const [newWfVram, setNewWfVram] = useState("~16GB");
+  const [artifactCategory, setArtifactCategory] = useState<"all" | "video" | "image" | "audio" | "code">("all");
 
   const tabItems: Array<{ id: WorkspaceTab; label: string; icon: string; badge?: number | string }> = [
     { id: "chat", label: "대화 기록", icon: "💬", badge: sessions.length },
@@ -648,65 +651,154 @@ export const SidebarRail = ({
           )}
 
           {/* TAB 5: Artifact 아카이브 */}
-          {currentTab === "artifacts" && (
-            <div className="flex flex-col h-full">
-              <div className="p-[16px] border-b border-white/10 bg-[#1B1B26]">
-                <div className="font-bold text-[14px] text-white flex items-center gap-[6px]">
-                  <span>📦</span> 아티팩트 아카이브 ({artifacts.length})
-                </div>
-                <div className="text-[11px] text-white/50 mt-[4px]">
-                  대화 도중 생성된 코드, 마크다운 문서, 이미지 아카이브
-                </div>
-              </div>
+          {currentTab === "artifacts" && (() => {
+            const counts = {
+              all: artifacts.length,
+              video: artifacts.filter(a => a.type === "video" || a.category === "video").length,
+              image: artifacts.filter(a => a.type === "image" || a.category === "image").length,
+              audio: artifacts.filter(a => a.type === "audio" || a.category === "audio").length,
+              code: artifacts.filter(a => a.type === "code" || a.type === "markdown" || a.type === "html" || a.type === "json").length,
+            };
 
-              <div 
-                className="flex-1 overflow-y-auto scroll-hidden p-[12px] flex flex-col gap-[8px]"
-                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
-              >
-                {artifacts.length === 0 ? (
-                  <div className="text-center text-white/30 text-[12px] py-[32px]">
-                    아직 생성된 아티팩트가 없습니다.
-                  </div>
-                ) : (
-                  artifacts.map((art) => {
-                    const isActive = activeArtifactId === art.id;
-                    const typeIcon = art.type === "code" ? "💻" : art.type === "image" ? "🖼️" : "📄";
-                    return (
-                      <div
-                        key={art.id}
-                        onClick={() => onSelectArtifact(art)}
-                        className={`p-[12px] rounded-[10px] border cursor-pointer transition-all flex items-start gap-[10px] ${
-                          isActive
-                            ? "shadow-sm text-white"
-                            : "bg-white/[0.02] border-white/5 hover:bg-white/[0.06] text-white/80"
-                        }`}
-                        style={
-                          isActive
-                            ? {
-                                backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
-                                borderColor: "var(--zena-pink, #ff5c8a)",
-                                boxShadow: "0 0 14px var(--zena-pink-glow, rgba(255,92,138,0.25))",
-                              }
-                            : undefined
-                        }
+            const filteredArtifacts = artifacts.filter(art => {
+              if (artifactCategory === "all") return true;
+              if (artifactCategory === "code") return art.type === "code" || art.type === "markdown" || art.type === "html" || art.type === "json";
+              return art.type === artifactCategory || art.category === artifactCategory;
+            });
+
+            return (
+              <div className="flex flex-col h-full">
+                {/* 헤더 & 새로고침 버튼 */}
+                <div className="p-[14px] border-b border-white/10 bg-[#1B1B26]">
+                  <div className="flex items-center justify-between">
+                    <div className="font-bold text-[14px] text-white flex items-center gap-[6px]">
+                      <span>📦</span> 아티팩트 아카이브 ({artifacts.length})
+                    </div>
+                    {onRefreshArtifacts && (
+                      <button
+                        onClick={onRefreshArtifacts}
+                        className="px-[8px] py-[3px] text-[11px] bg-white/5 hover:bg-white/15 active:scale-95 text-white/80 hover:text-white rounded-[6px] border border-white/10 flex items-center gap-[4px] transition-all"
+                        title="Z:\output 스토리지 새로고침"
                       >
-                        <span className="text-[18px] p-[6px] bg-black/30 rounded-[8px] shrink-0">{typeIcon}</span>
-                        <div className="flex flex-col min-w-0 flex-1">
-                          <span className="font-bold text-[12px] truncate">{art.title}</span>
-                          <span className="text-[10px] text-white/40 mt-[2px] font-mono">
-                            {art.type.toUpperCase()} • {art.language || "text"}
+                        <span>🔄</span>
+                        <span>새로고침</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-white/50 mt-[3px]">
+                    Z: 렌더팜 미디어(영상·그림·음악) 및 생성 코드 아카이브
+                  </div>
+
+                  {/* 카테고리 필터 칩 바 */}
+                  <div className="flex items-center gap-[4px] mt-[10px] overflow-x-auto scroll-hidden">
+                    {(
+                      [
+                        { id: "all", label: "전체", count: counts.all },
+                        { id: "video", label: "🎬 영상", count: counts.video },
+                        { id: "image", label: "🖼️ 그림", count: counts.image },
+                        { id: "audio", label: "🎵 음악", count: counts.audio },
+                        { id: "code", label: "💻 코드", count: counts.code },
+                      ] as const
+                    ).map(cat => {
+                      const isCatActive = artifactCategory === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          onClick={() => setArtifactCategory(cat.id)}
+                          className={`px-[8px] py-[3px] rounded-[6px] text-[10px] font-medium shrink-0 flex items-center gap-[4px] transition-all ${
+                            isCatActive
+                              ? "bg-[var(--zena-pink,#ff5c8a)] text-white shadow-sm"
+                              : "bg-white/5 text-white/60 hover:bg-white/10 hover:text-white"
+                          }`}
+                        >
+                          <span>{cat.label}</span>
+                          <span className={`text-[9px] px-[4px] py-[0.5px] rounded-full ${
+                            isCatActive ? "bg-black/30 text-white" : "bg-white/10 text-white/50"
+                          }`}>
+                            {cat.count}
                           </span>
-                          <span className="text-[9px] text-white/30 mt-[2px]">
-                            {new Date(art.createdAt).toLocaleTimeString()}
-                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 아티팩트 목록 */}
+                <div 
+                  className="flex-1 overflow-y-auto scroll-hidden p-[12px] flex flex-col gap-[8px]"
+                  style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+                >
+                  {filteredArtifacts.length === 0 ? (
+                    <div className="text-center text-white/30 text-[12px] py-[32px]">
+                      해당 카테고리에 생성된 아티팩트가 없습니다.
+                    </div>
+                  ) : (
+                    filteredArtifacts.map((art) => {
+                      const isActive = activeArtifactId === art.id;
+                      const isVideo = art.type === "video" || art.category === "video";
+                      const isImage = art.type === "image" || art.category === "image";
+                      const isAudio = art.type === "audio" || art.category === "audio";
+                      const isCode = !isVideo && !isImage && !isAudio;
+
+                      const typeIcon = isVideo ? "🎬" : isImage ? "🖼️" : isAudio ? "🎵" : "💻";
+
+                      return (
+                        <div
+                          key={art.id}
+                          onClick={() => onSelectArtifact(art)}
+                          className={`p-[10px] rounded-[10px] border cursor-pointer transition-all flex items-start gap-[10px] ${
+                            isActive
+                              ? "shadow-sm text-white"
+                              : "bg-white/[0.02] border-white/5 hover:bg-white/[0.06] text-white/80"
+                          }`}
+                          style={
+                            isActive
+                              ? {
+                                  backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                                  borderColor: "var(--zena-pink, #ff5c8a)",
+                                  boxShadow: "0 0 14px var(--zena-pink-glow, rgba(255,92,138,0.25))",
+                                }
+                              : undefined
+                          }
+                        >
+                          {/* 썸네일 or 아이콘 */}
+                          {isImage && art.content.startsWith("/api/") ? (
+                            <div className="w-[38px] h-[38px] rounded-[6px] overflow-hidden bg-black/40 border border-white/10 shrink-0">
+                              <img src={art.content} alt={art.title} className="w-full h-full object-cover" />
+                            </div>
+                          ) : (
+                            <span className="text-[18px] p-[6px] bg-black/30 rounded-[8px] shrink-0">{typeIcon}</span>
+                          )}
+
+                          <div className="flex flex-col min-w-0 flex-1">
+                            <span className="font-bold text-[12px] truncate">{art.title}</span>
+                            <div className="flex items-center gap-[4px] mt-[2px] flex-wrap">
+                              <span className="text-[10px] text-white/50 font-mono">
+                                {art.type.toUpperCase()}
+                              </span>
+                              {art.metadata?.modelUsed && (
+                                <span className="text-[9px] px-[5px] py-[0.5px] rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium">
+                                  {art.metadata.modelUsed}
+                                </span>
+                              )}
+                              {art.metadata?.size && (
+                                <span className="text-[9px] text-white/40 font-mono">
+                                  • {art.metadata.size}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[9px] text-white/30 mt-[2px]">
+                              {new Date(art.createdAt).toLocaleTimeString()}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* TAB 6: 2D 픽셀 워크스페이스 (멀티 에이전트 룸) */}
           {currentTab === "workspace" && (

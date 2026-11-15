@@ -126,17 +126,27 @@ export type WorkspaceConfig = {
 };
 
 
+export type ArtifactCategory = "video" | "image" | "audio" | "code";
+
 export type Artifact = {
   id: string;
   title: string;
-  type: "code" | "markdown" | "image" | "html" | "json";
+  type: "code" | "markdown" | "image" | "html" | "json" | "video" | "audio";
+  category?: ArtifactCategory;
   language?: string;
-  content: string;
+  content: string; // code/markdown은 본문 텍스트, media는 스트리밍 URL(/api/artifacts/stream?...)
   createdAt: string;
   metadata?: {
     filename?: string;
     description?: string;
     size?: string;
+    smbPath?: string;      // 예: Z:\output\video\H3_vid_0001.mp4
+    comfyViewUrl?: string; // 예: http://192.168.0.26:8188/view?...
+    modelUsed?: string;    // 예: MiniMax-H3, MiniMax-H3-Image, ACE-Step
+    prompt?: string;
+    seed?: number;
+    resolution?: string;
+    duration?: string;
     [key: string]: any;
   };
 };

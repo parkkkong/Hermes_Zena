@@ -696,13 +696,35 @@ if __name__ == "__main__":
   };
 
 
+  // Z:\output 실시간 스토리지에서 미디어 아티팩트 동기화
+  const fetchMediaArtifacts = useCallback(async () => {
+    try {
+      const resp = await fetch("/api/artifacts/media");
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data.artifacts && Array.isArray(data.artifacts)) {
+        setArtifacts((prev) => {
+          const mediaIds = new Set(data.artifacts.map((a: Artifact) => a.id));
+          const nonMedia = prev.filter((a) => !mediaIds.has(a.id) && !a.id.startsWith("media-"));
+          return [...data.artifacts, ...nonMedia];
+        });
+      }
+    } catch (e) {
+      console.warn("[MediaSync] 아티팩트 동기화 실패:", e);
+    }
+  }, []);
+
   // BroadcastChannel 초기화 및 5090 워크플로우 동기화
   useEffect(() => {
     fetchSessions();
     fetchWorkflows();
+    fetchMediaArtifacts();
 
-    // 주기적으로 5090 워크플로우 상태 갱신 (10초 주기)
-    const pollTimer = setInterval(fetchWorkflows, 10000);
+    // 주기적으로 5090 워크플로우 상태 및 미디어 아티팩트 갱신 (10초 주기)
+    const pollTimer = setInterval(() => {
+      fetchWorkflows();
+      fetchMediaArtifacts();
+    }, 10000);
 
       if (typeof window !== "undefined" && "BroadcastChannel" in window) {
         const channel = new BroadcastChannel("zena_agent_bus");
@@ -916,6 +938,7 @@ if __name__ == "__main__":
                   onToggleMcpServer={handleToggleMcpServer}
                   artifacts={artifacts}
                   onSelectArtifact={handleSelectArtifact}
+                  onRefreshArtifacts={fetchMediaArtifacts}
                   activeArtifactId={activeArtifact?.id}
                   isCollapsed={isSidebarCollapsed}
                   onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
