@@ -85,8 +85,11 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
     }
   }, [speechStyle]);
 
-  // 3. 스트리밍 텍스트 반응 (DSH 한글 립싱크 & 말풍선 실시간 출력)
+  // 3. 스트리밍 텍스트 반응 (DSH 한글 립싱크 & 말풍선 실시간 출력 및 스몰톡 연기)
   useEffect(() => {
+    if (isStreaming && runtimeRef.current) {
+      runtimeRef.current.delayIdleSpeech(30000);
+    }
     if (isStreaming && streamingText && runtimeRef.current) {
       const clean = cleanDisplayMessage(streamingText, true);
       const sentences = clean.split(/(?<=[.?!])\s+/);
@@ -96,6 +99,13 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
       }
     }
   }, [streamingText, isStreaming]);
+
+  // 4. 가시성 변경 시 런타임에 동기화 (숨김 시 혼잣말 스케줄러 자동 정지)
+  useEffect(() => {
+    if (runtimeRef.current) {
+      runtimeRef.current.setVisible(isVisible);
+    }
+  }, [isVisible]);
 
   const rightOffset = isCanvasOpen ? canvasWidth + 4 : 0;
 

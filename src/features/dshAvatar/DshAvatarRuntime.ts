@@ -9,6 +9,7 @@ import {
   LINES_TSUNDERE,
   LINES_QUEEN,
 } from "../speechStyle/speechBank";
+import { formatAvatarText } from "../speechStyle/textFormatter";
 
 const DEG = Math.PI / 180;
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
@@ -129,6 +130,10 @@ export class DshAvatarRuntime {
   // 성격 모드 및 대사 덱
   private _speechStyle: SpeechStyle = "cute";
   private _lineDeck: Record<string, number[]> = {};
+
+  // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 (20~40초 주기 자연스러운 혼잣말)
+  private _nextIdleSpeech = performance.now() + 16000;
+  private _isAvatarVisible = true;
 
   // 오일러/쿼터니언 임시 객체
   private _euler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -494,7 +499,19 @@ export class DshAvatarRuntime {
         else if (s === "식은땀") this.flashExp("sweat", ms);
       }
     }
+    text = formatAvatarText(text, "제나");
     this.say(text, ms);
+  }
+
+  public setVisible(visible: boolean) {
+    this._isAvatarVisible = visible;
+    if (!visible) {
+      this._nextIdleSpeech = performance.now() + 30000;
+    }
+  }
+
+  public delayIdleSpeech(ms: number = 30000) {
+    this._nextIdleSpeech = performance.now() + ms;
   }
 
   // 한글 중성 21개 립싱크 파서
@@ -813,6 +830,42 @@ export class DshAvatarRuntime {
       const dur = pick === "stretch" ? 3200 : 2500;
       this.play(pick, dur);
       this._nextIdleGesture = now + 10000 + Math.random() * 8000;
+    }
+
+    // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 (20~40초 주기 자연스러운 혼잣말 및 표정/제스처 연동)
+    if (
+      this._isAvatarVisible &&
+      now > this._nextIdleSpeech &&
+      now >= this._sulkUntil &&
+      this._bubble.style.opacity !== "1" &&
+      now - this._lastSayAt > 12000
+    ) {
+      this._nextIdleSpeech = now + 20000 + Math.random() * 20000;
+
+      // 현재 진행 중인 제스처가 있다면 해당 제스처의 대사를 우선 선택
+      let cat = "idle_chat";
+      if (this._gest.name === "tilt") cat = "idle_tilt";
+      else if (this._gest.name === "sexySway") cat = "idle_sway";
+      else if (this._gest.name === "jiggle") cat = "idle_jiggle";
+      else if (this._gest.name === "stretch") cat = "idle_stretch";
+      else if (this._gest.name === "shyCheek") cat = "idle_shy";
+      else {
+        const pool = ["idle_chat", "idle_look", "idle_wink", "idle_chat", "idle_sway", "idle_tilt"];
+        cat = pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      // 대사 카테고리에 맞는 제스처가 아직 없으면 자연스럽게 함께 연동
+      if (!this._gest.name) {
+        if (cat === "idle_sway") this.play("sexySway", 2500);
+        else if (cat === "idle_jiggle") this.play("jiggle", 2400);
+        else if (cat === "idle_tilt") this.play("tilt", 2500);
+        else if (cat === "idle_stretch") this.play("stretch", 3200);
+        else if (cat === "idle_wink") {
+          this.flashExp(this._speechStyle === "tsundere" ? "winkL" : "winkR", 2000);
+        }
+      }
+
+      this.speak(cat, 3800);
     }
 
     // 삐짐(sulk) 각도 보간
