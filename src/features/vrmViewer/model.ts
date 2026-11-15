@@ -70,15 +70,13 @@ export class Model {
     const vrm = (this.vrm = gltf.userData.vrm);
     vrm.scene.name = "VRMRoot";
 
-    // LookAt 자동 업데이트 비활성화 및 안구 본 각도 초기화 (정면 유지)
+    // DSH 1:1 LookAt 정면 응시 타깃 바인딩 (안구 본 회전 오류 및 백안 완전 방지)
+    const lookAtTarget = new THREE.Object3D();
+    this._lookAtTargetParent.add(lookAtTarget);
     if (vrm.lookAt) {
-      vrm.lookAt.target = undefined;
-      vrm.lookAt.autoUpdate = false;
+      vrm.lookAt.target = lookAtTarget;
+      vrm.lookAt.autoUpdate = true;
     }
-    const leftEye = vrm.humanoid?.getNormalizedBoneNode("leftEye");
-    const rightEye = vrm.humanoid?.getNormalizedBoneNode("rightEye");
-    if (leftEye) leftEye.quaternion.identity();
-    if (rightEye) rightEye.quaternion.identity();
 
     VRMUtils.rotateVRM0(vrm);
     this.mixer = new THREE.AnimationMixer(vrm.scene);

@@ -33,12 +33,12 @@ export class Viewer {
     const scene = new THREE.Scene();
     this._scene = scene;
 
-    // light
-    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.6);
-    directionalLight.position.set(1.0, 1.0, 1.0).normalize();
+    // DSH 원본 1:1 조명 레시피 (Directional 0.68, Ambient 0.52 - 화사하고 맑은 피부톤)
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.68);
+    directionalLight.position.set(1.0, 1.2, 1.5).normalize();
     scene.add(directionalLight);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.52);
     scene.add(ambientLight);
 
     // animate
@@ -200,29 +200,37 @@ export class Viewer {
    * VRMのheadノードを参照してカメラ位置を調整する
    */
   public resetCamera() {
-    const headNode = this.model?.vrm?.humanoid.getNormalizedBoneNode("head");
+    if (!this.model?.vrm) return;
+    const vrm = this.model.vrm;
+    vrm.scene.updateMatrixWorld(true);
+
+    const headNode = vrm.humanoid?.getNormalizedBoneNode("head");
+    const hipsNode = vrm.humanoid?.getNormalizedBoneNode("hips");
 
     if (headNode) {
       const headWPos = headNode.getWorldPosition(new THREE.Vector3());
-      console.log(`[Viewer] headWPos: (${headWPos.x.toFixed(2)}, ${headWPos.y.toFixed(2)}, ${headWPos.z.toFixed(2)})`);
+      const hipsWPos = hipsNode ? hipsNode.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(headWPos.x, headWPos.y - 0.49, headWPos.z);
       
-      // 사용자가 지정한 최적 기본 구도 (헤드드레스 상단 여백 확보 및 어깨/가슴 황금비율 상반신 샷)
-      const targetY = headWPos.y - 0.18;
-      const targetX = headWPos.x;
-      const targetZ = headWPos.z;
+      // DSH 원본 상반신(머리~허리) 황금비율 카메라 구도 계산
+      // 머리 위 여백 0.34m, 허리 아래 0.01m 기준 카메라 Z 거리 및 아이레벨 Y 계산 (앞머리가 눈을 가리지 않는 최적 각도)
+      const topY = headWPos.y + 0.34;
+      const botY = hipsWPos.y + 0.01;
+      const midY = (topY + botY) * 0.5;
+      const baseCamZ = ((topY - botY) * 0.5) / Math.tan(10 * Math.PI / 180);
+      const baseCamY = midY + 0.02;
 
       this._camera?.position.set(
-        targetX,
-        targetY + 0.03,
-        targetZ + 2.05
+        headWPos.x,
+        baseCamY,
+        headWPos.z + baseCamZ
       );
-      this._cameraControls?.target.set(targetX, targetY, targetZ);
+      this._cameraControls?.target.set(headWPos.x, midY, headWPos.z);
       this._cameraControls?.update();
       if (this._camera) {
         this._camera.zoom = this.zoomFactor;
         this._camera.updateProjectionMatrix();
       }
-      console.log(`[Viewer] 카메라 위치: (${this._camera?.position.x.toFixed(2)}, ${this._camera?.position.y.toFixed(2)}, ${this._camera?.position.z.toFixed(2)}), Zoom: ${this.zoomFactor}`);
+      console.log(`[Viewer] DSH 아이레벨 카메라 위치: (${this._camera?.position.x.toFixed(2)}, ${this._camera?.position.y.toFixed(2)}, ${this._camera?.position.z.toFixed(2)}), Target Y: ${midY.toFixed(2)}, Zoom: ${this.zoomFactor}`);
     } else {
       console.warn("[Viewer] headNode 없음!");
     }

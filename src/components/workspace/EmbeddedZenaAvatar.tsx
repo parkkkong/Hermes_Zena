@@ -40,6 +40,11 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
     viewer.setup(canvasRef.current);
     viewer.setSpeechStyle(speechStyle as any);
 
+    // 캔버스 초기 크기 보정 (첫 렌더 시 찌그러짐 방지)
+    const resizeTimer = setTimeout(() => {
+      viewer.resize();
+    }, 150);
+
     // 저장된 VRM 또는 기본 custom.vrm 로드
     (async () => {
       try {
@@ -55,9 +60,13 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
         viewer.loadVrm(buildUrl("/custom.vrm"));
       }
       setIsLoaded(true);
+      setTimeout(() => {
+        viewer.resize();
+      }, 500);
     })();
 
     return () => {
+      clearTimeout(resizeTimer);
       try {
         viewer.unloadVRM();
       } catch (_) {}
@@ -186,7 +195,7 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
       )}
 
       {/* 2. 3D 아바타 스테이지 컨테이너 (300x340px) */}
-      <div className="relative w-[280px] h-[340px] pointer-events-auto group">
+      <div className="relative w-[300px] h-[340px] pointer-events-auto group">
         {/* 우측 상단 미니 컨트롤러 (최소화 버튼) */}
         <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10 flex items-center gap-1">
           <button

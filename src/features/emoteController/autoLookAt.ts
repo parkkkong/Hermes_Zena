@@ -7,10 +7,12 @@ import { VRM } from "@pixiv/three-vrm";
  * lookAt 자동 추적을 끄고 정면 시선을 유지합니다.
  */
 export class AutoLookAt {
-  constructor(vrm: VRM, _camera: THREE.Object3D) {
-    if (vrm.lookAt) {
-      vrm.lookAt.target = undefined;
-      vrm.lookAt.autoUpdate = false;
+  constructor(vrm: VRM, camera: THREE.Object3D) {
+    if (vrm.lookAt && !vrm.lookAt.target) {
+      const target = new THREE.Object3D();
+      camera.add(target);
+      vrm.lookAt.target = target;
+      vrm.lookAt.autoUpdate = true;
     }
   }
 }
