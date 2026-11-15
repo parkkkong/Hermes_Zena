@@ -60,6 +60,10 @@ export class ExpressionController {
   }
 
   private _setMorph(name: string, val: number) {
+    // 백안 유발 및 홍채 숨김 위험 모프 원천 차단
+    if (name === "Fcl_EYE_Iris_Hide" || name === "Fcl_EYE_Highlight_Hide") {
+      val = 0;
+    }
     for (const m of this._morphMeshes) {
       const dict = (m as any).morphTargetDictionary;
       const influences = (m as any).morphTargetInfluences;
@@ -159,30 +163,31 @@ export class ExpressionController {
       }
     };
 
-    // A. 윙크 vs 깜빡임 분기 (★버텍스 찢어짐 방지 핵심★)
+    // A. 윙크 vs 깜빡임 분기 (★버텍스 찢어짐 및 외사시 방지 핵심★)
     if (isWinking) {
       // 윙크 중에는 Fcl_EYE_Close를 절대 넣지 않음!
-      const winkR = this._winkingSide === "right" ? 0.88 : 0;
-      const winkL = this._winkingSide === "left" ? 0.88 : 0;
+      // 또한 Fcl_EYE_Fun을 최소화(0.08)하여 떠 있는 반대쪽 눈동자가 바깥쪽으로 밀리지 않고 정면을 똑바로 바라보게 함
+      const winkR = this._winkingSide === "right" ? 0.95 : 0;
+      const winkL = this._winkingSide === "left" ? 0.95 : 0;
       if (winkR > 0) {
         addM("Fcl_EYE_Joy_R", winkR);
-        addM("Fcl_EYE_Fun", 0.32);
+        addM("Fcl_EYE_Fun", 0.08);
       }
       if (winkL > 0) {
         addM("Fcl_EYE_Joy_L", winkL);
-        addM("Fcl_EYE_Fun", 0.32);
+        addM("Fcl_EYE_Fun", 0.08);
       }
-      addM("Fcl_BRW_Joy", 0.55);
+      addM("Fcl_BRW_Joy", 0.50);
     } else {
       // 윙크가 아닐 때만 부드럽게 깜빡임 적용 (Joy와 Close의 합이 1을 넘지 않도록 clamp)
       let joyEye = 0;
       if (this._speechStyle === "cute") {
-        joyEye = 0.20;
+        joyEye = 0.15;
       }
       if (isTagActive && (this._activeTag === "heart" || this._activeTag === "blush")) {
-        joyEye = Math.max(joyEye, 0.45);
+        joyEye = Math.max(joyEye, 0.40);
       } else if (isTagActive && this._activeTag === "><") {
-        joyEye = Math.max(joyEye, 0.75);
+        joyEye = Math.max(joyEye, 0.70);
       }
 
       addM("Fcl_EYE_Joy", joyEye);
@@ -190,37 +195,37 @@ export class ExpressionController {
       addM("Fcl_EYE_Close", closeVal);
     }
 
-    // B. 성격 모드별 고유 눈매 / 입매
+    // B. 성격 모드별 고유 눈매 / 입매 (안구 왜곡 없는 최적 가중치)
     if (this._speechStyle === "tsundere") {
+      addM("Fcl_BRW_Angry", 0.16);
+      addM("Fcl_EYE_Angry", 0.10);
+      addM("Fcl_MTH_Small", 0.14);
+    } else if (this._speechStyle === "queen") {
       addM("Fcl_BRW_Angry", 0.22);
       addM("Fcl_EYE_Angry", 0.16);
       addM("Fcl_MTH_Small", 0.18);
-    } else if (this._speechStyle === "queen") {
-      addM("Fcl_BRW_Angry", 0.30);
-      addM("Fcl_EYE_Angry", 0.24);
-      addM("Fcl_MTH_Small", 0.25);
     } else {
       // cute
-      addM("Fcl_MTH_Fun", 0.28);
+      addM("Fcl_MTH_Fun", 0.22);
     }
 
     // C. 감정 태그 추가 모프
     if (isTagActive) {
       const tag = this._activeTag!;
       if (tag === "heart" || tag === "blush") {
-        addM("Fcl_BRW_Joy", 0.45);
-        addM("Fcl_MTH_Joy", 0.35);
+        addM("Fcl_BRW_Joy", 0.40);
+        addM("Fcl_MTH_Joy", 0.30);
       } else if (tag === "smug" || tag === "dark" || tag === "얄미운") {
-        addM("Fcl_BRW_Angry", 0.38);
-        addM("Fcl_EYE_Angry", 0.28);
-        addM("Fcl_MTH_Small", 0.35);
+        addM("Fcl_BRW_Angry", 0.24);
+        addM("Fcl_EYE_Angry", 0.16);
+        addM("Fcl_MTH_Small", 0.28);
       } else if (tag === "surprised" || tag === "식은땀") {
-        addM("Fcl_EYE_Surprised", 0.60);
-        addM("Fcl_BRW_Surprised", 0.60);
-        addM("Fcl_MTH_Surprised", 0.40);
+        addM("Fcl_EYE_Surprised", 0.45);
+        addM("Fcl_BRW_Surprised", 0.45);
+        addM("Fcl_MTH_Surprised", 0.30);
       } else if (tag === "><") {
-        addM("Fcl_EYE_Fun", 0.50);
-        addM("Fcl_MTH_Fun", 0.40);
+        addM("Fcl_EYE_Joy", 0.80);
+        addM("Fcl_MTH_Fun", 0.35);
       }
     }
 

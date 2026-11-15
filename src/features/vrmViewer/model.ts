@@ -70,13 +70,51 @@ export class Model {
     const vrm = (this.vrm = gltf.userData.vrm);
     vrm.scene.name = "VRMRoot";
 
-    // DSH 1:1 LookAt 정면 응시 타깃 바인딩 (안구 본 회전 오류 및 백안 완전 방지)
+    // DSH 1:1 LookAt 정면 응시 타깃 바인딩 (사시 및 안구 본 과회전 완전 방지)
     const lookAtTarget = new THREE.Object3D();
+    // Three.js 카메라 로컬 좌표계에서 전방은 -Z 방향 (렌즈 앞 2.5m 전방 정면 응시)
+    lookAtTarget.position.set(0, 0, -2.5);
     this._lookAtTargetParent.add(lookAtTarget);
+
     if (vrm.lookAt) {
       vrm.lookAt.target = lookAtTarget;
       vrm.lookAt.autoUpdate = true;
+      // 안구 본 수평/수직 회전 한계를 4도로 안정화하여 외사시/눈동자 바깥 쏠림 원천 차단
+      if (vrm.lookAt.rangeMapHorizontalInner) {
+        vrm.lookAt.rangeMapHorizontalInner.outputScale = 4.0;
+      }
+      if (vrm.lookAt.rangeMapHorizontalOuter) {
+        vrm.lookAt.rangeMapHorizontalOuter.outputScale = 4.0;
+      }
+      if (vrm.lookAt.rangeMapVerticalUp) {
+        vrm.lookAt.rangeMapVerticalUp.outputScale = 3.5;
+      }
+      if (vrm.lookAt.rangeMapVerticalDown) {
+        vrm.lookAt.rangeMapVerticalDown.outputScale = 3.5;
+      }
     }
+
+    // VRoid 얼굴 메쉬 내 투명 머티리얼(눈동자, 하이라이트, 눈썹, 아이라인) 렌더링 안정화
+    // 알파 블렌딩 오류로 눈동자나 눈썹이 흰자위 뒤로 숨어 백안이 되는 현상 원천 차단
+    vrm.scene.traverse((obj: THREE.Object3D) => {
+      if ((obj as THREE.Mesh).isMesh && (obj as THREE.Mesh).material) {
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          const name = mat.name || "";
+          if (
+            name.includes("EyeIris") ||
+            name.includes("EyeHighlight") ||
+            name.includes("FaceBrow") ||
+            name.includes("FaceEyeline") ||
+            name.includes("FaceEyelash")
+          ) {
+            mat.depthWrite = false;
+            mat.depthTest = true;
+          }
+        }
+      }
+    });
 
     VRMUtils.rotateVRM0(vrm);
     this.mixer = new THREE.AnimationMixer(vrm.scene);

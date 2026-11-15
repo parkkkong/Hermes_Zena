@@ -66,18 +66,40 @@ export class Viewer {
         obj.frustumCulled = false;
       });
 
+      // ★ T-포즈(십자가 팔벌림) 노출 완전 차단 ★
+      // 애니메이션이 로드되고 첫 프레임 계산이 끝날 때까지 씬에서 보이지 않게 숨김
+      this.model.vrm.scene.visible = false;
       this._scene.add(this.model.vrm.scene);
-      console.log("[Viewer] VRM 씬에 추가 완료, 씬 자식 수:", this._scene.children.length);
+      console.log("[Viewer] VRM 씬에 추가 완료 (T-포즈 방지를 위해 대기 중), 씬 자식 수:", this._scene.children.length);
 
-      // VRM 씬 추가 즉시 상반신 황금비율 구도로 카메라 0.01초 즉각 정렬 (애니메이션 대기 중 다리만 보이는 현상 완전 차단)
+      // VRM 씬 추가 즉시 상반신 황금비율 구도로 카메라 0.01초 즉각 정렬
       this.resetCamera();
 
-      const vrma = await loadVRMAnimation(buildUrl("/idle_loop.vrma"));
-      if (vrma) {
-        this.model.loadAnimation(vrma);
-        this.model.setSpeechStyle(this.currentSpeechStyle);
-        this.model.setZeroTwoEnabled(this.isZeroTwoActive);
-        console.log("[Viewer] 애니메이션 로드 완료");
+      // 안전 타임아웃: 네트워크 지연 시에도 최대 1.5초 후에는 안전하게 모델 표시
+      const showTimeout = setTimeout(() => {
+        if (this.model?.vrm?.scene) {
+          this.model.vrm.scene.visible = true;
+          console.log("[Viewer] 타임아웃 안전장치로 모델 표시 활성화");
+        }
+      }, 1500);
+
+      try {
+        const vrma = await loadVRMAnimation(buildUrl("/idle_loop.vrma"));
+        if (vrma && this.model) {
+          await this.model.loadAnimation(vrma);
+          this.model.setSpeechStyle(this.currentSpeechStyle);
+          this.model.setZeroTwoEnabled(this.isZeroTwoActive);
+          console.log("[Viewer] 애니메이션 로드 완료 및 첫 프레임 업데이트 적용");
+        }
+      } catch (animErr) {
+        console.warn("[Viewer] VRMA 애니메이션 로드 실패 또는 건너뜀:", animErr);
+      } finally {
+        clearTimeout(showTimeout);
+        // 애니메이션 준비 완료 즉시 자연스러운 휴식 자세로 짠 하고 표시!
+        if (this.model?.vrm?.scene) {
+          this.model.vrm.scene.visible = true;
+          console.log("[Viewer] ★ T-포즈 없이 자연스러운 자세로 아바타 렌더링 개시 ★");
+        }
       }
 
       // HACK: アニメーションの原点がずれているので再生後にカメラ位置を調整する
