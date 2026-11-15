@@ -321,15 +321,15 @@ export class DshAvatarRuntime {
       }
     }
 
-    // 카메라 구도 계산 (DSH 상반신 황금비율 아이레벨)
+    // 카메라 구도 계산 (DSH 상반신 황금비율 아이레벨 + 손인사 및 제스처 여유 마진 확보)
     vrm.scene.updateMatrixWorld(true);
     const hipsRaw = this._getBone("hips");
     const headWPos = headRaw ? headRaw.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 1.33, 0);
     const hipsWPos = hipsRaw ? hipsRaw.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 0.84, 0);
-    const topY = headWPos.y + 0.34, botY = hipsWPos.y + 0.01;
+    const topY = headWPos.y + 0.40, botY = hipsWPos.y - 0.04;
     const midY = (topY + botY) * 0.5;
     const baseCamZ = ((topY - botY) * 0.5) / Math.tan(10 * Math.PI / 180);
-    const baseCamY = midY + 0.02;
+    const baseCamY = midY + 0.01;
 
     this._camera.position.set(headWPos.x, baseCamY, headWPos.z + baseCamZ);
     this._camera.lookAt(headWPos.x, midY, headWPos.z);
@@ -851,15 +851,15 @@ export class DshAvatarRuntime {
       eyeSmileAdd = Math.max(eyeSmileAdd, 0.65 * w);
     }
 
-    // 손인사/윙크 팔 제스처 블렌딩 (경례 각도 배제: 단정하고 사랑스러운 볼터치/턱받침 각도로 보정)
+    // 손인사/윙크 팔 제스처 블렌딩 (손이 출력창 밖으로 잘리지 않도록 안쪽 귀여운 손인사 각도로 보정)
     if (this._gest.name === "wave") {
       const wp = Math.min(1, (now - this._gest.start) / this._gest.dur);
       const wEnv = holdCurve(wp, 0.18, 0.82);
       const osc = Math.sin(wp * Math.PI * 8);
-      this._blendPoseBone("rightShoulder", 0, 0, -4, wEnv);
-      this._blendPoseBone("rightUpperArm", 18, -16, -42 + osc * 2.5, wEnv);
-      this._blendPoseBone("rightLowerArm", -32, -24, -98 + osc * 10, wEnv);
-      this._blendPoseBone("rightHand", -18, osc * 8, -6, wEnv);
+      this._blendPoseBone("rightShoulder", 0, 0, -2, wEnv);
+      this._blendPoseBone("rightUpperArm", 24, -12, -30 + osc * 2.0, wEnv);
+      this._blendPoseBone("rightLowerArm", -26, -20, -82 + osc * 8, wEnv);
+      this._blendPoseBone("rightHand", -12, osc * 10, -4, wEnv);
     } else if (this._gest.name === "winkPose") {
       const wp = Math.min(1, (now - this._gest.start) / this._gest.dur);
       const wEnv = holdCurve(wp, 0.22, 0.78);

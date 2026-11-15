@@ -96,7 +96,7 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
     }
   }, [streamingText, isStreaming]);
 
-  const rightOffset = isCanvasOpen ? canvasWidth + 20 : 24;
+  const rightOffset = isCanvasOpen ? canvasWidth + 8 : 4;
 
   if (isMinimized) {
     return (
@@ -104,8 +104,8 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
         type="button"
         onClick={() => setIsMinimized(false)}
         style={{
-          right: `${rightOffset}px`,
-          bottom: "84px",
+          right: `${rightOffset + 8}px`,
+          bottom: "76px",
           transition: "right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
         }}
         className="fixed z-40 px-3 py-2 rounded-full border border-[var(--dsc-pink,#ff8fbd)]/60 bg-[var(--dsh-panel-bg,#161622)] text-white text-xs font-bold shadow-[0_0_16px_rgba(255,143,189,0.35)] flex items-center gap-2 hover:scale-105 active:scale-95 backdrop-blur-xl"
@@ -121,7 +121,7 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
     <div
       style={{
         right: `${rightOffset}px`,
-        bottom: "80px",
+        bottom: "68px",
         transition: "right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
       }}
       className="fixed z-40 pointer-events-none select-none"
