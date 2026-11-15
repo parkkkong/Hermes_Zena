@@ -96,7 +96,7 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
     }
   }, [streamingText, isStreaming]);
 
-  const rightOffset = isCanvasOpen ? canvasWidth + 8 : 4;
+  const rightOffset = isCanvasOpen ? canvasWidth + 4 : 0;
 
   if (isMinimized) {
     return (
@@ -104,8 +104,8 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
         type="button"
         onClick={() => setIsMinimized(false)}
         style={{
-          right: `${rightOffset + 8}px`,
-          bottom: "76px",
+          right: `${rightOffset + 12}px`,
+          bottom: "70px",
           transition: "right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
         }}
         className="fixed z-40 px-3 py-2 rounded-full border border-[var(--dsc-pink,#ff8fbd)]/60 bg-[var(--dsh-panel-bg,#161622)] text-white text-xs font-bold shadow-[0_0_16px_rgba(255,143,189,0.35)] flex items-center gap-2 hover:scale-105 active:scale-95 backdrop-blur-xl"
@@ -121,14 +121,14 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
     <div
       style={{
         right: `${rightOffset}px`,
-        bottom: "68px",
+        bottom: "58px",
         transition: "right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
       }}
       className="fixed z-40 pointer-events-none select-none"
     >
-      <div className="relative w-[280px] h-[280px] pointer-events-auto group">
+      <div className="relative w-[320px] h-[320px] pointer-events-auto group">
         {/* 우측 상단 최소화 버튼 */}
-        <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-40 flex items-center gap-1">
+        <div className="absolute top-1 right-2 opacity-0 group-hover:opacity-100 transition-opacity z-40 flex items-center gap-1">
           <button
             type="button"
             onClick={() => setIsMinimized(true)}
@@ -163,7 +163,7 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
         />
 
         {/* 바닥 은은한 그림자 */}
-        <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-28 h-3 bg-black/35 rounded-full blur-sm pointer-events-none -z-10" />
+        <div className="absolute bottom-1 right-12 w-32 h-3.5 bg-black/35 rounded-full blur-sm pointer-events-none -z-10" />
       </div>
     </div>
   );

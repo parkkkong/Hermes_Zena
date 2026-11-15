@@ -61,8 +61,8 @@ export class DshAvatarRuntime {
   private _rafId: number = 0;
 
   // 폭, 높이
-  private W = 280;
-  private H = 280;
+  private W = 320;
+  private H = 320;
 
   // 본 노드 및 기본 회전값
   private _getBone: (name: string) => THREE.Object3D | null = () => null;
@@ -145,18 +145,18 @@ export class DshAvatarRuntime {
     this._container = container;
     this._speechStyle = speechStyle;
 
-    // 1. 캔버스 생성
+    // 1. 캔버스 생성 (320x320 고화질 뷰포트)
     this._canvas = document.createElement("canvas");
     this._canvas.id = "dsc-stage";
-    this._canvas.style.cssText = "position:absolute;bottom:0;right:0;width:280px;height:280px;pointer-events:auto;z-index:30;cursor:pointer;";
+    this._canvas.style.cssText = "position:absolute;bottom:0;right:0;width:320px;height:320px;pointer-events:auto;z-index:30;cursor:pointer;";
     this._container.appendChild(this._canvas);
 
     // 2. DSH 원본 말풍선 생성
     this._bubble = document.createElement("div");
     this._bubble.id = "dsc-bubble";
     this._bubble.style.cssText = `
-      position: absolute; right: 10px; bottom: 250px; z-index: 31; pointer-events: none;
-      max-width: 220px; padding: 10px 15px; border-radius: 16px;
+      position: absolute; right: 15px; bottom: 285px; z-index: 31; pointer-events: none;
+      max-width: 230px; padding: 10px 15px; border-radius: 16px;
       background: rgba(22, 24, 35, 0.94); color: #f0f3fa; border: 2px solid #ff8fbd;
       font: 600 13px/1.45 'Pretendard', 'Malgun Gothic', sans-serif; word-break: keep-all; text-align: center;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 15px rgba(255, 143, 189, 0.25);
@@ -321,18 +321,21 @@ export class DshAvatarRuntime {
       }
     }
 
-    // 카메라 구도 계산 (DSH 상반신 황금비율 아이레벨 + 손인사 및 제스처 여유 마진 확보)
+    // 카메라 구도 계산 (우측 벽면 밀착 오프셋 + 손인사 및 제스처 여유 마진 확보)
     vrm.scene.updateMatrixWorld(true);
     const hipsRaw = this._getBone("hips");
     const headWPos = headRaw ? headRaw.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 1.33, 0);
     const hipsWPos = hipsRaw ? hipsRaw.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 0.84, 0);
-    const topY = headWPos.y + 0.40, botY = hipsWPos.y - 0.04;
+    const topY = headWPos.y + 0.38, botY = hipsWPos.y - 0.04;
     const midY = (topY + botY) * 0.5;
     const baseCamZ = ((topY - botY) * 0.5) / Math.tan(10 * Math.PI / 180);
     const baseCamY = midY + 0.01;
 
-    this._camera.position.set(headWPos.x, baseCamY, headWPos.z + baseCamZ);
-    this._camera.lookAt(headWPos.x, midY, headWPos.z);
+    // ★ 핵심 보정: 카메라를 왼쪽(-X)으로 살짝 오프셋하여 아바타를 화면 우측 끝에 기분 좋게 밀착시키고,
+    // 아바타 왼쪽(손인사 영역) 공간을 80px 이상 넓게 확보하여 손끝이 프레임 밖으로 절대 잘리지 않도록 함
+    const camOffsetX = 0.055;
+    this._camera.position.set(headWPos.x - camOffsetX, baseCamY, headWPos.z + baseCamZ);
+    this._camera.lookAt(headWPos.x - camOffsetX, midY, headWPos.z);
 
     // 애니메이션 첫 프레임 계산
     this._mixer = new THREE.AnimationMixer(vrm.scene);
@@ -857,9 +860,9 @@ export class DshAvatarRuntime {
       const wEnv = holdCurve(wp, 0.18, 0.82);
       const osc = Math.sin(wp * Math.PI * 8);
       this._blendPoseBone("rightShoulder", 0, 0, -2, wEnv);
-      this._blendPoseBone("rightUpperArm", 24, -12, -30 + osc * 2.0, wEnv);
-      this._blendPoseBone("rightLowerArm", -26, -20, -82 + osc * 8, wEnv);
-      this._blendPoseBone("rightHand", -12, osc * 10, -4, wEnv);
+      this._blendPoseBone("rightUpperArm", 28, -8, -26 + osc * 2.0, wEnv);
+      this._blendPoseBone("rightLowerArm", -24, -16, -78 + osc * 8, wEnv);
+      this._blendPoseBone("rightHand", -10, osc * 12, -2, wEnv);
     } else if (this._gest.name === "winkPose") {
       const wp = Math.min(1, (now - this._gest.start) / this._gest.dur);
       const wEnv = holdCurve(wp, 0.22, 0.78);
