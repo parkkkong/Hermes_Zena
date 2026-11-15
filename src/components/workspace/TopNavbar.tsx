@@ -20,6 +20,8 @@ type Props = {
   onChangeThemeMode?: (mode: ThemeMode) => void;
   speechStyle?: SpeechStyle;
   onChangeSpeechStyle?: (style: SpeechStyle) => void;
+  isAvatarVisible?: boolean;
+  onToggleAvatar?: () => void;
 };
 
 export const TopNavbar = ({
@@ -41,6 +43,8 @@ export const TopNavbar = ({
   onChangeThemeMode,
   speechStyle = "tsundere",
   onChangeSpeechStyle,
+  isAvatarVisible = true,
+  onToggleAvatar,
 }: Props) => {
   const handleWindowMinimize = () => {
     if (typeof window !== "undefined" && (window as any).electronAPI?.minimize) {
@@ -163,6 +167,23 @@ export const TopNavbar = ({
           >
             <span>⚙️</span>
             <span>설정</span>
+          </button>
+        )}
+
+        {/* DSH 3D 제나 아바타 표시 토글 버튼 */}
+        {onToggleAvatar && (
+          <button
+            type="button"
+            onClick={onToggleAvatar}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-all shadow-sm active:scale-95 cursor-pointer ${
+              isAvatarVisible
+                ? "bg-[var(--dsc-pink,#ff8fbd)]/20 hover:bg-[var(--dsc-pink,#ff8fbd)]/30 border-[var(--dsc-pink,#ff8fbd)]/50 text-[var(--dsc-pink,#ff8fbd)] shadow-[0_0_12px_rgba(255,143,189,0.25)]"
+                : "bg-white/5 hover:bg-white/10 border-white/10 text-white/40 hover:text-white/70"
+            }`}
+            title={`3D 제나 아바타: ${isAvatarVisible ? "켜짐 (클릭하여 숨기기)" : "숨김 (클릭하여 켜기)"}`}
+          >
+            <span>{isAvatarVisible ? "💎" : "💤"}</span>
+            <span className="font-semibold hidden sm:inline">3D 아바타</span>
           </button>
         )}
       </div>

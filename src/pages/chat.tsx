@@ -45,6 +45,28 @@ export default function ChatWorkspacePage() {
   const [isBodySynced, setIsBodySynced] = useState(false);
   const [currentTps, setCurrentTps] = useState<number | null>(null);
 
+  // 3D 제나 아바타 표시 토글 상태 (로컬 스토리지 유지)
+  const [isAvatarVisible, setIsAvatarVisible] = useState(true);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("zena_avatar_visible");
+      if (saved !== null) {
+        setIsAvatarVisible(saved === "true");
+      }
+    }
+  }, []);
+
+  const handleToggleAvatar = () => {
+    setIsAvatarVisible((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        localStorage.setItem("zena_avatar_visible", String(next));
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     currentSessionIdRef.current = currentSessionId;
   }, [currentSessionId]);
@@ -1111,6 +1133,8 @@ if __name__ == "__main__":
             onChangeThemeMode={handleChangeThemeMode}
             speechStyle={speechStyle}
             onChangeSpeechStyle={handleChangeSpeechStyle}
+            isAvatarVisible={isAvatarVisible}
+            onToggleAvatar={handleToggleAvatar}
           />
 
           {/* 3단 분할 레이아웃 컨테이너 */}
@@ -1226,6 +1250,7 @@ if __name__ == "__main__":
               canvasWidth={canvasWidth}
               streamingText={streamingText}
               isStreaming={isStreaming}
+              isVisible={isAvatarVisible}
             />
           )}
         </div>
