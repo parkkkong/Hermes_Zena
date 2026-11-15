@@ -15,6 +15,7 @@ import { getChatResponseStream } from "@/features/chat/openAiChat";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
+import { detectGenerationTrigger, optimizePrompt } from "@/utils/promptOptimizer";
 
 
 
@@ -231,6 +232,22 @@ export default function ChatWorkspacePage() {
       tools: [
         { name: "run_python_code", description: "파이썬 격리 스크립트 실행" },
         { name: "generate_chart", description: "Matplotlib 차트 생성" },
+      ],
+    },
+    {
+      id: "mcp-zenos-comfy",
+      name: "Zenos ComfyUI 5090 MCP",
+      description: "B-Node RTX 5090 미디어 렌더팜 (MiniMax H3 비디오/오디오/이미지/음악 생성)",
+      status: "connected",
+      type: "stdio",
+      toolsCount: 6,
+      tools: [
+        { name: "generate_video_minimax", description: "H3 1080p 비디오 및 스테레오 음향 동시 생성" },
+        { name: "generate_image_minimax", description: "H3 2K/4K 초고화질 이미지 생성" },
+        { name: "generate_music", description: "ACE-Step 고음질 음악/사운드트랙 생성" },
+        { name: "run_custom_workflow", description: "ComfyUI 커스텀 API 워크플로우 실행" },
+        { name: "manage_b_node_mode", description: "Basalt LLM ⇄ ComfyUI 모드 수동 전환" },
+        { name: "list_available_workflows_and_outputs", description: "가용 워크플로우 및 최근 출력물 조회" },
       ],
     },
   ]);
@@ -506,6 +523,107 @@ if __name__ == "__main__":
     );
   };
 
+  // [Fast-Path] 5090 B-Node 직통 미디어 렌더팜 실행 핸들러 (LLM 추론 바이패스)
+  const handleDirectGeneration = async (rawText: string, cleanPrompt: string, taskType: "video" | "image") => {
+    // 1. 사용자 메시지 등록
+    const userMsg: Message = { role: "user", content: rawText };
+    const updatedMessages = [...messages, userMsg];
+    setMessages(updatedMessages);
+
+    // 2. 미들웨어: 노드 구조 최적화 프롬프트 생성
+    const optimized = optimizePrompt(cleanPrompt, taskType);
+    const isVideo = taskType === "video";
+
+    // 3. 접수 알림 메시지 즉각 출력
+    const statusMsgContent = isVideo
+      ? `🎬 **[B-Node RTX 5090 직통 렌더팜 가동]**\n자연어 프롬프트를 MiniMax H3 비디오/오디오 노드 구조에 최적화해서 B컴 5090으로 직통 전송했어. 느려터진 LLM 추론은 건너뛰었으니까 잠깐만 기다려봐.\n\n` +
+        `* **비주얼 프롬프트**: \`${optimized.visualPrompt}\`\n` +
+        `* **오디오 프롬프트**: \`${optimized.audioPrompt}\`\n` +
+        `* **규격**: \`${optimized.resolution} (${optimized.aspectRatio}), 약 ${optimized.durationSec}초\`\n\n` +
+        `⏳ *5090 텐서코어 렌더링 진행 중... (예상 소요시간: 약 85~95초)*`
+      : `🖼️ **[B-Node RTX 5090 직통 렌더팜 가동]**\n자연어 프롬프트를 MiniMax H3 이미지 노드에 최적화해서 B컴 5090으로 직통 전송했어!\n\n` +
+        `* **프롬프트**: \`${optimized.visualPrompt}\`\n` +
+        `* **해상도/비율**: \`${optimized.resolution} (${optimized.aspectRatio})\`\n\n` +
+        `⏳ *고화질 이미지 렌더링 진행 중... (약 15~20초)*`;
+
+    const statusMsg: Message = { role: "assistant", content: statusMsgContent };
+    setMessages([...updatedMessages, statusMsg]);
+    setIsStreaming(false);
+
+    try {
+      const resp = await fetch("/api/generate/direct", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task: optimized }),
+      });
+
+      const resData = await resp.json();
+
+      if (!resp.ok || !resData.success) {
+        throw new Error(resData.error || "렌더팜 처리 중 알 수 없는 오류 발생");
+      }
+
+      // 렌더링 완료! 아티팩트 목록 즉시 동기화
+      await fetchMediaArtifacts();
+
+      const innerData = resData.data || {};
+      const mediaList = innerData.media || [];
+      const promptId = innerData.prompt_id || "N/A";
+      const elapsed = innerData.execution_time_seconds ? `${innerData.execution_time_seconds.toFixed(1)}초` : "완료";
+      const latestFile = mediaList.length > 0 ? mediaList[0].filename : "";
+
+      const completedMsgContent = isVideo
+        ? `✨ **[RTX 5090 영상 생성 완료!]**\n기다리느라 수고했어. 최적화된 비주얼과 오디오가 합성된 비디오가 완성됐어!\n\n` +
+          `* **파일명**: \`${latestFile || "H3_video.mp4"}\`\n` +
+          `* **소요 시간**: \`${elapsed}\`\n` +
+          `* **Prompt ID**: \`${promptId}\`\n\n` +
+          `👉 *우측 아티팩트 캔버스에서 재생하거나 [📂 Z: 열기]로 원본을 확인할 수 있어.*`
+        : `✨ **[RTX 5090 이미지 생성 완료!]**\n요청한 이미지 렌더링이 완료됐어. 우측 아티팩트 캔버스를 확인해 봐!\n\n` +
+          `* **파일명**: \`${latestFile || "H3_image.png"}\`\n` +
+          `* **소요 시간**: \`${elapsed}\`\n\n` +
+          `👉 *우측 캔버스에서 고화질로 확인할 수 있어.*`;
+
+      const finalAssistantMsg: Message = { role: "assistant", content: completedMsgContent };
+      const allMessages = [...updatedMessages, finalAssistantMsg];
+      setMessages(allMessages);
+
+      // 세션 DB 저장
+      const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
+      await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: sessId,
+          messages: allMessages,
+        }),
+      });
+      setCurrentSessionId(sessId);
+      currentSessionIdRef.current = sessId;
+      await fetchSessions();
+
+      // 우측 아티팩트 캔버스 자동 오픈 및 방금 생성된 아티팩트 선택
+      setIsCanvasOpen(true);
+      setTimeout(async () => {
+        try {
+          const mResp = await fetch("/api/artifacts/media");
+          if (mResp.ok) {
+            const mData = await mResp.json();
+            if (mData.artifacts && mData.artifacts.length > 0) {
+              setActiveArtifact(mData.artifacts[0]);
+            }
+          }
+        } catch (_) {}
+      }, 500);
+    } catch (err: any) {
+      console.error("[Fast-Path] 직접 생성 실패:", err);
+      const errorMsg: Message = {
+        role: "assistant",
+        content: `❌ **[렌더링 실패]** B-Node 5090 처리 중 문제가 발생했어: ${err.message}\n(ComfyUI 상태나 B컴 네트워크 연결을 확인해 봐)`,
+      };
+      setMessages([...updatedMessages, errorMsg]);
+    }
+  };
+
   // 메시지 전송 로직 (3D 위젯 리더와 연동 or 독립 처리)
   const handleSendMessage = async (text: string) => {
     // [Fast-Path] 미디어 제어 명령은 답변/스트리밍 없이 오직 액션만 조용히 즉각 실행!
@@ -527,6 +645,14 @@ if __name__ == "__main__":
     if (isMonitorOffIntent(text)) {
       console.log(`[SystemControl/Chat] 모니터 끄기 명령 감지 -> 디스플레이 화면 끄기 실행`);
       await triggerMonitorOff();
+      return;
+    }
+
+    // [Fast-Path] 미디어 생성 트리거 (/영상, /이미지, 자연어) -> 5090 직통 렌더팜 바이패스
+    const genTrigger = detectGenerationTrigger(text);
+    if (genTrigger.isTrigger && genTrigger.type) {
+      console.log(`[Fast-Path/Chat] 미디어 생성 직통 트리거 감지 (${genTrigger.type}): ${genTrigger.cleanPrompt}`);
+      await handleDirectGeneration(text, genTrigger.cleanPrompt, genTrigger.type);
       return;
     }
 

@@ -21,6 +21,7 @@ import { ZenaBusEvent, Artifact } from "@/types/workspace";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
+import { detectGenerationTrigger, optimizePrompt } from "@/utils/promptOptimizer";
 import { cleanDisplayMessage, cleanTtsSpeech } from "@/utils/textSanitizer";
 import {
   SpeechStyle,
@@ -882,6 +883,122 @@ export default function Home() {
         );
         setChatProcessing(false);
         setAssistantMessage("");
+        return;
+      }
+
+      // [Fast-Path] 미디어 직통 생성 트리거 (/영상, /이미지, 자연어) -> 5090 B-Node 직통 렌더팜 실행
+      const genTrigger = detectGenerationTrigger(cleanText);
+      if (genTrigger.isTrigger && genTrigger.type) {
+        console.log(`[Fast-Path/Index] 미디어 직통 생성 트리거 감지 (${genTrigger.type}): ${genTrigger.cleanPrompt}`);
+        const optimized = optimizePrompt(genTrigger.cleanPrompt, genTrigger.type);
+        const isVideo = genTrigger.type === "video";
+
+        // 사용자 메시지 추가
+        const newLog: Message[] = [
+          ...(chatLogRef.current.length > 0 ? chatLogRef.current : chatLog),
+          { role: "user", content: cleanText },
+        ];
+        setChatLog(newLog);
+        chatLogRef.current = newLog;
+
+        const noticeText = isVideo
+          ? "B컴 5090 렌더팜으로 바로 보냈어. 80초 정도 걸리니까 딴청 피우지 말고 기다려."
+          : "H3 고화질 이미지 렌더팜으로 보냈어. 금방 나오니까 기다려봐.";
+
+        setAssistantMessage(`🎬 ${noticeText}`);
+        if (isTtsEnabledRef.current && viewer?.model) {
+          fetchAudio(
+            {
+              message: noticeText,
+              speakerX: 0,
+              speakerY: 0,
+              style: "talk",
+            },
+            "",
+            voicePitch,
+            voiceRate
+          ).then((audioBuffer) => {
+            if (audioBuffer && viewer?.model) {
+              setIsSpeaking(true);
+              viewer.model.speak(audioBuffer, {
+                expression: "relaxed",
+                talk: {
+                  style: "talk",
+                  speakerX: 0,
+                  speakerY: 0,
+                  message: noticeText,
+                },
+              }).finally(() => {
+                setIsSpeaking(false);
+              });
+            }
+          }).catch(() => {});
+        }
+
+        // 비동기 렌더링 호출
+        fetch("/api/generate/direct", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ task: optimized }),
+        })
+          .then((res) => res.json())
+          .then(async (data) => {
+            if (data.success) {
+              const finText = isVideo
+                ? "영상 렌더링 끝났어! 워크스페이스 아티팩트 보관함에서 확인해 봐."
+                : "이미지 완성됐어! 아티팩트 보관함 확인해 봐.";
+              setAssistantMessage(`✨ ${finText}`);
+              if (isTtsEnabledRef.current && viewer?.model) {
+                fetchAudio(
+                  {
+                    message: finText,
+                    speakerX: 0,
+                    speakerY: 0,
+                    style: "talk",
+                  },
+                  "",
+                  voicePitch,
+                  voiceRate
+                ).then((audioBuffer) => {
+                  if (audioBuffer && viewer?.model) {
+                    setIsSpeaking(true);
+                    viewer.model.speak(audioBuffer, {
+                      expression: "happy",
+                      talk: {
+                        style: "talk",
+                        speakerX: 0,
+                        speakerY: 0,
+                        message: finText,
+                      },
+                    }).finally(() => {
+                      setIsSpeaking(false);
+                    });
+                  }
+                }).catch(() => {});
+              }
+              // 세션에 어시스턴트 메시지 추가
+              const doneLog: Message[] = [
+                ...newLog,
+                { role: "assistant", content: `✨ **[RTX 5090 생성 완료]** ${finText}` },
+              ];
+              setChatLog(doneLog);
+              chatLogRef.current = doneLog;
+              busRef.current?.postMessage({
+                type: "SYNC_CHAT_LOG",
+                messages: doneLog,
+                sessionId: currentSessionIdRef.current,
+              } as ZenaBusEvent);
+            } else {
+              setAssistantMessage(`❌ 렌더링 실패: ${data.error}`);
+            }
+          })
+          .catch((err) => {
+            setAssistantMessage(`❌ B컴 5090 렌더팜 연결 실패: ${err.message}`);
+          })
+          .finally(() => {
+            setChatProcessing(false);
+          });
+
         return;
       }
 
