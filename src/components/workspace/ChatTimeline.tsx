@@ -278,8 +278,8 @@ export const ChatTimeline = ({
         </div>
       </div>
 
-      {/* 2. 대화 메시지 스크롤 영역 (740px 센터링 컨테이너) */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6 scroll-smooth">
+      {/* 2. 대화 메시지 스크롤 영역 (740px 센터링 컨테이너 + 하단 아바타 비간섭 패딩 pb-36) */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6 pb-36 scroll-smooth">
         <div className="w-full max-w-[740px] mx-auto flex flex-col gap-5">
           {messages.length === 0 && !streamingText ? (
             <div className="py-20 flex flex-col items-center justify-center text-center">

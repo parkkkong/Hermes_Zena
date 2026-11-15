@@ -155,8 +155,8 @@ export class DshAvatarRuntime {
     this._bubble = document.createElement("div");
     this._bubble.id = "dsc-bubble";
     this._bubble.style.cssText = `
-      position: absolute; right: 15px; bottom: 285px; z-index: 31; pointer-events: none;
-      max-width: 230px; padding: 10px 15px; border-radius: 16px;
+      position: absolute; right: 8px; bottom: 285px; z-index: 31; pointer-events: none;
+      max-width: 220px; padding: 10px 15px; border-radius: 16px;
       background: rgba(22, 24, 35, 0.94); color: #f0f3fa; border: 2px solid #ff8fbd;
       font: 600 13px/1.45 'Pretendard', 'Malgun Gothic', sans-serif; word-break: keep-all; text-align: center;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 15px rgba(255, 143, 189, 0.25);
@@ -331,9 +331,11 @@ export class DshAvatarRuntime {
     const baseCamZ = ((topY - botY) * 0.5) / Math.tan(10 * Math.PI / 180);
     const baseCamY = midY + 0.01;
 
-    // ★ 핵심 보정: 카메라를 왼쪽(-X)으로 살짝 오프셋하여 아바타를 화면 우측 끝에 기분 좋게 밀착시키고,
-    // 아바타 왼쪽(손인사 영역) 공간을 80px 이상 넓게 확보하여 손끝이 프레임 밖으로 절대 잘리지 않도록 함
-    const camOffsetX = 0.055;
+    // ★ 핵심 보정: 카메라를 왼쪽(-X)으로 0.23m 오프셋하여 아바타를 화면 맨 오른쪽 벽면에 완벽하게 착 달라붙게 밀착!
+    // 1) 아바타 우측에 남던 휑한 빈 공간 완전 소멸
+    // 2) 채팅 대화 말풍선과 1픽셀도 겹치지 않고 완전 분리
+    // 3) 손인사 영역이 왼쪽으로 160px 이상 확보되어 손끝이 화면 안에서 온전히 다 보임
+    const camOffsetX = 0.23;
     this._camera.position.set(headWPos.x - camOffsetX, baseCamY, headWPos.z + baseCamZ);
     this._camera.lookAt(headWPos.x - camOffsetX, midY, headWPos.z);
 

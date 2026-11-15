@@ -162,8 +162,8 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
           className="w-full h-full relative"
         />
 
-        {/* 바닥 은은한 그림자 */}
-        <div className="absolute bottom-1 right-12 w-32 h-3.5 bg-black/35 rounded-full blur-sm pointer-events-none -z-10" />
+        {/* 바닥 은은한 그림자 (우측 밀착된 아바타 발 아래 정확히 정렬) */}
+        <div className="absolute bottom-1 right-2 w-32 h-3.5 bg-black/35 rounded-full blur-sm pointer-events-none -z-10" />
       </div>
     </div>
   );
