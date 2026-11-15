@@ -959,6 +959,9 @@ if __name__ == "__main__":
             case "ARTIFACT_OPEN":
               setActiveArtifact(data.payload);
               setArtifacts((prev) => [data.payload, ...prev.filter((a) => a.id !== data.payload.id)]);
+              setIsCanvasOpen(true);
+              setIsCanvasOnly(false);
+              fetchMediaArtifacts();
               break;
 
             case "ARTIFACT_CLOSE":

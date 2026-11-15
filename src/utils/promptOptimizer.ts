@@ -16,15 +16,23 @@ export type OptimizedTask = {
 export function detectGenerationTrigger(text: string): { isTrigger: boolean; type?: "video" | "image"; cleanPrompt: string } {
   const trimmed = text.trim();
 
-  // 슬래시 명령어 패턴
-  const videoMatch = trimmed.match(/^\/(영상|video)\s+(.+)/i);
+  // 슬래시 명령어 패턴 (공백 또는 콜론 허용)
+  const videoMatch = trimmed.match(/^\/(영상|video|동영상|비디오)(\s*:?\s*|\s+)(.*)$/i);
   if (videoMatch) {
-    return { isTrigger: true, type: "video", cleanPrompt: videoMatch[2].trim() };
+    return { isTrigger: true, type: "video", cleanPrompt: videoMatch[3].trim() };
   }
 
-  const imageMatch = trimmed.match(/^\/(이미지|image|그림)\s+(.+)/i);
+  const imageMatch = trimmed.match(/^\/(이미지|image|그림|사진)(\s*:?\s*|\s+)(.*)$/i);
   if (imageMatch) {
-    return { isTrigger: true, type: "image", cleanPrompt: imageMatch[2].trim() };
+    return { isTrigger: true, type: "image", cleanPrompt: imageMatch[3].trim() };
+  }
+
+  // 슬래시 명령어 단독 입력 (/영상, /이미지 등)
+  if (/^\/(영상|video|동영상|비디오)$/i.test(trimmed)) {
+    return { isTrigger: true, type: "video", cleanPrompt: "" };
+  }
+  if (/^\/(이미지|image|그림|사진)$/i.test(trimmed)) {
+    return { isTrigger: true, type: "image", cleanPrompt: "" };
   }
 
   // 자연어 패턴
@@ -136,8 +144,8 @@ export function optimizePrompt(rawPrompt: string, taskType: "video" | "image"): 
   }
 
   // 원본 프롬프트의 의도를 살리면서 노드 최적화 토큰 결합
-  const cleanRaw = rawPrompt.replace(/^\/(영상|video|이미지|image|그림)\s*/i, "").trim();
-  const visualPrompt = `${cleanRaw}, ${visualTokens.join(", ")}`;
+  const cleanRaw = rawPrompt.replace(/^\/(영상|video|동영상|비디오|이미지|image|그림|사진)\s*:?\s*/i, "").trim();
+  const visualPrompt = cleanRaw ? `${cleanRaw}, ${visualTokens.join(", ")}` : visualTokens.join(", ");
   const audioPrompt = audioTokens.join(", ");
 
   return {

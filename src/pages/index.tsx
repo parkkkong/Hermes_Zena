@@ -890,8 +890,21 @@ export default function Home() {
       const genTrigger = detectGenerationTrigger(cleanText);
       if (genTrigger.isTrigger && genTrigger.type) {
         console.log(`[Fast-Path/Index] 미디어 직통 생성 트리거 감지 (${genTrigger.type}): ${genTrigger.cleanPrompt}`);
-        const optimized = optimizePrompt(genTrigger.cleanPrompt, genTrigger.type);
         const isVideo = genTrigger.type === "video";
+
+        // 프롬프트 본문이 비어있는 경우 친절하게 안내
+        if (!genTrigger.cleanPrompt) {
+          const emptyGuide = isVideo
+            ? "어떤 영상을 만들지 프롬프트를 함께 적어줘! (예: /영상 신카이 마코토 감성의 푸른 하늘과 언덕)"
+            : "어떤 이미지를 만들지 프롬프트를 함께 적어줘! (예: /이미지 사이버펑크 도시의 네온 야경)";
+          setAssistantMessage(`💡 ${emptyGuide}`);
+          return;
+        }
+
+        const optimized = optimizePrompt(genTrigger.cleanPrompt, genTrigger.type);
+
+        // 1. 대화창 처리 중 상태 활성화 (페이드아웃 차단 & 아바타 상태 표시)
+        setChatProcessing(true);
 
         // 사용자 메시지 추가
         const newLog: Message[] = [
@@ -901,15 +914,20 @@ export default function Home() {
         setChatLog(newLog);
         chatLogRef.current = newLog;
 
-        const noticeText = isVideo
-          ? "B컴 5090 렌더팜으로 바로 보냈어. 80초 정도 걸리니까 딴청 피우지 말고 기다려."
-          : "H3 고화질 이미지 렌더팜으로 보냈어. 금방 나오니까 기다려봐.";
+        const noticeVoice = isVideo
+          ? "B컴 5090 렌더팜으로 비디오 생성을 시작했어. 80초 정도 걸리니까 조금만 기다려."
+          : "RTX 5090 H3 이미지 렌더팜으로 요청했어. 금방 완성되니까 기다려봐.";
 
-        setAssistantMessage(`🎬 ${noticeText}`);
+        const displayNotice = isVideo
+          ? `🎬 [RTX 5090 렌더팜] MiniMax-H3 비디오+오디오 생성 중...\n(B컴 32GB 연산 슬레이브 가동 중, 약 80초 소요)`
+          : `🎨 [RTX 5090 렌더팜] MiniMax-H3 초고화질 이미지 생성 중...\n(B컴 32GB 연산 슬레이브 가동 중, 약 10~15초 소요)`;
+
+        setAssistantMessage(displayNotice);
+
         if (isTtsEnabledRef.current && viewer?.model) {
           fetchAudio(
             {
-              message: noticeText,
+              message: noticeVoice,
               speakerX: 0,
               speakerY: 0,
               style: "talk",
@@ -926,7 +944,7 @@ export default function Home() {
                   style: "talk",
                   speakerX: 0,
                   speakerY: 0,
-                  message: noticeText,
+                  message: noticeVoice,
                 },
               }).finally(() => {
                 setIsSpeaking(false);
@@ -944,14 +962,20 @@ export default function Home() {
           .then((res) => res.json())
           .then(async (data) => {
             if (data.success) {
-              const finText = isVideo
-                ? "영상 렌더링 끝났어! 워크스페이스 아티팩트 보관함에서 확인해 봐."
-                : "이미지 완성됐어! 아티팩트 보관함 확인해 봐.";
-              setAssistantMessage(`✨ ${finText}`);
+              const finVoice = isVideo
+                ? "영상 렌더링 끝났어! 워크스페이스를 열어서 확인해 봐."
+                : "이미지 완성됐어! 워크스페이스를 열어서 확인해 봐.";
+
+              const finDisplay = isVideo
+                ? "✨ [RTX 5090 생성 완료] 비디오 생성이 완료되었습니다!\n워크스페이스를 열어 아티팩트를 확인합니다."
+                : "✨ [RTX 5090 생성 완료] 이미지 생성이 완료되었습니다!\n워크스페이스를 열어 아티팩트를 확인합니다.";
+
+              setAssistantMessage(finDisplay);
+
               if (isTtsEnabledRef.current && viewer?.model) {
                 fetchAudio(
                   {
-                    message: finText,
+                    message: finVoice,
                     speakerX: 0,
                     speakerY: 0,
                     style: "talk",
@@ -968,7 +992,7 @@ export default function Home() {
                         style: "talk",
                         speakerX: 0,
                         speakerY: 0,
-                        message: finText,
+                        message: finVoice,
                       },
                     }).finally(() => {
                       setIsSpeaking(false);
@@ -976,10 +1000,11 @@ export default function Home() {
                   }
                 }).catch(() => {});
               }
+
               // 세션에 어시스턴트 메시지 추가
               const doneLog: Message[] = [
                 ...newLog,
-                { role: "assistant", content: `✨ **[RTX 5090 생성 완료]** ${finText}` },
+                { role: "assistant", content: `✨ **[RTX 5090 생성 완료]** ${isVideo ? "영상" : "이미지"} 렌더링이 완료되었습니다. 워크스페이스 아티팩트에서 확인하세요.` },
               ];
               setChatLog(doneLog);
               chatLogRef.current = doneLog;
@@ -988,12 +1013,45 @@ export default function Home() {
                 messages: doneLog,
                 sessionId: currentSessionIdRef.current,
               } as ZenaBusEvent);
+
+              // 2. 최신 미디어 아티팩트 목록에서 생성된 파일 조회
+              let targetArtifact: Artifact | null = null;
+              try {
+                const mResp = await fetch("/api/artifacts/media");
+                if (mResp.ok) {
+                  const mData = await mResp.json();
+                  if (mData.artifacts && mData.artifacts.length > 0) {
+                    targetArtifact = mData.artifacts[0];
+                  }
+                }
+              } catch (e) {
+                console.warn("[Fast-Path] 미디어 아티팩트 목록 로드 실패:", e);
+              }
+
+              // 3. 워크스페이스 창 열기 & 아티팩트 캔버스 브로드캐스팅
+              if (typeof window !== "undefined") {
+                const api = (window as any).electronAPI;
+                if (api && typeof api.openWorkspace === "function") {
+                  console.log("[Fast-Path] Electron 워크스페이스 창 오픈");
+                  api.openWorkspace();
+                } else {
+                  console.log("[Fast-Path] 브라우저 새 탭으로 워크스페이스 오픈");
+                  window.open("/chat", "_blank");
+                }
+              }
+
+              if (targetArtifact) {
+                busRef.current?.postMessage({
+                  type: "ARTIFACT_OPEN",
+                  payload: targetArtifact,
+                } as ZenaBusEvent);
+              }
             } else {
-              setAssistantMessage(`❌ 렌더링 실패: ${data.error}`);
+              setAssistantMessage(`❌ [RTX 5090 실패] ${data.error || "렌더링에 실패했습니다."}`);
             }
           })
           .catch((err) => {
-            setAssistantMessage(`❌ B컴 5090 렌더팜 연결 실패: ${err.message}`);
+            setAssistantMessage(`❌ [B컴 5090 연결 실패] ${err.message}`);
           })
           .finally(() => {
             setChatProcessing(false);

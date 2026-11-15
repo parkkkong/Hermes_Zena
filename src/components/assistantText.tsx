@@ -38,8 +38,17 @@ export const AssistantText = ({
       return;
     }
 
-    // '모델 변경 중입니다', '모델 변경 완료' 등 모델 상태 안내문일 때도 대화창이 꺼지지 않고 항상 표시 대기!
-    if (message.includes("모델 변경") || message.includes("모델 준비") || message.includes("모델 교체") || message.includes("모델 전환")) {
+    // '모델 변경', '5090 생성 중' 등 비동기 작업 및 상태 안내문일 때도 대화창이 꺼지지 않고 항상 표시 유지!
+    if (
+      message.includes("모델 변경") ||
+      message.includes("모델 준비") ||
+      message.includes("모델 교체") ||
+      message.includes("모델 전환") ||
+      message.includes("생성 중") ||
+      message.includes("렌더팜") ||
+      message.includes("생성 완료") ||
+      message.includes("렌더링")
+    ) {
       setIsVisible(true);
       return;
     }
