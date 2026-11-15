@@ -1,5 +1,5 @@
 import { IconButton } from "./iconButton";
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 
 type Props = {
   userMessage: string;
@@ -14,6 +14,10 @@ type Props = {
   selectedModel?: string;
   modelDisplayName?: string;
   tps?: number | null;
+  models?: Array<{ id: string; name: string; root?: string; description?: string }>;
+  onChangeSelectedModel?: (model: string) => void;
+  onUnloadVram?: () => Promise<void>;
+  onRefreshModels?: () => Promise<void>;
 };
 export const MessageInput = ({
   userMessage,
@@ -26,8 +30,101 @@ export const MessageInput = ({
   selectedModel,
   modelDisplayName,
   tps,
+  models,
+  onChangeSelectedModel,
+  onUnloadVram,
+  onRefreshModels,
 }: Props) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
+  const [internalModels, setInternalModels] = useState<Array<{ id: string; name: string; root?: string; description?: string }>>([]);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isUnloading, setIsUnloading] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const activeModels = models && models.length > 0 ? models : internalModels;
+
+  // Fallback: models prop이 전달되지 않았을 경우 팝업 오픈 시 직접 로드
+  useEffect(() => {
+    if ((!models || models.length === 0) && isModelPickerOpen && internalModels.length === 0) {
+      fetch("/api/models")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.models) setInternalModels(data.models);
+        })
+        .catch((err) => console.error("내부 모델 목록 로드 실패:", err));
+    }
+  }, [models, isModelPickerOpen, internalModels.length]);
+
+  const handleRefresh = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsRefreshing(true);
+    try {
+      if (onRefreshModels) {
+        await onRefreshModels();
+      } else {
+        const res = await fetch("/api/models");
+        if (res.ok) {
+          const data = await res.json();
+          if (data.models) setInternalModels(data.models);
+        }
+      }
+    } catch (err) {
+      console.error("모델 목록 새로고침 실패:", err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isModelPickerOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsModelPickerOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsModelPickerOpen(false);
+        inputRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isModelPickerOpen]);
+
+  const handleSelectModelItem = (modelId: string) => {
+    setIsModelPickerOpen(false);
+    if (modelId !== selectedModel) {
+      onChangeSelectedModel?.(modelId);
+    }
+    inputRef.current?.focus();
+  };
+
+  const handleUnloadClick = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsUnloading(true);
+    try {
+      if (onUnloadVram) {
+        await onUnloadVram();
+      } else {
+        await fetch("/api/models/unload", { method: "POST" });
+      }
+    } catch (err) {
+      console.error("VRAM 언로드 실패:", err);
+    } finally {
+      setIsUnloading(false);
+      setIsModelPickerOpen(false);
+      inputRef.current?.focus();
+    }
+  };
 
   // 대화 처리가 끝나면 자동으로 입력창에 포커스
   useEffect(() => {
@@ -150,24 +247,172 @@ export const MessageInput = ({
             )}
           </div>
         </div>
-        <div className="py-[8px] px-[16px] bg-[#413D43] text-white font-Montserrat flex items-center justify-between text-xs select-none min-h-[38px] w-full">
-          {/* 창 맨 좌측: 모델명 뱃지 (좌측 정렬) */}
-          <div className="flex-1 flex items-center justify-start">
+        <div className="py-[8px] px-[16px] bg-[#413D43] text-white font-Montserrat flex items-center justify-between text-xs select-none min-h-[38px] w-full relative">
+          {/* 창 맨 좌측: 모델명 뱃지 (좌측 정렬) & 빠른 모델 전환 팝오버 */}
+          <div className="flex-1 flex items-center justify-start relative" ref={dropdownRef}>
             {selectedModel && (
-              <div
-                className="inline-flex items-center gap-[6px] px-[8px] py-[2px] rounded-full bg-black/40 border border-white/10 text-white/90 text-xs font-sans shadow-sm transition-all duration-300 hover:bg-black/60 max-w-[130px]"
-                title={`현재 Hermes 연결 모델: ${modelDisplayName || selectedModel}`}
+              <button
+                type="button"
+                onClick={() => setIsModelPickerOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-[5px] px-[8px] py-[3px] rounded-full text-xs font-sans shadow-sm transition-all duration-200 cursor-pointer select-none max-w-[140px] border ${
+                  isModelPickerOpen
+                    ? "bg-black/85 border-emerald-400 text-white shadow-emerald-500/20 shadow-md ring-1 ring-emerald-400/50"
+                    : "bg-black/45 border-white/15 text-white/90 hover:bg-black/70 hover:border-emerald-400/60 hover:text-white"
+                }`}
+                title={`현재 Hermes 연결 모델: ${modelDisplayName || selectedModel}\n클릭하여 설정창 없이 바로 변경`}
+                aria-label="Hermes 모델 변경 메뉴 열기"
+                aria-expanded={isModelPickerOpen}
               >
                 <span className="w-[6px] h-[6px] rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
                 <span className="truncate font-medium text-emerald-300 text-[11px]">
                   {modelDisplayName || selectedModel}
                 </span>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="11"
+                  height="11"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`text-white/60 transition-transform duration-200 flex-shrink-0 ${
+                    isModelPickerOpen ? "rotate-180 text-emerald-300" : ""
+                  }`}
+                >
+                  <polyline points="18 15 12 9 6 15" />
+                </svg>
+              </button>
+            )}
+
+            {/* 빠른 모델 선택 팝오버 메뉴 */}
+            {isModelPickerOpen && (
+              <div
+                className="absolute bottom-[calc(100%+10px)] left-0 z-50 w-[290px] bg-[#1a1822]/95 backdrop-blur-xl border border-white/15 rounded-xl shadow-2xl overflow-hidden font-sans text-left"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* 팝오버 헤더 */}
+                <div className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10 text-white/90">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs">🤖</span>
+                    <span className="text-xs font-semibold tracking-tight text-white/90">모델 빠른 전환</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleRefresh}
+                      disabled={isRefreshing}
+                      className="p-1 rounded-md text-white/60 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
+                      title="모델 목록 새로고침"
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className={isRefreshing ? "animate-spin text-emerald-400" : ""}
+                      >
+                        <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsModelPickerOpen(false);
+                        inputRef.current?.focus();
+                      }}
+                      className="p-1 rounded-md text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+                      title="닫기"
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 모델 목록 스크롤 영역 */}
+                <div className="max-h-[260px] overflow-y-auto p-1.5 space-y-1 custom-scrollbar">
+                  {activeModels.length > 0 ? (
+                    activeModels.map((m) => {
+                      const isActive = m.id === selectedModel;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleSelectModelItem(m.id)}
+                          className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 transition-all duration-150 cursor-pointer ${
+                            isActive
+                              ? "bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 shadow-sm"
+                              : "hover:bg-white/10 text-white/80 hover:text-white border border-transparent"
+                          }`}
+                        >
+                          <div className="flex-1 min-w-0 pr-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[12px] font-medium truncate">
+                                {m.name}
+                              </span>
+                            </div>
+                            {m.description && (
+                              <p className="text-[10px] text-white/50 truncate mt-0.5">
+                                {m.description}
+                              </p>
+                            )}
+                          </div>
+                          {isActive && (
+                            <span className="flex-shrink-0 inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500/30 text-emerald-300 text-[11px] font-bold">
+                              ✓
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="py-6 text-center text-xs text-white/50">
+                      사용 가능한 모델이 없습니다.
+                    </div>
+                  )}
+                </div>
+
+                {/* VRAM 비우기 액션 푸터 */}
+                <div className="border-t border-white/10 p-1.5 bg-black/20">
+                  <button
+                    type="button"
+                    onClick={handleUnloadClick}
+                    disabled={isUnloading}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition-all flex items-center justify-between disabled:opacity-50 cursor-pointer"
+                    title="GPU VRAM에 적재된 로컬 모델을 언로드하여 메모리를 확보합니다."
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span>🧹</span>
+                      <span>{isUnloading ? "VRAM 비우는 중..." : "VRAM 비우기 (언로드)"}</span>
+                    </span>
+                    <span className="text-[10px] text-rose-400/70">메모리 확보</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
           {/* 중앙 고정 텍스트 */}
-          <span className="font-medium tracking-wide text-center flex-shrink-0 px-8 text-white/75 truncate">
+          <span className="font-medium tracking-wide text-center flex-shrink-0 px-3 text-white/75 truncate">
             My Name Is ZENA
           </span>
 

@@ -10,6 +10,10 @@ type Props = {
   selectedModel?: string;
   modelDisplayName?: string;
   tps?: number | null;
+  models?: Array<{ id: string; name: string; root?: string; description?: string }>;
+  onChangeSelectedModel?: (model: string) => void;
+  onUnloadVram?: () => Promise<void>;
+  onRefreshModels?: () => Promise<void>;
 };
 
 /**
@@ -27,6 +31,10 @@ export const MessageInputContainer = ({
   selectedModel,
   modelDisplayName,
   tps,
+  models,
+  onChangeSelectedModel,
+  onUnloadVram,
+  onRefreshModels,
 }: Props) => {
   const [userMessage, setUserMessage] = useState("");
   const [speechRecognition, setSpeechRecognition] =
@@ -111,6 +119,10 @@ export const MessageInputContainer = ({
       selectedModel={selectedModel}
       modelDisplayName={modelDisplayName}
       tps={tps}
+      models={models}
+      onChangeSelectedModel={onChangeSelectedModel}
+      onUnloadVram={onUnloadVram}
+      onRefreshModels={onRefreshModels}
     />
   );
 };

@@ -537,6 +537,21 @@ export default function Home() {
     } as ZenaBusEvent);
   }, [preloadAndWarmupModel]);
 
+  const handleUnloadVram = useCallback(async () => {
+    try {
+      setAssistantMessage("⚙️ VRAM 비우는 중...");
+      const res = await fetch("/api/models/unload", { method: "POST" });
+      const data = await res.json();
+      if (res.ok) {
+        setAssistantMessage("🧹 VRAM 언로드 완료 (메모리 확보됨)");
+      } else {
+        setAssistantMessage(`⚠️ ${data.message || "언로드 실패"}`);
+      }
+    } catch (e) {
+      setAssistantMessage("⚠️ 언로드 요청 중 오류 발생");
+    }
+  }, []);
+
   useEffect(() => {
     isTtsEnabledRef.current = isTtsEnabled;
   }, [isTtsEnabled]);
@@ -1437,6 +1452,10 @@ export default function Home() {
             selectedModel={selectedModel}
             modelDisplayName={modelDisplayName}
             tps={currentTps}
+            models={models}
+            onChangeSelectedModel={handleChangeSelectedModel}
+            onUnloadVram={handleUnloadVram}
+            onRefreshModels={fetchModels}
           />
         </div>
         <Menu
