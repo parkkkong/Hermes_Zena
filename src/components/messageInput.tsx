@@ -16,7 +16,7 @@ type Props = {
   tps?: number | null;
   models?: Array<{ id: string; name: string; root?: string; description?: string }>;
   onChangeSelectedModel?: (model: string) => void;
-  onUnloadVram?: () => Promise<void>;
+  onUnloadVram?: (target: "3090ti" | "5090") => Promise<void>;
   onRefreshModels?: () => Promise<void>;
 };
 export const MessageInput = ({
@@ -39,7 +39,7 @@ export const MessageInput = ({
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [internalModels, setInternalModels] = useState<Array<{ id: string; name: string; root?: string; description?: string }>>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isUnloading, setIsUnloading] = useState(false);
+  const [unloadingTarget, setUnloadingTarget] = useState<"3090ti" | "5090" | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const activeModels = models && models.length > 0 ? models : internalModels;
@@ -108,19 +108,23 @@ export const MessageInput = ({
     inputRef.current?.focus();
   };
 
-  const handleUnloadClick = async (e: React.MouseEvent) => {
+  const handleUnloadClick = async (e: React.MouseEvent, target: "3090ti" | "5090") => {
     e.stopPropagation();
-    setIsUnloading(true);
+    setUnloadingTarget(target);
     try {
       if (onUnloadVram) {
-        await onUnloadVram();
+        await onUnloadVram(target);
       } else {
-        await fetch("/api/models/unload", { method: "POST" });
+        await fetch("/api/models/unload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target }),
+        });
       }
     } catch (err) {
-      console.error("VRAM 언로드 실패:", err);
+      console.error(`[${target}] VRAM 언로드 실패:`, err);
     } finally {
-      setIsUnloading(false);
+      setUnloadingTarget(null);
       setIsModelPickerOpen(false);
       inputRef.current?.focus();
     }
@@ -296,7 +300,7 @@ export const MessageInput = ({
                 <div className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10 text-white/90">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs">🤖</span>
-                    <span className="text-xs font-semibold tracking-tight text-white/90">모델 빠른 전환</span>
+                    <span className="text-xs font-semibold tracking-tight text-white/90">Model Change</span>
                   </div>
                   <div className="flex items-center gap-1">
                     <button
@@ -348,7 +352,7 @@ export const MessageInput = ({
                   </div>
                 </div>
 
-                {/* 모델 목록 스크롤 영역 */}
+                {/* 모델 목록 스크롤 영역: 각 모델 별칭과 이름만 표시 */}
                 <div className="max-h-[260px] overflow-y-auto p-1.5 space-y-1 custom-scrollbar">
                   {activeModels.length > 0 ? (
                     activeModels.map((m) => {
@@ -365,16 +369,9 @@ export const MessageInput = ({
                           }`}
                         >
                           <div className="flex-1 min-w-0 pr-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[12px] font-medium truncate">
-                                {m.name}
-                              </span>
-                            </div>
-                            {m.description && (
-                              <p className="text-[10px] text-white/50 truncate mt-0.5">
-                                {m.description}
-                              </p>
-                            )}
+                            <span className="text-[12px] font-medium truncate block">
+                              {m.name}
+                            </span>
                           </div>
                           {isActive && (
                             <span className="flex-shrink-0 inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500/30 text-emerald-300 text-[11px] font-bold">
@@ -391,21 +388,31 @@ export const MessageInput = ({
                   )}
                 </div>
 
-                {/* VRAM 비우기 액션 푸터 */}
-                <div className="border-t border-white/10 p-1.5 bg-black/20">
-                  <button
-                    type="button"
-                    onClick={handleUnloadClick}
-                    disabled={isUnloading}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition-all flex items-center justify-between disabled:opacity-50 cursor-pointer"
-                    title="GPU VRAM에 적재된 로컬 모델을 언로드하여 메모리를 확보합니다."
-                  >
-                    <span className="flex items-center gap-1.5">
+                {/* VRAM 비우기 액션 푸터: 3090ti / 5090 한 줄 2분할 버튼 */}
+                <div className="border-t border-white/10 p-1.5 bg-black/25">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => handleUnloadClick(e, "3090ti")}
+                      disabled={unloadingTarget !== null}
+                      className="px-2 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:bg-amber-500/20 hover:text-amber-200 transition-all flex items-center justify-center gap-1 border border-amber-500/20 hover:border-amber-500/40 disabled:opacity-50 cursor-pointer"
+                      title="RTX 3090 Ti (로컬 LM Studio) VRAM 모델 언로드"
+                    >
                       <span>🧹</span>
-                      <span>{isUnloading ? "VRAM 비우는 중..." : "VRAM 비우기 (언로드)"}</span>
-                    </span>
-                    <span className="text-[10px] text-rose-400/70">메모리 확보</span>
-                  </button>
+                      <span className="truncate">{unloadingTarget === "3090ti" ? "비우는 중..." : "3090ti 비우기"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => handleUnloadClick(e, "5090")}
+                      disabled={unloadingTarget !== null}
+                      className="px-2 py-1.5 rounded-lg text-xs font-medium text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition-all flex items-center justify-center gap-1 border border-rose-500/20 hover:border-rose-500/40 disabled:opacity-50 cursor-pointer"
+                      title="RTX 5090 (Basalt 원격 서버) VRAM 모델 언로드"
+                    >
+                      <span>⚡</span>
+                      <span className="truncate">{unloadingTarget === "5090" ? "비우는 중..." : "5090 비우기"}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

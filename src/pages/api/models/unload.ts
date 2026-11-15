@@ -12,8 +12,46 @@ export default async function handler(
     return res.status(405).json({ message: "Method Not Allowed" });
   }
 
+  const { target } = req.body || {};
+
   try {
-    // 1. REST API로 언로드 시도
+    // 1. RTX 5090 (Basalt 워커 노드) 언로드 요청
+    if (target === "5090") {
+      try {
+        const basaltRes = await fetch("http://192.168.0.26:8080/v1/unload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+          signal: AbortSignal.timeout(4000),
+        });
+
+        if (basaltRes.ok) {
+          const basaltData = await basaltRes.json();
+          return res.status(200).json({
+            success: true,
+            target: "5090",
+            message: "RTX 5090(Basalt) VRAM이 성공적으로 언로드되었습니다.",
+            data: basaltData,
+          });
+        } else {
+          const errorText = await basaltRes.text();
+          return res.status(basaltRes.status).json({
+            success: false,
+            target: "5090",
+            message: `5090 언로드 응답 오류: ${errorText}`,
+          });
+        }
+      } catch (e: any) {
+        console.warn("[Unload API] 5090 Basalt 언로드 실패:", e.message);
+        return res.status(502).json({
+          success: false,
+          target: "5090",
+          message: `RTX 5090 연결/언로드 실패: ${e.message}`,
+        });
+      }
+    }
+
+    // 2. RTX 3090 Ti (로컬 LM Studio) 언로드 (기본값 또는 target === "3090ti")
     let unloaded = false;
     try {
       const getRes = await fetch("http://127.0.0.1:1234/api/v1/models", {
@@ -42,7 +80,7 @@ export default async function handler(
       // REST API 실패 시 CLI로 진행
     }
 
-    // 2. lms CLI로 전체 언로드 보장
+    // lms CLI로 전체 언로드 보장
     try {
       await execAsync("lms unload --all", { timeout: 4000 });
       unloaded = true;
@@ -50,12 +88,13 @@ export default async function handler(
       // CLI 에러 무시
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: "LM Studio의 모든 모델이 VRAM에서 언로드되었습니다.",
+      target: "3090ti",
+      message: "RTX 3090 Ti(LM Studio) VRAM이 성공적으로 언로드되었습니다.",
     });
   } catch (error: any) {
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: `언로드 실패: ${error.message}`,
     });

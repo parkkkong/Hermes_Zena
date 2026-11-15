@@ -12,7 +12,7 @@ type Props = {
   tps?: number | null;
   models?: Array<{ id: string; name: string; root?: string; description?: string }>;
   onChangeSelectedModel?: (model: string) => void;
-  onUnloadVram?: () => Promise<void>;
+  onUnloadVram?: (target: "3090ti" | "5090") => Promise<void>;
   onRefreshModels?: () => Promise<void>;
 };
 

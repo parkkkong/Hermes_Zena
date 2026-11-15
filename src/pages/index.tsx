@@ -537,18 +537,23 @@ export default function Home() {
     } as ZenaBusEvent);
   }, [preloadAndWarmupModel]);
 
-  const handleUnloadVram = useCallback(async () => {
+  const handleUnloadVram = useCallback(async (target: "3090ti" | "5090" = "3090ti") => {
+    const gpuLabel = target === "5090" ? "RTX 5090" : "RTX 3090 Ti";
     try {
-      setAssistantMessage("⚙️ VRAM 비우는 중...");
-      const res = await fetch("/api/models/unload", { method: "POST" });
+      setAssistantMessage(`⚙️ [${gpuLabel}] VRAM 비우는 중...`);
+      const res = await fetch("/api/models/unload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
       const data = await res.json();
       if (res.ok) {
-        setAssistantMessage("🧹 VRAM 언로드 완료 (메모리 확보됨)");
+        setAssistantMessage(`🧹 [${gpuLabel}] VRAM 언로드 완료 (메모리 확보됨)`);
       } else {
-        setAssistantMessage(`⚠️ ${data.message || "언로드 실패"}`);
+        setAssistantMessage(`⚠️ [${gpuLabel}] ${data.message || "언로드 실패"}`);
       }
     } catch (e) {
-      setAssistantMessage("⚠️ 언로드 요청 중 오류 발생");
+      setAssistantMessage(`⚠️ [${gpuLabel}] 언로드 요청 중 오류 발생`);
     }
   }, []);
 
