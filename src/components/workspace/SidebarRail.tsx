@@ -90,9 +90,9 @@ export const SidebarRail = ({
   ];
 
   return (
-    <div className="flex h-full bg-[#121218] border-r border-white/10 select-none">
+    <div className="flex h-full bg-[var(--dsh-panel-bg,#121218)] border-r border-[var(--dsh-border,rgba(255,255,255,0.1))] select-none backdrop-blur-xl transition-colors duration-200">
       {/* 1. 최좌측 네비게이션 레일 (아이콘 탭) */}
-      <div className="w-[72px] flex flex-col items-center py-[20px] bg-[#0E0E14] border-r border-white/10 shrink-0 z-20 justify-between">
+      <div className="w-[72px] flex flex-col items-center py-[20px] bg-[var(--dsh-panel-bg,#0E0E14)]/90 border-r border-[var(--dsh-border,rgba(255,255,255,0.1))] shrink-0 z-20 justify-between backdrop-blur-xl">
         <div className="flex flex-col items-center gap-[12px] w-full">
           {/* ZENA 아바타 얼굴 이미지 */}
           <div 
@@ -195,13 +195,13 @@ export const SidebarRail = ({
       {!isCollapsed && (
         <div 
           style={{ width: `${panelWidth}px` }}
-          className="flex flex-col h-full bg-[#16161F] text-white/90 shrink-0 overflow-hidden border-r border-white/5 transition-[width] duration-75"
+          className="flex flex-col h-full bg-[var(--dsh-panel-bg,#16161F)]/95 text-[var(--dsh-text-primary,#fff)] shrink-0 overflow-hidden border-r border-[var(--dsh-border,rgba(255,255,255,0.05))] transition-[width] duration-75 backdrop-blur-xl"
         >
           {/* TAB 1: 대화 기록 (시안 1_ZENA 메인 1:1) */}
           {currentTab === "chat" && (
-            <div className="flex flex-col h-full bg-[#12121a]">
+            <div className="flex flex-col h-full bg-transparent">
               {/* 상단 툴바 & + 새 대화 버튼 */}
-              <div className="p-4 border-b border-[#23233a] flex flex-col bg-[#161622]">
+              <div className="p-4 border-b border-[var(--dsh-border,rgba(255,255,255,0.1))] flex flex-col bg-black/10">
                 <div className="flex items-center justify-between">
                   <div className="text-[16px] font-bold text-white flex items-center gap-2">
                     <span>대화 기록</span>

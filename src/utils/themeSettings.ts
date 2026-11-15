@@ -1,7 +1,12 @@
 // Global theme and identity settings for ZENA AI OS
 
+export type ThemeMode = "dsh-dark" | "dsh-pastel" | "classic-dark";
+export type SpeechStyle = "tsundere" | "cute" | "queen";
+
 export interface GlobalSettings {
   themeColor: string; // Hex color (default: #ff5c8a)
+  themeMode: ThemeMode; // DSH Dark, DSH Pastel, Classic Dark
+  speechStyle: SpeechStyle; // 츤데레, 귀요미, 광녀(시크)
   agentName: string;  // Default: ZENA
   userName: string;   // Default: ZenAbyss
   gpuEndpoint: string; // Default: http://localhost:8000
@@ -9,6 +14,8 @@ export interface GlobalSettings {
 
 export const DEFAULT_SETTINGS: GlobalSettings = {
   themeColor: "#ff5c8a",
+  themeMode: "dsh-dark",
+  speechStyle: "tsundere",
   agentName: "ZENA",
   userName: "ZenAbyss",
   gpuEndpoint: "http://localhost:8000",
@@ -16,10 +23,23 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
 
 export const COLOR_PRESETS = [
   { name: "시그니처 핑크", hex: "#ff5c8a", sub: "#ffa3c0" },
+  { name: "DSH 블루", hex: "#5f7cf5", sub: "#8fa6ff" },
   { name: "사이버 시안", hex: "#00f0ff", sub: "#7ceeff" },
   { name: "네온 민트", hex: "#3ddc97", sub: "#8ef7c7" },
   { name: "로열 바이올렛", hex: "#a855f7", sub: "#d8b4fe" },
   { name: "선셋 골드", hex: "#ffb703", sub: "#fed578" },
+];
+
+export const THEME_PRESETS: Array<{ id: ThemeMode; name: string; icon: string; desc: string }> = [
+  { id: "dsh-dark", name: "DSH 다크 글래스", icon: "🌙", desc: "딥 네이비 글래스모피즘 & 부드러운 네온 글로우" },
+  { id: "dsh-pastel", name: "DSH 라이트 파스텔", icon: "🌸", desc: "화사한 스카이블루-핑크 그라데이션 베일" },
+  { id: "classic-dark", name: "클래식 제나 다크", icon: "🖤", desc: "시그니처 핑크 & 하이테크 옵시디언 다크" },
+];
+
+export const SPEECH_STYLE_PRESETS: Array<{ id: SpeechStyle; name: string; icon: string; desc: string }> = [
+  { id: "tsundere", name: "츤데레 모드", icon: "💢", desc: "투덜거리지만 세심하게 챙겨주는 매력" },
+  { id: "cute", name: "귀요미 모드", icon: "💕", desc: "애교 가득하고 심쿵 사랑스러운 말투" },
+  { id: "queen", name: "광녀/시크 모드", icon: "👑", desc: "도도하고 쿨한 직설적 반말" },
 ];
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
@@ -36,6 +56,26 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
     return { r, g, b };
   }
   return null;
+}
+
+export function applyThemeMode(mode: ThemeMode): void {
+  if (typeof window === "undefined" || !document?.documentElement) return;
+  const root = document.documentElement;
+  const body = document.body;
+
+  root.setAttribute("data-theme", mode);
+
+  if (mode === "dsh-dark") {
+    body.setAttribute("data-ds-dark-theme", "true");
+    body.removeAttribute("data-ds-pastel-theme");
+  } else if (mode === "dsh-pastel") {
+    body.removeAttribute("data-ds-dark-theme");
+    body.setAttribute("data-ds-pastel-theme", "true");
+  } else {
+    // classic-dark
+    body.removeAttribute("data-ds-dark-theme");
+    body.removeAttribute("data-ds-pastel-theme");
+  }
 }
 
 export function applyThemeColor(hex: string): void {
@@ -64,11 +104,13 @@ export function loadGlobalSettings(): GlobalSettings {
 
   try {
     const themeColor = localStorage.getItem("zena_theme_color") || DEFAULT_SETTINGS.themeColor;
+    const themeMode = (localStorage.getItem("zena_theme_mode") as ThemeMode) || DEFAULT_SETTINGS.themeMode;
+    const speechStyle = (localStorage.getItem("zena_speech_style") as SpeechStyle) || DEFAULT_SETTINGS.speechStyle;
     const agentName = localStorage.getItem("zena_agent_name") || DEFAULT_SETTINGS.agentName;
     const userName = localStorage.getItem("zena_user_name") || DEFAULT_SETTINGS.userName;
     const gpuEndpoint = localStorage.getItem("zena_gpu_endpoint") || DEFAULT_SETTINGS.gpuEndpoint;
 
-    return { themeColor, agentName, userName, gpuEndpoint };
+    return { themeColor, themeMode, speechStyle, agentName, userName, gpuEndpoint };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -85,8 +127,27 @@ export function saveGlobalSettings(settings: Partial<GlobalSettings>): GlobalSet
       localStorage.setItem("zena_theme_color", updated.themeColor);
       applyThemeColor(updated.themeColor);
     }
+    if (settings.themeMode) {
+      localStorage.setItem("zena_theme_mode", updated.themeMode);
+      applyThemeMode(updated.themeMode);
+    }
+    if (settings.speechStyle) {
+      localStorage.setItem("zena_speech_style", updated.speechStyle);
+      try {
+        (window as any).__zenaConfig = {
+          ...(window as any).__zenaConfig,
+          speechStyle: updated.speechStyle,
+        };
+      } catch (_) {}
+    }
     if (settings.agentName) {
       localStorage.setItem("zena_agent_name", updated.agentName);
+      try {
+        (window as any).__zenaConfig = {
+          ...(window as any).__zenaConfig,
+          avatarName: updated.agentName,
+        };
+      } catch (_) {}
     }
     if (settings.userName) {
       localStorage.setItem("zena_user_name", updated.userName);

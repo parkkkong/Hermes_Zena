@@ -1628,6 +1628,12 @@ export default function Home() {
         case "CANCEL_STREAM":
           handleCancelChat();
           break;
+
+        case "SPEECH_STYLE_CHANGED":
+          if ((data as any).speechStyle) {
+            handleChangeSpeechStyle((data as any).speechStyle);
+          }
+          break;
       }
     };
 

@@ -9,6 +9,126 @@
   --zena-pink-bg: rgba(255, 92, 138, 0.12);
   --zena-pink-border: rgba(255, 92, 138, 0.45);
   --zena-pink-sub: #ffa3c0;
+
+  /* DeepSeek Harness (DSH) 공식 디자인 토큰 */
+  --dsc-blue: #5f7cf5;
+  --dsc-blue-soft: #8fa6ff;
+  --dsc-pink: #ff8fbd;
+  --dsc-radius-sm: 10px;
+  --dsc-radius-md: 16px;
+  --dsc-radius-lg: 20px;
+  --dsc-radius-panel: 28px;
+}
+
+/* DSH 라이트 파스텔 테마 */
+[data-theme="dsh-pastel"] {
+  --dsh-page-bg: linear-gradient(160deg, #f6f8ff 0%, #eaf0ff 55%, #fbefff 100%);
+  --dsh-panel-bg: rgba(255, 255, 255, 0.82);
+  --dsh-card-bg: rgba(255, 255, 255, 0.92);
+  --dsh-border: rgba(95, 124, 245, 0.18);
+  --dsh-text-primary: #26305c;
+  --dsh-text-secondary: #5a648e;
+  --dsh-composer-bg: #ffffffeb;
+  --dsh-user-bubble: linear-gradient(135deg, #e3eaffeb, #ffe9f3eb);
+  --dsh-user-bubble-border: rgba(95, 124, 245, 0.2);
+  --dsh-user-bubble-text: #26305c;
+}
+
+/* DSH 다크 글래스 테마 (기본 추천) */
+[data-theme="dsh-dark"], :root {
+  --dsh-page-bg: linear-gradient(160deg, #0d0f13 0%, #12151d 55%, #17131f 100%);
+  --dsh-panel-bg: rgba(22, 24, 32, 0.85);
+  --dsh-card-bg: rgba(30, 32, 42, 0.90);
+  --dsh-border: rgba(143, 166, 255, 0.22);
+  --dsh-text-primary: #e8ebf5;
+  --dsh-text-secondary: #9aa2c2;
+  --dsh-composer-bg: #1c1e28eb;
+  --dsh-user-bubble: linear-gradient(135deg, #2b3560eb, #43263aeb);
+  --dsh-user-bubble-border: rgba(143, 166, 255, 0.28);
+  --dsh-user-bubble-text: #f0f2fa;
+}
+
+/* 클래식 제나 다크 테마 */
+[data-theme="classic-dark"] {
+  --dsh-page-bg: #0e0e14;
+  --dsh-panel-bg: #121218;
+  --dsh-card-bg: #1a1a24;
+  --dsh-border: rgba(255, 92, 138, 0.25);
+  --dsh-text-primary: #ececf4;
+  --dsh-text-secondary: #9a9ab0;
+  --dsh-composer-bg: #1a1a26;
+  --dsh-user-bubble: #2a1522;
+  --dsh-user-bubble-border: var(--zena-pink);
+  --dsh-user-bubble-text: #ececf4;
+}
+
+/* DSH 스타일 컴포저 (파랑->분홍 그라데이션 보더 & 은은한 외곽 글로우) */
+.dsc-composer {
+  border: 1.5px solid transparent !important;
+  background:
+    linear-gradient(var(--dsh-composer-bg), var(--dsh-composer-bg)) padding-box,
+    linear-gradient(120deg, var(--dsc-blue-soft), var(--dsc-pink)) border-box !important;
+  box-shadow: 0 8px 28px rgba(95, 124, 245, 0.16), 0 0 0 3px rgba(255, 143, 189, 0.1) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: all 0.2s ease-in-out;
+}
+
+.dsc-composer:focus-within {
+  box-shadow: 0 10px 32px rgba(95, 124, 245, 0.28), 0 0 0 4px rgba(255, 143, 189, 0.22) !important;
+}
+
+/* DSH 스타일 그라데이션 전송 버튼 */
+.dsc-send {
+  background: linear-gradient(135deg, var(--dsc-blue), var(--dsc-pink)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(255, 143, 189, 0.4) !important;
+  transition: all 0.15s ease-in-out;
+}
+.dsc-send:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: scale(1.04);
+}
+.dsc-send:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* DSH 스타일 사용자 말풍선 */
+.dsc-user-bubble {
+  background: var(--dsh-user-bubble) !important;
+  border: 1px solid var(--dsh-user-bubble-border) !important;
+  color: var(--dsh-user-bubble-text) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+
+/* DSH 스타일 추론 혼잣말 말풍선 (.mutter) */
+.dsc-mutter {
+  background: rgba(29, 31, 39, 0.95) !important;
+  color: #a6b0d4 !important;
+  border: 2px dashed #5a6ba8 !important;
+  font-style: italic !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dsh-pastel"] .dsc-mutter {
+  background: rgba(247, 248, 255, 0.95) !important;
+  color: #5a6390 !important;
+  border: 2px dashed #b9c6ff !important;
+  box-shadow: 0 6px 18px rgba(95, 124, 245, 0.2);
+}
+
+/* DSH 글래스모피즘 컨테이너 */
+.dsh-glass-panel {
+  background: var(--dsh-panel-bg);
+  border-color: var(--dsh-border);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.dsh-glass-card {
+  background: var(--dsh-card-bg);
+  border: 1px solid var(--dsh-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 html, body {

@@ -211,4 +211,6 @@ export type ZenaBusEvent =
   | { type: "ARTIFACT_OPEN"; payload: Artifact }
   | { type: "ARTIFACT_CLOSE" }
   | { type: "MODEL_CHANGED"; model: string }
-  | { type: "TPS_UPDATE"; tps: number | null };
+  | { type: "TPS_UPDATE"; tps: number | null }
+  | { type: "SPEECH_STYLE_CHANGED"; speechStyle: "tsundere" | "cute" | "queen" }
+  | { type: "THEME_MODE_CHANGED"; themeMode: string };

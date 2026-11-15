@@ -100,6 +100,14 @@ export const AssistantText = ({
     });
   };
 
+  const isMutter = 
+    message.includes("생성 중") ||
+    message.includes("렌더팜") ||
+    message.includes("연산 슬레이브") ||
+    message.includes("생각하고") ||
+    message.includes("추론 중") ||
+    message.includes("준비 중");
+
   return (
     <div 
       className={`w-full transition-all duration-500 ease-in-out ${!isVisible ? 'opacity-0 hover:opacity-100' : 'opacity-100'}`} 
@@ -112,15 +120,30 @@ export const AssistantText = ({
         className="mx-auto max-w-4xl w-full px-16 group pb-4 transition-opacity duration-200"
         style={{ opacity: chatBoxOpacity }}
       >
-        <div className={`bg-[#FFEDF1]/60 backdrop-blur-md rounded-16 shadow-2xl overflow-hidden border-2 border-[#FF617F]/40 transition-all duration-500 ${!isVisible ? 'scale-95 blur-sm hover:scale-100 hover:blur-none' : 'scale-100 blur-none'}`}>
+        <div className={`backdrop-blur-xl rounded-[20px] shadow-2xl overflow-hidden transition-all duration-500 ${
+          isMutter
+            ? "dsc-mutter border-2 border-dashed border-[#8fa6ff] bg-[#1d1f27f2]"
+            : "bg-[#FFEDF1]/75 border-2 border-[#FF617F]/40 shadow-[0_8px_32px_rgba(255,92,138,0.2)]"
+        } ${!isVisible ? 'scale-95 blur-sm hover:scale-100 hover:blur-none' : 'scale-100 blur-none'}`}>
+          {/* DSH 스타일 혼잣말 헤더 */}
+          {isMutter && (
+            <div className="px-4 py-1.5 bg-[#8fa6ff]/15 border-b border-[#8fa6ff]/20 flex items-center justify-between text-[11px] font-mono text-[#8fa6ff]">
+              <span className="flex items-center gap-1.5 font-bold">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#8fa6ff] animate-ping" />
+                <span>⚡ 제나의 추론 혼잣말 (Thinking)</span>
+              </span>
+              <span className="text-[10px] opacity-70">5090 B-Node</span>
+            </div>
+          )}
+
           <div 
             ref={scrollRef}
-            className="px-24 pt-32 pb-20 h-[156px] overflow-y-scroll custom-scrollbar"
+            className={`px-24 ${isMutter ? 'pt-16 pb-16 h-[130px]' : 'pt-24 pb-20 h-[156px]'} overflow-y-scroll custom-scrollbar`}
             style={{ pointerEvents: 'auto' }}
           >
             <div 
-              style={{ color: textColor, userSelect: 'text' }}
-              className="typography-16 font-bold whitespace-pre-wrap pr-8 text-left"
+              style={{ color: isMutter ? '#c8d2f5' : textColor, userSelect: 'text' }}
+              className={`typography-16 font-bold whitespace-pre-wrap pr-8 text-left ${isMutter ? 'italic tracking-wide leading-relaxed' : ''}`}
             >
               {renderMessageWithLinks(message)}
             </div>

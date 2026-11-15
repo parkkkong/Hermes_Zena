@@ -2,9 +2,14 @@ import React, { useState, useEffect } from "react";
 import {
   GlobalSettings,
   COLOR_PRESETS,
+  THEME_PRESETS,
+  SPEECH_STYLE_PRESETS,
   loadGlobalSettings,
   saveGlobalSettings,
   applyThemeColor,
+  applyThemeMode,
+  ThemeMode,
+  SpeechStyle,
 } from "@/utils/themeSettings";
 
 interface Props {
@@ -32,8 +37,16 @@ export const GlobalSettingsModal: React.FC<Props> = ({
 
   const handleColorChange = (newColor: string) => {
     setSettings((prev) => ({ ...prev, themeColor: newColor }));
-    // 실시간 미리보기 적용
     applyThemeColor(newColor);
+  };
+
+  const handleThemeModeChange = (newMode: ThemeMode) => {
+    setSettings((prev) => ({ ...prev, themeMode: newMode }));
+    applyThemeMode(newMode);
+  };
+
+  const handleSpeechStyleChange = (newStyle: SpeechStyle) => {
+    setSettings((prev) => ({ ...prev, speechStyle: newStyle }));
   };
 
   const handleSave = () => {
@@ -48,13 +61,18 @@ export const GlobalSettingsModal: React.FC<Props> = ({
 
   const handleResetDefault = () => {
     const defColor = "#ff5c8a";
+    const defMode: ThemeMode = "dsh-dark";
+    const defSpeech: SpeechStyle = "tsundere";
     setSettings({
       themeColor: defColor,
+      themeMode: defMode,
+      speechStyle: defSpeech,
       agentName: "ZENA",
       userName: "ZenAbyss",
       gpuEndpoint: "http://localhost:8000",
     });
     applyThemeColor(defColor);
+    applyThemeMode(defMode);
   };
 
   return (
@@ -100,6 +118,88 @@ export const GlobalSettingsModal: React.FC<Props> = ({
 
         {/* 2. 모달 바디 */}
         <div className="p-6 flex flex-col gap-6 max-h-[75vh] overflow-y-auto">
+          {/* 섹션 0: DSH 글래스모피즘 테마 프리셋 */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <label className="text-[13px] font-bold text-white flex items-center gap-2">
+                <span>✨</span> DSH UI 테마 모드
+              </label>
+              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded border border-[var(--dsc-blue,#5f7cf5)]/40 bg-[var(--dsc-blue,#5f7cf5)]/10 text-[var(--dsc-blue-soft,#8fa6ff)]">
+                {THEME_PRESETS.find(t => t.id === settings.themeMode)?.name || "DSH 다크"}
+              </span>
+            </div>
+            <p className="text-[11px] text-white/50 leading-relaxed">
+              DeepSeek Harness 스타일의 파스텔/다크 글래스모피즘 테마를 즉시 전환합니다.
+            </p>
+            <div className="grid grid-cols-3 gap-2.5 pt-1">
+              {THEME_PRESETS.map((t) => {
+                const isSelected = settings.themeMode === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleThemeModeChange(t.id)}
+                    className={`flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition-all ${
+                      isSelected
+                        ? "bg-white/10 border-[var(--dsc-blue,#5f7cf5)] shadow-[0_0_16px_rgba(95,124,245,0.3)] scale-[1.02]"
+                        : "bg-white/[0.03] border-white/10 hover:bg-white/[0.07]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="text-lg">{t.icon}</span>
+                      {isSelected && <span className="text-[10px] text-[var(--dsc-blue-soft,#8fa6ff)] font-bold">✓ 선택됨</span>}
+                    </div>
+                    <span className="text-[12px] font-bold text-white mt-1">{t.name}</span>
+                    <span className="text-[10px] text-white/50 leading-tight">{t.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="h-[1px] bg-white/10" />
+
+          {/* 섹션 0.5: 3종 성격 및 말투 모드 (HERMES_ZENA_VRM_PORTING_GUIDE) */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <label className="text-[13px] font-bold text-white flex items-center gap-2">
+                <span>🎭</span> 제나(ZENA) 3종 성격 & 말투 모드
+              </label>
+              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded border border-[var(--dsc-pink,#ff8fbd)]/40 bg-[var(--dsc-pink,#ff8fbd)]/10 text-[var(--dsc-pink,#ff8fbd)]">
+                {SPEECH_STYLE_PRESETS.find(s => s.id === settings.speechStyle)?.name || "츤데레"}
+              </span>
+            </div>
+            <p className="text-[11px] text-white/50 leading-relaxed">
+              3D 아바타 대사 은행, 제스처 모션, 표정 댐퍼 및 상호작용 말투 스타일을 결정합니다.
+            </p>
+            <div className="grid grid-cols-3 gap-2.5 pt-1">
+              {SPEECH_STYLE_PRESETS.map((s) => {
+                const isSelected = settings.speechStyle === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleSpeechStyleChange(s.id)}
+                    className={`flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition-all ${
+                      isSelected
+                        ? "bg-white/10 border-[var(--dsc-pink,#ff8fbd)] shadow-[0_0_16px_rgba(255,143,189,0.3)] scale-[1.02]"
+                        : "bg-white/[0.03] border-white/10 hover:bg-white/[0.07]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="text-lg">{s.icon}</span>
+                      {isSelected && <span className="text-[10px] text-[var(--dsc-pink,#ff8fbd)] font-bold">✓ 선택됨</span>}
+                    </div>
+                    <span className="text-[12px] font-bold text-white mt-1">{s.name}</span>
+                    <span className="text-[10px] text-white/50 leading-tight">{s.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="h-[1px] bg-white/10" />
+
           {/* 섹션 1: 프로그램 시그니처 컬러 (핑크 일괄 변경) */}
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">

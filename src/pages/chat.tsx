@@ -9,7 +9,7 @@ import { TopNavbar } from "@/components/workspace/TopNavbar";
 import { WorkspaceContainer } from "@/components/workspace/WorkspaceContainer";
 import { GlobalSettingsModal } from "@/components/workspace/GlobalSettingsModal";
 import { WorkspaceBuilderModal } from "@/components/workspace/WorkspaceBuilderModal";
-import { loadGlobalSettings, applyThemeColor, GlobalSettings } from "@/utils/themeSettings";
+import { loadGlobalSettings, applyThemeColor, applyThemeMode, saveGlobalSettings, GlobalSettings, ThemeMode, SpeechStyle } from "@/utils/themeSettings";
 import { loadCustomWorkspacesFromStorage } from "@/utils/workspaceStorage";
 import { getChatResponseStream } from "@/features/chat/openAiChat";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
@@ -63,6 +63,8 @@ export default function ChatWorkspacePage() {
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const [userName, setUserName] = useState("ZenAbyss");
   const [agentName, setAgentName] = useState("ZENA");
+  const [themeMode, setThemeMode] = useState<ThemeMode>("dsh-dark");
+  const [speechStyle, setSpeechStyle] = useState<SpeechStyle>("tsundere");
   const [isGlobalSettingsOpen, setIsGlobalSettingsOpen] = useState(false);
   const [isBuilderModalOpen, setIsBuilderModalOpen] = useState(false);
   const [customWorkspaces, setCustomWorkspaces] = useState<any[]>([]);
@@ -72,7 +74,10 @@ export default function ChatWorkspacePage() {
       const gSettings = loadGlobalSettings();
       setUserName(gSettings.userName);
       setAgentName(gSettings.agentName);
+      setThemeMode(gSettings.themeMode || "dsh-dark");
+      setSpeechStyle(gSettings.speechStyle || "tsundere");
       applyThemeColor(gSettings.themeColor);
+      applyThemeMode(gSettings.themeMode || "dsh-dark");
 
       const loadedWorkspaces = loadCustomWorkspacesFromStorage();
       setCustomWorkspaces(loadedWorkspaces);
@@ -114,6 +119,20 @@ export default function ChatWorkspacePage() {
     if (typeof window !== "undefined") {
       localStorage.setItem("zena_user_name", newName);
     }
+  };
+
+  const handleChangeThemeMode = (newMode: ThemeMode) => {
+    setThemeMode(newMode);
+    saveGlobalSettings({ themeMode: newMode });
+  };
+
+  const handleChangeSpeechStyle = (newStyle: SpeechStyle) => {
+    setSpeechStyle(newStyle);
+    saveGlobalSettings({ speechStyle: newStyle });
+    busRef.current?.postMessage({
+      type: "SPEECH_STYLE_CHANGED",
+      speechStyle: newStyle,
+    } as any);
   };
 
   const handleSelectModel = (model: string) => {
@@ -1047,7 +1066,7 @@ if __name__ == "__main__":
           <link rel="icon" href="/favicon.ico" />
         </Head>
 
-        <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#121218] text-white font-sans antialiased">
+        <div className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--dsh-page-bg,#121218)] text-[var(--dsh-text-primary,#fff)] font-sans antialiased transition-colors duration-200">
           {/* VS Code 스타일 상단 헤더 & 레이아웃 제어 버튼들 */}
           <TopNavbar
             isSidebarOpen={!isSidebarCollapsed}
@@ -1087,6 +1106,10 @@ if __name__ == "__main__":
             canvasWidth={canvasWidth}
             agentName={agentName}
             onOpenSettings={() => setIsGlobalSettingsOpen(true)}
+            themeMode={themeMode}
+            onChangeThemeMode={handleChangeThemeMode}
+            speechStyle={speechStyle}
+            onChangeSpeechStyle={handleChangeSpeechStyle}
           />
 
           {/* 3단 분할 레이아웃 컨테이너 */}
