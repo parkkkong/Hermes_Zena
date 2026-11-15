@@ -17,6 +17,7 @@ let win;
 let workspaceWin = null;
 let hermesProcess = null;
 let nextProcess = null;
+let rvcProcess = null;
 let tray = null;
 
 
@@ -24,6 +25,7 @@ let tray = null;
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const NEXT_DEV_PORT = 3000;
 const HERMES_PORT = 8643;
+const RVC_PORT = 8002;
 
 // ============================================================================
 // [1단계] 기존 프로세스 정리
@@ -103,13 +105,15 @@ function killStaleProcesses() {
 // 유틸: 포트가 열릴 때까지 500ms 간격 폴링
 // ============================================================================
 
-function waitForPort(port, timeoutMs) {
+function waitForPort(port, timeoutMs, path = '/') {
   return new Promise((resolve, reject) => {
     const start = Date.now();
     const interval = setInterval(() => {
-      const req = http.request({ host: '127.0.0.1', port, method: 'GET', path: '/' }, () => {
-        clearInterval(interval);
-        resolve();
+      const req = http.request({ host: '127.0.0.1', port, method: 'GET', path }, (res) => {
+        if (res.statusCode && res.statusCode < 500) {
+          clearInterval(interval);
+          resolve();
+        }
       });
       req.on('error', () => {
         if (Date.now() - start > timeoutMs) {
@@ -219,6 +223,76 @@ function stopHermes() {
     console.log('[Hermes] 게이트웨이 종료 중...');
     try { hermesProcess.kill('SIGTERM'); } catch (_) {}
     hermesProcess = null;
+  }
+}
+
+// ============================================================================
+// [2.5단계] RVC Voice Conversion 서버 시작
+// ============================================================================
+
+function startRvc() {
+  return new Promise((resolve) => {
+    // 1. 이미 포트 8002가 떠 있는지 즉시 확인
+    const checkReq = http.request({ host: '127.0.0.1', port: RVC_PORT, method: 'GET', path: '/health' }, (res) => {
+      if (res.statusCode === 200) {
+        console.log(`[RVC] 포트 ${RVC_PORT}에서 기존 RVC 서버가 이미 실행 중입니다.`);
+        return resolve(true);
+      }
+      spawnRvc();
+    });
+    checkReq.on('error', () => {
+      spawnRvc();
+    });
+    checkReq.end();
+
+    function spawnRvc() {
+      const pythonExe = path.join(PROJECT_ROOT, '.venv', 'Scripts', 'python.exe');
+      const rvcScript = path.join(PROJECT_ROOT, 'scripts', 'rvc_server.py');
+
+      if (!fs.existsSync(pythonExe) || !fs.existsSync(rvcScript)) {
+        console.warn('[RVC] 파이썬 가상환경 또는 rvc_server.py가 없습니다. RVC 기동을 건너뜁니다.');
+        return resolve(false);
+      }
+
+      console.log(`[RVC] 로컬 GPU RVC 서버 시작: ${pythonExe} scripts/rvc_server.py --port ${RVC_PORT}`);
+      rvcProcess = spawn(pythonExe, [rvcScript, '--port', String(RVC_PORT)], {
+        cwd: PROJECT_ROOT,
+        detached: false,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: { ...process.env },
+      });
+
+      rvcProcess.on('error', (err) => {
+        console.error('[RVC] 서버 실행 실패:', err.message);
+        rvcProcess = null;
+        resolve(false);
+      });
+
+      rvcProcess.on('exit', (code, signal) => {
+        console.log(`[RVC] 서버 종료 (code=${code}, signal=${signal})`);
+        rvcProcess = null;
+      });
+
+      // 모델 VRAM 로딩 시간 고려 최대 15초 대기
+      waitForPort(RVC_PORT, 15000, '/health')
+        .then(() => {
+          console.log(`[RVC] RVC 서버 준비 완료 (port ${RVC_PORT})`);
+          resolve(true);
+        })
+        .catch(() => {
+          console.warn('[RVC] 포트 응답 대기 시간 초과 — 계속 진행합니다.');
+          resolve(false);
+        });
+    }
+  });
+}
+
+function stopRvc() {
+  if (rvcProcess && !rvcProcess.killed) {
+    console.log('[RVC] 서버 종료 중...');
+    try { rvcProcess.kill('SIGTERM'); } catch (_) {}
+    rvcProcess = null;
   }
 }
 
@@ -734,6 +808,9 @@ app.whenReady().then(async () => {
   // 2. Hermes 게이트웨이 시작 (실패해도 계속 진행)
   await startHermes();
 
+  // 2.5. 로컬 GPU RVC 서버 시작 (실패해도 계속 진행)
+  await startRvc();
+
   // 3. Next.js 개발 서버 시작 (포트 3000 열릴 때까지 대기)
   await startNextDev();
 
@@ -767,6 +844,7 @@ app.on('will-quit', () => {
   } catch (_) {}
   globalShortcut.unregisterAll();
   stopHermes();
+  stopRvc();
   stopNext();
 });
 

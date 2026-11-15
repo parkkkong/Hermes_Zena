@@ -31,13 +31,25 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
       description: `고지능 플래그십 Solar Pro 모델 (${target})`,
     };
   }
+  if (lAlias === "qfn_dq8" || lTarget.includes("nvfp4") || lTarget.includes("dq8")) {
+    return {
+      name: `🚀 ${alias} (Basalt ${target})`,
+      description: `Basalt 서버 구동 모델 (${target})`,
+    };
+  }
+  if (lAlias.includes("exaone") || lTarget.includes("exaone")) {
+    return {
+      name: `🧠 ${alias} (LG K-EXAONE 2.5)`,
+      description: `LG AI연구원 K-EXAONE 2.5 모델 (${target})`,
+    };
+  }
   if (lAlias === "coder" || lTarget.includes("coder")) {
     return {
       name: `💻 ${alias} (LM Studio Qwen Coder 30B)`,
       description: `코딩 및 프로그래밍 특화 모델 (${target})`,
     };
   }
-  if (lAlias === "qwen" || lTarget.includes("qwen")) {
+  if (lAlias === "qwen" || lTarget === "lmstudio/qwen/qwen3.8-27b" || lTarget === "qwen/qwen3.8-27b") {
     return {
       name: `🖥️ ${alias} (LM Studio Qwen 3.8 27B)`,
       description: `PC 로컬 GPU로 구동되는 기본 고성능 모델 (${target})`,
@@ -77,6 +89,12 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
     return {
       name: `🐋 ${alias} (DeepSeek ${target.split("/").pop() || target})`,
       description: `심층 추론 특화 DeepSeek 모델 (${target})`,
+    };
+  }
+  if (lAlias.includes("erine") || lAlias.includes("ernie") || lTarget.includes("ernie")) {
+    return {
+      name: `🐼 ${alias} (Baidu ERNIE-5.5-Flash-Preview Free)`,
+      description: `1M 컨텍스트 무료 Baidu ERNIE 5.5 Flash 모델 (${target})`,
     };
   }
 
@@ -339,7 +357,7 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
 }
 
 // 기본 권장 별칭 화이트리스트 (설정이나 게이트웨이 어디서도 별칭을 못 찾았을 때의 안전 폴백)
-const DEFAULT_KNOWN_ALIASES = ["solar", "qwen", "gemma", "coder", "deepseek"];
+const DEFAULT_KNOWN_ALIASES = ["solar", "erine5.5", "qwen", "gemma", "coder", "deepseek", "exaone2.5", "qfn_dq8"];
 
 export default async function handler(
   req: NextApiRequest,

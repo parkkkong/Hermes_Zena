@@ -39,6 +39,9 @@ export function cleanDisplayMessage(text: string, isStreaming = false): string {
     }
   );
 
+  // 2.5. 원시 HTML 태그 껍데기 제거 (<span style="..."> 등)
+  display = display.replace(/<[^>]+>/g, "");
+
   // 3. 완성된 대괄호 태그 제거 ([neutral], [happy], [action:...], [웃음], [미소] 등)
   display = display.replace(/\[[^\]]*\]/g, "");
 
@@ -49,6 +52,10 @@ export function cleanDisplayMessage(text: string, isStreaming = false): string {
   display = display.replace(/\([^\)]*\)/g, "");
   display = display.replace(/（[^）]*）/g, "");
   display = display.replace(/【[^】]*】/g, "");
+
+  // 5.5. 시스템 구분용 파이프(|) 및 불필요한 시스템 헤더 잔여물 정리
+  display = display.replace(/[|｜]/g, " ");
+  display = display.replace(/\bUTC\b/gi, "");
 
   // 6. 스트리밍 중일 때 끝부분의 미완성 태그/지문 잘라내기
   if (isStreaming) {
@@ -76,8 +83,9 @@ export function cleanDisplayMessage(text: string, isStreaming = false): string {
 }
 
 /**
- * 3D 아바타 Edge TTS 음성 합성용 순수 발화 대사 추출
- * - 대화창에 나오는 순수 대사만 읽도록 모든 지문, 의태어, 코드, 마크다운 기호, URL, 이모지 제거
+ * 3D 아바타 음성 합성(TTS)용 순수 발화 대사 추출 및 한국어 발음 교정
+ * - 물결표(~), 느낌표(!), 자음/모음 의성어(ㅋㅋㅋ, ㅎㅎㅎ, ㅠㅠ 등), 이모티콘, 지문, 코드블록 배제
+ * - ZENA 등 영문 고유명사를 자연스러운 한글 발음('제나')으로 치환
  */
 export function cleanTtsSpeech(text: string): string {
   if (!text) return "";
@@ -94,6 +102,9 @@ export function cleanTtsSpeech(text: string): string {
   // 3. URL 제거
   tts = tts.replace(/https?:\/\/\S+/g, "");
 
+  // 3.5. HTML 태그 껍데기 완전 제거 (LLM이 출력한 <span style="..."> 등 배제, 내부 텍스트는 보존)
+  tts = tts.replace(/<[^>]+>/g, " ");
+
   // 4. 모든 태그 및 지문 제거 ([...], *...*, (...), （...）, 【...】)
   tts = tts.replace(/\[[^\]]*\]/g, "");
   tts = tts.replace(/\*[^*]+\*/g, "");
@@ -101,16 +112,54 @@ export function cleanTtsSpeech(text: string): string {
   tts = tts.replace(/（[^）]*）/g, "");
   tts = tts.replace(/【[^】]*】/g, "");
 
-  // 5. 마크다운 서식 기호 제거 (#, *, _, ~, >, |, \)
-  tts = tts.replace(/[#*_~>|\\]/g, "");
+  // 4.5. 시스템/헤더 파이프 기호(|) 및 UTC/시간대 표기 자연스러운 발화 치환
+  tts = tts.replace(/[|｜]/g, " ");
+  tts = tts.replace(/\bUTC\b/gi, "");
 
-  // 6. 이모지(유니코드 이모지들) 제거 (TTS가 이모지 이름을 소리내어 읽는 문제 방지)
+  // 12시간제 영문 AM/PM 시간 치환: 6:53 PM -> 오후 6시 53분, 03:25 AM -> 오전 3시 25분
+  tts = tts.replace(/(\d{1,2}):(\d{1,2})\s*(AM|PM)/gi, (_, h, m, p) => {
+    const period = p.toUpperCase() === "AM" ? "오전" : "오후";
+    return `${period} ${parseInt(h, 10)}시 ${parseInt(m, 10)}분`;
+  });
+
+  // 한국어 오전/오후 뒤의 시:분 치환: 오후 6:53 -> 오후 6시 53분
+  tts = tts.replace(/(오전|오후)\s*(\d{1,2}):(\d{1,2})/g, (_, p, h, m) => {
+    return `${p} ${parseInt(h, 10)}시 ${parseInt(m, 10)}분`;
+  });
+
+  // 일반 콜론 표기 시:분 치환: 6:53 -> 6시 53분
+  tts = tts.replace(/(\d{1,2}):(\d{1,2})/g, (_, h, m) => {
+    return `${parseInt(h, 10)}시 ${parseInt(m, 10)}분`;
+  });
+
+  // 단독 AM / PM 치환
+  tts = tts.replace(/\bAM\b/gi, "오전");
+  tts = tts.replace(/\bPM\b/gi, "오후");
+
+  // 5. 마크다운 서식 기호 제거 (#, *, _, ~, >, |, \)
+  tts = tts.replace(/[#*_~>|\\]/g, " ");
+
+  // 6. 물결표(~) 및 특수 기호 문자열 제거 (TTS가 '물결표'라고 읽는 문제 방지)
+  tts = tts.replace(/[~～〜]/g, " ");
+
+  // 7. 느낌표(!) 및 불필요한 특수문자 제거 (TTS가 '느낌표'라고 발음하거나 부자연스러운 호흡 방지)
+  // 마침표(.), 쉼표(,), 물음표(?)는 자연스러운 억양과 쉼을 위해 보존
+  tts = tts.replace(/[!！@#$%^&*+=;:"'<>/{}`]/g, " ");
+
+  // 8. 한글 단독 자음/모음 의성어/의태어 제거 (ㅎㅎㅎ -> '히읏히읏', ㅋㅋㅋ -> '키읔키읔', ㅠㅠ, ㄷㄷ 등)
+  tts = tts.replace(/[ㄱ-ㅎㅏ-ㅣ]+/g, " ");
+
+  // 9. 영문 고유명사 한글 발음 치환
+  tts = tts.replace(/ZENA/gi, "제나");
+  tts = tts.replace(/HERMES/gi, "헤르메스");
+
+  // 10. 이모지(유니코드 이모지들) 제거 (TTS가 이모지 이름을 소리내어 읽는 문제 방지)
   tts = tts.replace(
     /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu,
     ""
   );
 
-  // 7. 다중 공백 및 불필요한 구두점 정리
+  // 11. 다중 공백 및 양쪽 여백 정리
   tts = tts.replace(/\s+/g, " ").trim();
 
   return tts;

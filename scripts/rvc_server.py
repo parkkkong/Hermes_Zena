@@ -137,7 +137,9 @@ async def convert_voice(
 
     # 임시 디렉토리에서 변환 수행
     with tempfile.TemporaryDirectory() as tmp_dir:
-        input_path = os.path.join(tmp_dir, "input_source.mp3")
+        # 입력 데이터 헤더 감지: RIFF인 경우 .wav, 그 외에는 .mp3
+        input_ext = ".wav" if audio_bytes.startswith(b"RIFF") else ".mp3"
+        input_path = os.path.join(tmp_dir, f"input_source{input_ext}")
         with open(input_path, "wb") as f:
             f.write(audio_bytes)
 

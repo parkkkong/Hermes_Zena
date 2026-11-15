@@ -45,4 +45,9 @@ __pycache__/
 *.pyc
 
 # RVC large weights (exceeds GitHub 100MB limit)
-rmvpe.pt
+rmvpe.pt
+# Google Cloud credentials
+*-hermes-*.json
+google-tts-key.json
+*credentials*.json
+*.key.json

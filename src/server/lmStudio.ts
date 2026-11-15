@@ -188,21 +188,26 @@ export function resolveLmStudioModelKey(modelId: string, target?: string): strin
   return cleanTarget || modelId;
 }
 
-// LM Studio 대상 모델인지 확인
+// LM Studio 대상 모델인지 확인 (로컬 127.0.0.1:1234 LM Studio만 해당, Basalt/custom/openrouter 등은 제외)
 export function isLmStudioModel(modelId: string, target?: string, provider?: string): boolean {
   const lowerId = modelId.toLowerCase();
   const lowerTarget = (target || "").toLowerCase();
+  const lowerProvider = (provider || "").toLowerCase();
+
+  // provider가 명시되어 있고 lmstudio가 아니면(예: Basalt, custom, openrouter 등) LM Studio 로컬 로드 대상이 아님
+  if (lowerProvider && lowerProvider !== "lmstudio") {
+    return false;
+  }
+  if (lowerTarget.startsWith("openrouter/") || lowerTarget.startsWith("custom/")) {
+    return false;
+  }
 
   return (
-    provider === "lmstudio" ||
-    lowerTarget.includes("lmstudio") ||
-    lowerTarget.includes("qwen") ||
-    lowerTarget.includes("gemma") ||
+    lowerProvider === "lmstudio" ||
+    lowerTarget.startsWith("lmstudio/") ||
     lowerId === "qwen" ||
     lowerId === "gemma" ||
-    lowerId.includes("qwen") ||
-    lowerId.includes("gemma") ||
-    lowerId.includes("coder")
+    lowerId === "coder"
   );
 }
 

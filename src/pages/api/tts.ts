@@ -1,5 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { TextToSpeechClient } from "@google-cloud/text-to-speech";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
+import { cleanTtsSpeech } from "@/utils/textSanitizer";
+import path from "path";
+import fs from "fs";
 
 type Data = {
   audio: string;
@@ -8,98 +12,179 @@ type Data = {
 const RVC_SERVER_URL = process.env.RVC_SERVER_URL || "http://127.0.0.1:8002";
 const RVC_ENABLED = process.env.RVC_ENABLED !== "false";
 const RVC_INDEX_RATE = Number(process.env.RVC_INDEX_RATE) || 0.7;
+const GCP_TTS_VOICE = process.env.GCP_TTS_VOICE || "ko-KR-Chirp3-HD-Aoede";
+
+// Google Cloud Text-to-Speech 클라이언트 싱글톤 인스턴스
+let gcpClient: TextToSpeechClient | null = null;
+
+function getGoogleTTSClient(): TextToSpeechClient | null {
+  if (gcpClient) return gcpClient;
+
+  // 1. 환경변수 확인
+  let keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (!keyPath || !fs.existsSync(keyPath)) {
+    // 2. 워크스페이스 루트의 google-tts-key.json 확인
+    const candidatePath = path.resolve(process.cwd(), "google-tts-key.json");
+    if (fs.existsSync(candidatePath)) {
+      keyPath = candidatePath;
+    }
+  }
+
+  if (keyPath && fs.existsSync(keyPath)) {
+    try {
+      gcpClient = new TextToSpeechClient({ keyFilename: keyPath });
+      console.log(`[TTS] Google Cloud TTS initialized with key: ${keyPath}`);
+    } catch (e: any) {
+      console.error("[TTS] Failed to initialize Google TTS client:", e.message || e);
+    }
+  }
+
+  return gcpClient;
+}
+
+// 1. Google Cloud Chirp 3 HD 기반 고품질 오디오 생성 (WAV LINEAR16, 24kHz)
+async function generateGoogleTTS(message: string): Promise<Buffer | null> {
+  const client = getGoogleTTSClient();
+  if (!client) return null;
+
+  try {
+    const [response] = await client.synthesizeSpeech({
+      input: { text: message },
+      voice: {
+        languageCode: "ko-KR",
+        name: GCP_TTS_VOICE,
+      },
+      audioConfig: {
+        audioEncoding: "LINEAR16",
+        sampleRateHertz: 24000,
+      },
+    });
+
+    if (response.audioContent && response.audioContent.length > 0) {
+      return Buffer.from(response.audioContent as Uint8Array);
+    }
+  } catch (error: any) {
+    console.warn(`[TTS] Google TTS failed (${GCP_TTS_VOICE}):`, error.message || error);
+  }
+  return null;
+}
+
+// 2. 비상 Fallback용 Edge-TTS 오디오 생성 (MP3)
+async function generateEdgeTTS(message: string, pitchVal: number, rateVal: number): Promise<Buffer> {
+  const pitchStr = pitchVal >= 0 ? `+${pitchVal}%` : `${pitchVal}%`;
+  const rateStr = rateVal >= 0 ? `+${rateVal}%` : `${rateVal}%`;
+
+  const tts = new MsEdgeTTS();
+  await tts.setMetadata("ko-KR-SunHiNeural", OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+
+  const streamResult = tts.toStream(message, {
+    pitch: pitchStr,
+    rate: rateStr,
+  });
+  const audioStream = streamResult.audioStream;
+  const chunks: Buffer[] = [];
+
+  return new Promise<Buffer>((resolve, reject) => {
+    audioStream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    audioStream.on("end", () => resolve(Buffer.concat(chunks)));
+    audioStream.on("error", (err: any) => {
+      console.error("[TTS] Edge-TTS stream error:", err);
+      reject(err);
+    });
+  });
+}
 
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<Data | { error: string }>
 ) {
-  const message = req.body.message;
+  const rawMessage = req.body.message;
   const pitchVal = Number(req.body.pitch) || 0;
   const rateVal = Number(req.body.rate) || 0;
 
-  if (!message || typeof message !== "string" || !message.trim()) {
+  if (!rawMessage || typeof rawMessage !== "string" || !rawMessage.trim()) {
     res.status(400).json({ error: "Message is required" });
     return;
   }
 
+  // TTS 발화용 텍스트 최종 정제 (물결표, 느낌표, ㅋㅋㅋ/ㅎㅎㅎ, 이모지 제거 및 ZENA -> '제나' 발음 치환)
+  const message = cleanTtsSpeech(rawMessage);
+  if (!message) {
+    res.status(200).json({ audio: "" });
+    return;
+  }
+
   try {
-    const pitchStr = pitchVal >= 0 ? `+${pitchVal}%` : `${pitchVal}%`;
-    const rateStr = rateVal >= 0 ? `+${rateVal}%` : `${rateVal}%`;
+    let sourceAudioBuffer: Buffer | null = null;
+    let isWavFormat = false;
 
-    // 1. Edge TTS로 베이스 음성 생성
-    const tts = new MsEdgeTTS();
-    await tts.setMetadata(
-      "ko-KR-SunHiNeural",
-      OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3
-    );
-
-    const streamResult = tts.toStream(message, {
-      pitch: pitchStr,
-      rate: rateStr,
-    });
-    const audioStream = streamResult.audioStream;
-    const chunks: Buffer[] = [];
-
-    await new Promise<void>((resolve, reject) => {
-      audioStream.on("data", (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
-      audioStream.on("end", () => {
-        resolve();
-      });
-      audioStream.on("error", (err: any) => {
-        console.error("[TTS] Edge-TTS stream error:", err);
-        reject(err);
-      });
-    });
-
-    const edgeAudioBuffer = Buffer.concat(chunks);
-
-    // 2. RVC 변환 시도 (활성화된 경우)
-    if (RVC_ENABLED) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000); // 10초 타임아웃
-
-        const rvcRes = await fetch(
-          `${RVC_SERVER_URL}/convert?pitch=${pitchVal}&index_rate=${RVC_INDEX_RATE}`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "audio/mpeg",
-            },
-            body: edgeAudioBuffer,
-            signal: controller.signal,
-          }
-        );
-        clearTimeout(timeoutId);
-
-        if (rvcRes.ok) {
-          const rvcArrayBuffer = await rvcRes.arrayBuffer();
-          const rvcBuffer = Buffer.from(rvcArrayBuffer);
-          const base64Audio = rvcBuffer.toString("base64");
-          const dataUrl = `data:audio/wav;base64,${base64Audio}`;
-          console.log(
-            `[TTS] RVC conversion successful (${edgeAudioBuffer.length}B -> ${rvcBuffer.length}B)`
-          );
-          res.status(200).json({ audio: dataUrl });
-          return;
-        } else {
-          console.warn(
-            `[TTS] RVC server returned status ${rvcRes.status}, falling back to Edge-TTS`
-          );
-        }
-      } catch (rvcErr: any) {
-        console.warn(
-          "[TTS] RVC server unavailable or timed out, falling back to Edge-TTS:",
-          rvcErr.message || rvcErr
-        );
-      }
+    // 1단계: Google Cloud TTS (Chirp 3: HD) 우선 시도
+    sourceAudioBuffer = await generateGoogleTTS(message);
+    if (sourceAudioBuffer) {
+      isWavFormat = true;
+      console.log(`[TTS] Google Chirp 3 HD audio generated (${sourceAudioBuffer.length} bytes, 24kHz WAV)`);
+    } else {
+      console.warn("[TTS] Google Cloud TTS unavailable, falling back to Edge-TTS");
+      sourceAudioBuffer = await generateEdgeTTS(message, pitchVal, rateVal);
+      isWavFormat = false;
     }
 
-    // 3. Fallback: 순수 Edge-TTS 오디오 반환
-    const base64Audio = edgeAudioBuffer.toString("base64");
-    const dataUrl = `data:audio/mp3;base64,${base64Audio}`;
+    // 2단계: 로컬 RVC 음색 변환 시도 (활성화된 경우 최대 2회 시도)
+    if (RVC_ENABLED) {
+      const maxRetries = 2;
+      let lastErrorMsg = "";
+
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 12000); // 12초 타임아웃
+
+          const contentType = isWavFormat ? "audio/wav" : "audio/mpeg";
+          const rvcRes = await fetch(
+            `${RVC_SERVER_URL}/convert?pitch=${pitchVal}&index_rate=${RVC_INDEX_RATE}`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": contentType,
+              },
+              body: sourceAudioBuffer,
+              signal: controller.signal,
+            }
+          );
+          clearTimeout(timeoutId);
+
+          if (rvcRes.ok) {
+            const rvcArrayBuffer = await rvcRes.arrayBuffer();
+            const rvcBuffer = Buffer.from(rvcArrayBuffer);
+            const base64Audio = rvcBuffer.toString("base64");
+            const dataUrl = `data:audio/wav;base64,${base64Audio}`;
+            console.log(
+              `[TTS] RVC conversion successful (${sourceAudioBuffer.length}B -> ${rvcBuffer.length}B, pitch: ${pitchVal}${attempt > 1 ? `, retry: ${attempt}` : ""})`
+            );
+            res.status(200).json({ audio: dataUrl });
+            return;
+          } else {
+            lastErrorMsg = `status ${rvcRes.status}`;
+            console.warn(`[TTS] RVC server returned status ${rvcRes.status} (attempt ${attempt}/${maxRetries})`);
+          }
+        } catch (rvcErr: any) {
+          lastErrorMsg = rvcErr.message || String(rvcErr);
+          console.warn(`[TTS] RVC attempt ${attempt}/${maxRetries} failed: ${lastErrorMsg}`);
+        }
+
+        // 1차 실패 시 서버 초기화 대기를 위해 700ms 딜레이 후 2회차 재시도
+        if (attempt < maxRetries) {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        }
+      }
+
+      console.warn(`[TTS] RVC unavailable after ${maxRetries} attempts (${lastErrorMsg}), falling back to clean source audio`);
+    }
+
+    // 3단계: RVC 미적용 또는 실패 시 고음질 소스 오디오(Google Chirp3 또는 Edge-TTS) 직접 반환
+    const mimeType = isWavFormat ? "audio/wav" : "audio/mp3";
+    const base64Audio = sourceAudioBuffer.toString("base64");
+    const dataUrl = `data:${mimeType};base64,${base64Audio}`;
 
     res.status(200).json({ audio: dataUrl });
   } catch (error) {
