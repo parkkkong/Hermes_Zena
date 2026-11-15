@@ -6,6 +6,7 @@ import { SidebarRail } from "@/components/workspace/SidebarRail";
 import { ChatTimeline } from "@/components/workspace/ChatTimeline";
 import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
 import { TopNavbar } from "@/components/workspace/TopNavbar";
+import { EmbeddedZenaAvatar } from "@/components/workspace/EmbeddedZenaAvatar";
 import { WorkspaceContainer } from "@/components/workspace/WorkspaceContainer";
 import { GlobalSettingsModal } from "@/components/workspace/GlobalSettingsModal";
 import { WorkspaceBuilderModal } from "@/components/workspace/WorkspaceBuilderModal";
@@ -1216,6 +1217,17 @@ if __name__ == "__main__":
               />
             )}
           </div>
+
+          {/* 3.5 DSH 스타일 대화창 우측 하단 상주 3D 제나 아바타 플러그인 */}
+          {!isCanvasOnly && currentTab === "chat" && (
+            <EmbeddedZenaAvatar
+              speechStyle={speechStyle}
+              isCanvasOpen={isCanvasOpen && (Boolean(activeArtifact) || artifacts.length > 0)}
+              canvasWidth={canvasWidth}
+              streamingText={streamingText}
+              isStreaming={isStreaming}
+            />
+          )}
         </div>
 
         {/* 4. 글로벌 환경설정 모달 (아이덴티티 & 테마 컬러) */}
