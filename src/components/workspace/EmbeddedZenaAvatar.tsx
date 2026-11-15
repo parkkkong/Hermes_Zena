@@ -5,6 +5,9 @@ import { buildUrl } from "@/utils/buildUrl";
 import { SpeechStyle } from "@/utils/themeSettings";
 import { cleanDisplayMessage } from "@/utils/textSanitizer";
 
+// 모듈 레벨 메모리 캐시 URL (탭 간 이동 시 24MB 재로딩 0초 단축)
+let cachedVrmUrl: string | null = null;
+
 interface Props {
   speechStyle?: SpeechStyle;
   isCanvasOpen?: boolean;
@@ -24,8 +27,9 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const runtimeRef = useRef<DshAvatarRuntime | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [isLoaded, setIsLoaded] = useState(false);
 
-  // 1. DshAvatarRuntime 1:1 마운트
+  // 1. DshAvatarRuntime 1:1 마운트 및 초고속 병렬 로드
   useEffect(() => {
     if (!containerRef.current || runtimeRef.current) return;
 
@@ -34,16 +38,35 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
 
     (async () => {
       try {
-        const savedVrm = await VrmDb.loadVrm();
+        // 캐시된 URL이 이미 있으면 즉시 로드
+        if (cachedVrmUrl) {
+          await runtime.loadVrm(cachedVrmUrl);
+          setIsLoaded(true);
+          return;
+        }
+
+        // IndexedDB 조회가 350ms 내에 안 끝나면 즉시 custom.vrm으로 직행 (15초 프리징 방지)
+        const savedVrm = await Promise.race([
+          VrmDb.loadVrm(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 350)),
+        ]);
+
         if (savedVrm && savedVrm.size > 0) {
           const url = window.URL.createObjectURL(savedVrm);
+          cachedVrmUrl = url;
           await runtime.loadVrm(url);
         } else {
-          await runtime.loadVrm(buildUrl("/custom.vrm"));
+          const defaultUrl = buildUrl("/custom.vrm");
+          cachedVrmUrl = defaultUrl;
+          await runtime.loadVrm(defaultUrl);
         }
       } catch (e) {
         console.warn("[DshAvatar] Custom VRM 로드 실패, custom.vrm 시도:", e);
-        await runtime.loadVrm(buildUrl("/custom.vrm"));
+        const fallbackUrl = buildUrl("/custom.vrm");
+        cachedVrmUrl = fallbackUrl;
+        await runtime.loadVrm(fallbackUrl);
+      } finally {
+        setIsLoaded(true);
       }
     })();
 
@@ -51,6 +74,7 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
       runtime.dispose();
       runtimeRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 2. 성격 모드 변경 동기화
@@ -115,8 +139,28 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* DshAvatarRuntime이 마운트될 컨테이너 (#dsc-stage 캔버스 및 #dsc-bubble 말풍선 포함) */}
-        <div ref={containerRef} className="w-full h-full relative" />
+        {/* 로딩 인디케이터 (15초 멍때림 방지: 은은한 핑크 네온 링 & 배지) */}
+        {!isLoaded && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none z-30 transition-opacity duration-300">
+            <div className="relative w-12 h-12 flex items-center justify-center">
+              <div className="absolute inset-0 rounded-full border-2 border-[var(--dsc-pink,#ff8fbd)]/30 border-t-[var(--dsc-pink,#ff8fbd)] animate-spin" />
+              <div className="w-2 h-2 rounded-full bg-[var(--dsc-pink,#ff8fbd)] animate-ping" />
+            </div>
+            <div className="mt-3 px-2.5 py-1 rounded-full bg-black/60 border border-[var(--dsc-pink,#ff8fbd)]/40 text-[11px] font-semibold text-pink-200/90 shadow-lg backdrop-blur-sm">
+              ✨ 제나 동기화 중...
+            </div>
+          </div>
+        )}
+
+        {/* DshAvatarRuntime 컨테이너 (로딩 완료 시 부드러운 페이드인) */}
+        <div
+          ref={containerRef}
+          style={{
+            opacity: isLoaded ? 1 : 0,
+            transition: "opacity 0.35s ease-out",
+          }}
+          className="w-full h-full relative"
+        />
 
         {/* 바닥 은은한 그림자 */}
         <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-28 h-3 bg-black/35 rounded-full blur-sm pointer-events-none -z-10" />

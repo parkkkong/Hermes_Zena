@@ -188,12 +188,16 @@ export class DshAvatarRuntime {
     // 카메라 및 LookAt 타깃
     this._camera = new THREE.PerspectiveCamera(20.0, this.W / this.H, 0.1, 20.0);
     this._lookAtTarget = new THREE.Object3D();
+    this._lookAtTarget.position.set(0, 0, -1.0); // 카메라 앞 1m 기준 시선 정렬
     this._camera.add(this._lookAtTarget);
     this._scene.add(this._camera);
 
     // 4. 마우스 이동 감지
     window.addEventListener("mousemove", this._onMouseMove, { passive: true });
     this._canvas.addEventListener("pointerdown", this._onPointerDown);
+
+    // 5. 렌더 루프 즉시 시작 (빈 프레임 대기 없이 렌더러 가동)
+    this._startLoop();
   }
 
   private _onMouseMove = (e: MouseEvent) => {
@@ -207,44 +211,78 @@ export class DshAvatarRuntime {
   }
 
   /**
-   * VRM 모델 및 애니메이션 로드 (T-포즈 0초 차단)
+   * VRM 모델 및 애니메이션 로드 (병렬 다운로드 + 백안 방지 머티리얼 안정화)
    */
   public async loadVrm(url: string, vrmaUrl: string = buildUrl("/idle_loop.vrma")) {
     if (this._disposed) return;
     const gltfLoader = new GLTFLoader();
     gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
 
-    const gltf = await gltfLoader.loadAsync(url);
+    // ★ 성능 최적화: 24MB 대용량 VRM과 애니메이션 VRMA를 병렬로 즉시 요청 (대기 시간 대폭 단축)
+    const [gltf, vrma] = await Promise.all([
+      gltfLoader.loadAsync(url),
+      loadVRMAnimation(vrmaUrl).catch((err) => {
+        console.warn("[DshAvatar] VRMA 비동기 로드 경고 (기본 모션 대체):", err);
+        return null;
+      }),
+    ]);
     if (this._disposed) return;
 
     const vrm = (this._vrm = gltf.userData.vrm);
     if (!vrm) return;
 
     VRMUtils.rotateVRM0(vrm);
+
+    // ★ 백안(흰 눈) 및 알파 블렌딩 오류 원천 차단:
+    // EyeIris / EyeHighlight 에 polygonOffset 적용하여 EyeWhite(흰자위) 위에 항상 정확히 렌더링 보장
     vrm.scene.traverse((obj: any) => {
       obj.frustumCulled = false;
-      // 투명 머티리얼 안정화
       if (obj.isMesh && obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const mat of mats) {
           const n = mat.name || "";
-          if (n.includes("EyeIris") || n.includes("EyeHighlight") || n.includes("FaceBrow") || n.includes("FaceEyeline") || n.includes("FaceEyelash")) {
+          if (n.includes("EyeIris") || n.includes("EyeHighlight")) {
             mat.depthWrite = false;
+            mat.depthTest = true;
+            mat.polygonOffset = true;
+            mat.polygonOffsetFactor = -1.0;
+            mat.polygonOffsetUnits = -4.0;
+          } else if (n.includes("FaceBrow") || n.includes("FaceEyeline") || n.includes("FaceEyelash")) {
+            mat.depthWrite = false;
+            mat.depthTest = true;
+            mat.polygonOffset = true;
+            mat.polygonOffsetFactor = -1.5;
+            mat.polygonOffsetUnits = -4.0;
+          } else if (n.includes("EyeWhite")) {
+            mat.depthWrite = true;
             mat.depthTest = true;
           }
         }
       }
     });
 
+    // Three-VRM 기본 expressionManager 간섭 차단
+    if (vrm.expressionManager) {
+      try {
+        const presets = ["happy", "angry", "sad", "relaxed", "surprised", "blink", "blinkLeft", "blinkRight", "neutral"];
+        for (const p of presets) {
+          vrm.expressionManager.setValue(p as any, 0);
+        }
+      } catch (_) {}
+    }
+
     // T-포즈 숨김
     vrm.scene.visible = false;
     this._scene.add(vrm.scene);
 
+    // 안구 LookAt 각도 제한 (치켜뜸 및 흰자위 롤링 방지)
     if (vrm.lookAt) {
       vrm.lookAt.target = this._lookAtTarget;
       vrm.lookAt.autoUpdate = true;
-      if (vrm.lookAt.rangeMapHorizontalInner) vrm.lookAt.rangeMapHorizontalInner.outputScale = 4.5;
-      if (vrm.lookAt.rangeMapHorizontalOuter) vrm.lookAt.rangeMapHorizontalOuter.outputScale = 4.5;
+      if (vrm.lookAt.rangeMapHorizontalInner) vrm.lookAt.rangeMapHorizontalInner.outputScale = 4.0;
+      if (vrm.lookAt.rangeMapHorizontalOuter) vrm.lookAt.rangeMapHorizontalOuter.outputScale = 4.0;
+      if (vrm.lookAt.rangeMapVerticalUp) vrm.lookAt.rangeMapVerticalUp.outputScale = 3.5;
+      if (vrm.lookAt.rangeMapVerticalDown) vrm.lookAt.rangeMapVerticalDown.outputScale = 3.5;
     }
 
     this._getBone = (name: string) => vrm.humanoid?.getNormalizedBoneNode(name as any) || null;
@@ -256,6 +294,10 @@ export class DshAvatarRuntime {
         this._morphMeshes.push(obj);
       }
     });
+
+    // 홍채 숨김 모프 강제 0 초기화
+    this._setMorph("Fcl_EYE_Iris_Hide", 0);
+    this._setMorph("Fcl_EYE_Highlight_Hide", 0);
 
     // 3D 볼터치 홍조 스프라이트 생성
     const headRaw = this._getBone("head");
@@ -292,22 +334,20 @@ export class DshAvatarRuntime {
     this._camera.position.set(headWPos.x, baseCamY, headWPos.z + baseCamZ);
     this._camera.lookAt(headWPos.x, midY, headWPos.z);
 
-    // 애니메이션 로드 및 첫 프레임 계산
+    // 애니메이션 첫 프레임 계산
     this._mixer = new THREE.AnimationMixer(vrm.scene);
-    try {
-      const vrma = await loadVRMAnimation(vrmaUrl);
-      if (vrma && !this._disposed) {
+    if (vrma && !this._disposed) {
+      try {
         const clip = vrma.createAnimationClip(vrm);
         this._mixer.clipAction(clip).play();
         this._mixer.update(0.016);
         vrm.update(0.016);
+      } catch (e) {
+        console.warn("[DshAvatar] Clip binding warning:", e);
       }
-    } catch (e) {
-      console.warn("[DshAvatar] VRMA load failed:", e);
     }
 
-    // ★ 핵심 수정: 애니메이션이 적용되어 양팔을 자연스럽게 내린 휴식 자세에서 restQuats 캡처! ★
-    // (T-포즈 십자가 상태에서 캡처하지 않으므로 프레임 사이사이 십자가 깜빡임 원천 소멸)
+    // 휴식 자세 restQuats 캡처
     const BONE_NAMES = [
       "hips", "spine", "chest", "upperChest", "neck", "head", "leftEye", "rightEye",
       "leftShoulder", "rightShoulder", "leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm", "leftHand", "rightHand",
@@ -326,13 +366,12 @@ export class DshAvatarRuntime {
       this.speak("hello", 4000);
       this.play("wave", 3600);
     }, 400);
-
-    // 렌더 루프 시작
-    this._startLoop();
   }
 
   private _setMorph(name: string, val: number) {
-    if (name === "Fcl_EYE_Iris_Hide" || name === "Fcl_EYE_Highlight_Hide") return;
+    if (name === "Fcl_EYE_Iris_Hide" || name === "Fcl_EYE_Highlight_Hide") {
+      val = 0;
+    }
     for (const m of this._morphMeshes) {
       const dict = (m as any).morphTargetDictionary;
       const influences = (m as any).morphTargetInfluences;
@@ -612,6 +651,12 @@ export class DshAvatarRuntime {
     this._lastT = now;
     const T = now / 1000;
 
+    // 모델 로딩 완료 전에는 빈 씬을 정상 렌더링하고 대기
+    if (!this._vrm) {
+      this._renderer.render(this._scene, this._camera);
+      return;
+    }
+
     const talking = this._bubble.style.opacity === "1";
 
     // 1. 에너지 및 시선 목표 계산
@@ -890,7 +935,7 @@ export class DshAvatarRuntime {
     const smileMth = clamp(baseSmile + smile * 0.5 + wHeart * 0.5 + wBlush * 0.3 + wSmug * 0.6, 0, 0.9) * (1 - openNow * 0.55);
     addM("Fcl_MTH_Fun", smileMth);
 
-    // 윙크 vs 눈깜빡임
+    // 윙크 vs 눈깜빡임 (버텍스 찢어짐 및 백안 원천 차단)
     const isWinking = winkRAdd > 0.05 || winkLAdd > 0.05;
     if (isWinking) {
       if (winkRAdd > 0.05) {
@@ -903,17 +948,17 @@ export class DshAvatarRuntime {
       }
       addM("Fcl_BRW_Joy", Math.max(winkRAdd, winkLAdd) * 0.5);
     } else {
-      const joyEye = clamp(eyeClose + wSquint + wHeart * 0.65, 0, 1);
+      const joyEye = clamp(eyeClose + wSquint + wHeart * 0.65, 0, 0.85);
       addM("Fcl_EYE_Joy", joyEye);
       addM("Fcl_EYE_Close", clamp(blinkClose * (1 - joyEye), 0, 1));
       if (isQueen) {
-        addM("Fcl_EYE_Angry", 0.25 * (1 - joyEye));
+        addM("Fcl_EYE_Angry", 0.16 * (1 - joyEye));
         addM("Fcl_BRW_Angry", 0.22 * (1 - joyEye));
       } else if (this._speechStyle === "tsundere") {
-        addM("Fcl_EYE_Angry", 0.12 * (1 - joyEye));
+        addM("Fcl_EYE_Angry", 0.10 * (1 - joyEye));
         addM("Fcl_BRW_Angry", 0.16 * (1 - joyEye));
       }
-      addM("Fcl_EYE_Fun", clamp((smile * 0.35 + eyeSmileAdd + wBlush * 0.35) * (1 - joyEye) * (1 - blinkClose), 0, 0.85));
+      addM("Fcl_EYE_Fun", clamp((smile * 0.35 + eyeSmileAdd + wBlush * 0.35) * (1 - joyEye) * (1 - blinkClose), 0, 0.75));
     }
 
     this._applySmoothMorphs(m, dt);
