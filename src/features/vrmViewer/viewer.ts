@@ -69,6 +69,9 @@ export class Viewer {
       this._scene.add(this.model.vrm.scene);
       console.log("[Viewer] VRM 씬에 추가 완료, 씬 자식 수:", this._scene.children.length);
 
+      // VRM 씬 추가 즉시 상반신 황금비율 구도로 카메라 0.01초 즉각 정렬 (애니메이션 대기 중 다리만 보이는 현상 완전 차단)
+      this.resetCamera();
+
       const vrma = await loadVRMAnimation(buildUrl("/idle_loop.vrma"));
       if (vrma) {
         this.model.loadAnimation(vrma);
@@ -150,16 +153,17 @@ export class Viewer {
     this._renderer.setSize(width, height);
     this._renderer.setPixelRatio(window.devicePixelRatio);
 
-    // camera
+    // camera (DSH 1:1 아이레벨 상반신 초기 뷰포트)
     console.log(`[Viewer] 캔버스 초기 크기: ${width}x${height}, aspect: ${width / height}`);
     this._camera = new THREE.PerspectiveCamera(20.0, width / height, 0.1, 20.0);
-    this._camera.position.set(0, 1.15, 2.05);
+    this._camera.position.set(0, 1.25, 1.84);
 
-    // camera controls
+    // camera controls (초기 타깃을 바닥 0,0,0이 아니라 상반신 1.18로 지정하여 다리만 보이는 현상 방지)
     this._cameraControls = new OrbitControls(
       this._camera,
       this._renderer.domElement
     );
+    this._cameraControls.target.set(0, 1.18, 0);
     this._cameraControls.screenSpacePanning = true;
     this._cameraControls.enabled = !this.isControlsLocked;
     this._cameraControls.update();
