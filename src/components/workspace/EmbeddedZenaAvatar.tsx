@@ -98,73 +98,72 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
 
   const rightOffset = isCanvasOpen ? canvasWidth + 4 : 0;
 
-  if (isMinimized) {
-    return (
-      <button
-        type="button"
-        onClick={() => setIsMinimized(false)}
-        style={{
-          right: `${rightOffset + 12}px`,
-          bottom: "70px",
-          transition: "right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-        }}
-        className="fixed z-40 px-3 py-2 rounded-full border border-[var(--dsc-pink,#ff8fbd)]/60 bg-[var(--dsh-panel-bg,#161622)] text-white text-xs font-bold shadow-[0_0_16px_rgba(255,143,189,0.35)] flex items-center gap-2 hover:scale-105 active:scale-95 backdrop-blur-xl"
-        title="제나 3D 아바타 다시 열기"
-      >
-        <span className="w-2 h-2 rounded-full bg-[var(--dsc-pink,#ff8fbd)] animate-ping" />
-        <span>💎 ZENA 아바타 열기</span>
-      </button>
-    );
-  }
-
   return (
-    <div
-      style={{
-        right: `${rightOffset}px`,
-        bottom: "58px",
-        transition: "right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-      }}
-      className="fixed z-40 pointer-events-none select-none"
-    >
-      <div className="relative w-[320px] h-[320px] pointer-events-auto group">
-        {/* 우측 상단 최소화 버튼 */}
-        <div className="absolute top-1 right-2 opacity-0 group-hover:opacity-100 transition-opacity z-40 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setIsMinimized(true)}
-            className="w-6 h-6 rounded-full bg-black/60 hover:bg-black/90 text-white/80 hover:text-white flex items-center justify-center text-[10px] border border-white/20 backdrop-blur-md shadow-md"
-            title="아바타 최소화"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* 로딩 인디케이터 (15초 멍때림 방지: 은은한 핑크 네온 링 & 배지) */}
-        {!isLoaded && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none z-30 transition-opacity duration-300">
-            <div className="relative w-12 h-12 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full border-2 border-[var(--dsc-pink,#ff8fbd)]/30 border-t-[var(--dsc-pink,#ff8fbd)] animate-spin" />
-              <div className="w-2 h-2 rounded-full bg-[var(--dsc-pink,#ff8fbd)] animate-ping" />
-            </div>
-            <div className="mt-3 px-2.5 py-1 rounded-full bg-black/60 border border-[var(--dsc-pink,#ff8fbd)]/40 text-[11px] font-semibold text-pink-200/90 shadow-lg backdrop-blur-sm">
-              ✨ 제나 동기화 중...
-            </div>
-          </div>
-        )}
-
-        {/* DshAvatarRuntime 컨테이너 (로딩 완료 시 부드러운 페이드인) */}
-        <div
-          ref={containerRef}
+    <>
+      {/* 1. 최소화 시 표시되는 플로팅 복원 버튼 */}
+      {isMinimized && (
+        <button
+          type="button"
+          onClick={() => setIsMinimized(false)}
           style={{
-            opacity: isLoaded ? 1 : 0,
-            transition: "opacity 0.35s ease-out",
+            right: `${rightOffset + 12}px`,
+            bottom: "70px",
+            transition: "right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
           }}
-          className="w-full h-full relative"
-        />
+          className="fixed z-40 px-3 py-2 rounded-full border border-[var(--dsc-pink,#ff8fbd)]/60 bg-[var(--dsh-panel-bg,#161622)] text-white text-xs font-bold shadow-[0_0_16px_rgba(255,143,189,0.35)] flex items-center gap-2 hover:scale-105 active:scale-95 backdrop-blur-xl pointer-events-auto"
+          title="제나 3D 아바타 다시 열기"
+        >
+          <span className="w-2 h-2 rounded-full bg-[var(--dsc-pink,#ff8fbd)] animate-ping" />
+          <span>💎 ZENA 아바타 열기</span>
+        </button>
+      )}
 
-        {/* 바닥 은은한 그림자 (우측 밀착된 아바타 발 아래 정확히 정렬) */}
-        <div className="absolute bottom-1 right-2 w-32 h-3.5 bg-black/35 rounded-full blur-sm pointer-events-none -z-10" />
+      {/* 2. DshAvatarRuntime 컨테이너 (DOM 언마운트 없이 가시성 토글하여 0초 즉시 복구) */}
+      <div
+        style={{
+          right: `${rightOffset}px`,
+          bottom: "58px",
+          transition: "right 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease-out, transform 0.25s ease-out",
+          transform: isMinimized ? "scale(0.85) translateY(24px)" : "scale(1) translateY(0)",
+          opacity: isMinimized ? 0 : isLoaded ? 1 : 0,
+          pointerEvents: isMinimized ? "none" : "auto",
+          visibility: isMinimized ? "hidden" : "visible",
+        }}
+        className="fixed z-40 select-none"
+      >
+        <div className="relative w-[320px] h-[320px] pointer-events-auto group">
+          {/* 우측 상단 최소화 버튼 */}
+          <div className="absolute top-1 right-2 opacity-0 group-hover:opacity-100 transition-opacity z-40 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setIsMinimized(true)}
+              className="w-6 h-6 rounded-full bg-black/60 hover:bg-black/90 text-white/80 hover:text-white flex items-center justify-center text-[10px] border border-white/20 backdrop-blur-md shadow-md cursor-pointer"
+              title="아바타 최소화"
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* 로딩 인디케이터 (15초 멍때림 방지: 은은한 핑크 네온 링 & 배지) */}
+          {!isLoaded && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none z-30 transition-opacity duration-300">
+              <div className="relative w-12 h-12 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-full border-2 border-[var(--dsc-pink,#ff8fbd)]/30 border-t-[var(--dsc-pink,#ff8fbd)] animate-spin" />
+                <div className="w-2 h-2 rounded-full bg-[var(--dsc-pink,#ff8fbd)] animate-ping" />
+              </div>
+              <div className="mt-3 px-2.5 py-1 rounded-full bg-black/60 border border-[var(--dsc-pink,#ff8fbd)]/40 text-[11px] font-semibold text-pink-200/90 shadow-lg backdrop-blur-sm">
+                ✨ 제나 동기화 중...
+              </div>
+            </div>
+          )}
+
+          {/* DshAvatarRuntime 3D 캔버스 컨테이너 */}
+          <div ref={containerRef} className="w-full h-full relative" />
+
+          {/* 바닥 은은한 그림자 (우측 밀착된 아바타 발 아래 정확히 정렬) */}
+          <div className="absolute bottom-1 right-2 w-32 h-3.5 bg-black/35 rounded-full blur-sm pointer-events-none -z-10" />
+        </div>
       </div>
-    </div>
+    </>
   );
 };
