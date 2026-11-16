@@ -97,6 +97,7 @@ type Props = {
   userName?: string;
   onUpdateUserName?: (name: string) => void;
   tps?: number | null;
+  isLoadingSession?: boolean;
 };
 
 export const ChatTimeline = ({
@@ -113,6 +114,7 @@ export const ChatTimeline = ({
   userName = "ZenAbyss",
   onUpdateUserName,
   tps,
+  isLoadingSession = false,
 }: Props) => {
   const [inputText, setInputText] = useState("");
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
@@ -279,9 +281,19 @@ export const ChatTimeline = ({
       </div>
 
       {/* 2. 대화 메시지 스크롤 영역 (740px 센터링 컨테이너 + 하단 아바타 비간섭 패딩 pb-36) */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6 pb-36 scroll-smooth">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6 pb-36">
         <div className="w-full max-w-[740px] mx-auto flex flex-col gap-5">
-          {messages.length === 0 && !streamingText ? (
+          {isLoadingSession ? (
+            <div className="py-24 flex flex-col items-center justify-center gap-3 animate-fadeIn">
+              <span 
+                className="w-7 h-7 border-2 border-t-transparent rounded-full animate-spin"
+                style={{ borderColor: "var(--zena-pink, #ff5c8a)", borderTopColor: "transparent" }}
+              />
+              <span className="text-xs text-[var(--dsh-text-secondary,#9aa2c2)] font-mono tracking-wider">
+                대화 세션 기록을 불러오는 중...
+              </span>
+            </div>
+          ) : messages.length === 0 && !streamingText ? (
             <div className="py-20 flex flex-col items-center justify-center text-center">
               <div
                 className="w-16 h-16 rounded-[22px] shadow-2xl mb-4 overflow-hidden border border-[var(--dsc-blue-soft,#8fa6ff)]/50 p-1 bg-white/5 backdrop-blur-xl flex items-center justify-center"

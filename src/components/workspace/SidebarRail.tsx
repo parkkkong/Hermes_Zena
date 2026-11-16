@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { WorkspaceTab, Artifact, McpServer, WorkstationWorkflow } from "@/types/workspace";
 
 type SessionMeta = {
@@ -15,6 +15,7 @@ type Props = {
   sessions: SessionMeta[];
   currentSessionId: string | null;
   onSelectSession: (id: string) => void;
+  onPrefetchSession?: (id: string) => void;
   onNewChat: () => void;
   onDeleteSession: (id: string, e: React.MouseEvent) => void;
   models: Array<{ id: string; name: string; description?: string; root?: string }>;
@@ -47,6 +48,7 @@ export const SidebarRail = ({
   sessions,
   currentSessionId,
   onSelectSession,
+  onPrefetchSession,
   onNewChat,
   onDeleteSession,
   models,
@@ -80,8 +82,18 @@ export const SidebarRail = ({
   const [newWfVram, setNewWfVram] = useState("~16GB");
   const [artifactCategory, setArtifactCategory] = useState<"all" | "video" | "image" | "audio" | "code">("all");
 
+  // 세션 ID 기준 중복 방어
+  const uniqueSessions = useMemo(() => {
+    const seen = new Set<string>();
+    return sessions.filter((s) => {
+      if (!s || !s.id || seen.has(s.id)) return false;
+      seen.add(s.id);
+      return true;
+    });
+  }, [sessions]);
+
   const tabItems: Array<{ id: WorkspaceTab; label: string; icon: string; badge?: number | string }> = [
-    { id: "chat", label: "대화 기록", icon: "💬", badge: sessions.length },
+    { id: "chat", label: "대화 기록", icon: "💬", badge: uniqueSessions.length },
     { id: "models", label: "LLM 모델", icon: "🧠", badge: models.length },
     { id: "workflow", label: "5090 워크플로우", icon: "⚡", badge: workflows.filter(w => w.status === "running").length ? "RUN" : undefined },
     { id: "mcp", label: "MCP 서버", icon: "🔌", badge: `${mcpServers.filter(m => m.status === "connected").length}/${mcpServers.length}` },
@@ -209,7 +221,7 @@ export const SidebarRail = ({
                       className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[#9a9ab0]"
                       style={{ borderRadius: "9999px" }}
                     >
-                      {sessions.length}
+                      {uniqueSessions.length}
                     </span>
                   </div>
                   <button
@@ -249,7 +261,7 @@ export const SidebarRail = ({
                 className="flex-1 overflow-y-auto scroll-hidden p-[14px] flex flex-col gap-[10px]"
                 style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
               >
-                {sessions.length === 0 ? (
+                {uniqueSessions.length === 0 ? (
                   <div className="text-center text-[#9a9ab0] text-xs py-10">
                     저장된 대화 세션이 없습니다.
                   </div>
@@ -258,16 +270,19 @@ export const SidebarRail = ({
                     <div className="text-[11px] text-[#9a9ab0] px-1 mb-[-2px] tracking-wider font-mono">
                       최근 대화
                     </div>
-                    {sessions
+                    {uniqueSessions
                       .filter((s) => s.title.toLowerCase().includes(searchQuery.toLowerCase()))
                       .map((s) => {
                         const isCurrent = currentSessionId === s.id;
-                        const formattedDate = new Date(s.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
+                        const formattedDate = s.updated_at 
+                          ? new Date(s.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })
+                          : "방금";
                         return (
                           <div
                             key={s.id}
                             onClick={() => onSelectSession(s.id)}
-                            className={`group p-[14px] rounded-[14px] border cursor-pointer transition-all flex flex-col gap-[6px] ${
+                            onMouseEnter={() => onPrefetchSession?.(s.id)}
+                            className={`group p-[14px] rounded-[14px] border cursor-pointer transition-all active:scale-[0.99] flex flex-col gap-[6px] ${
                               isCurrent
                                 ? "bg-white/[0.06] shadow-lg"
                                 : "bg-[#181824] border-[#2b2b3b] hover:border-white/20 text-white/80"

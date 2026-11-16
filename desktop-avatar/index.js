@@ -15,6 +15,7 @@ app.commandLine.appendSwitch('use-angle', 'd3d11');
 
 let win;
 let workspaceWin = null;
+let isAppQuitting = false;
 let hermesProcess = null;
 let nextProcess = null;
 let rvcProcess = null;
@@ -482,14 +483,16 @@ function scheduleSaveWorkspaceBounds() {
   }, 500);
 }
 
-function openWorkspaceWindow() {
+function openWorkspaceWindow(isPreload = false) {
   if (workspaceWin && !workspaceWin.isDestroyed()) {
-    workspaceWin.show();
-    workspaceWin.focus();
-    // 워크스페이스 활성화 시 아바타 창 자동 숨김 (GPU 0% 완전 절약)
-    if (win && !win.isDestroyed() && win.isVisible()) {
-      win.hide();
-      console.log('[Workspace] 워크스페이스 활성화됨 -> 아바타 창 자동 숨김 (GPU 0% 절약)');
+    if (!isPreload) {
+      workspaceWin.show();
+      workspaceWin.focus();
+      // 워크스페이스 활성화 시 아바타 창 자동 숨김 (GPU 0% 완전 절약)
+      if (win && !win.isDestroyed() && win.isVisible()) {
+        win.hide();
+        console.log('[Workspace] 워크스페이스 활성화됨(0ms 인스턴트 복원) -> 아바타 창 자동 숨김 (GPU 0% 절약)');
+      }
     }
     return;
   }
@@ -513,7 +516,7 @@ function openWorkspaceWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      backgroundThrottling: false,
+      backgroundThrottling: true,
     },
   });
 
@@ -535,14 +538,32 @@ function openWorkspaceWindow() {
   workspaceWin.on('resize', scheduleSaveWorkspaceBounds);
 
   workspaceWin.loadURL(`http://localhost:${NEXT_DEV_PORT}/chat`);
+
+  // [핵심] 창 닫기 시 파괴(destroy)하지 않고 무손실 숨김(hide) 처리 -> 다음 재실행 시 0.000초 즉시 복구!
+  workspaceWin.on('close', (event) => {
+    if (!isAppQuitting) {
+      event.preventDefault();
+      workspaceWin.hide();
+      // 워크스페이스 숨김 -> 아바타 창 즉시 자동 복원
+      if (win && !win.isDestroyed() && !win.isVisible()) {
+        showAndFocusAvatar();
+        console.log('[Workspace] 워크스페이스 창 숨김(hide 유지) -> 아바타 창 자동 복원 (다음 오픈 시 0ms 즉시 실행 준비)');
+      }
+      return false;
+    }
+  });
+
   workspaceWin.once('ready-to-show', () => {
     workspaceWin.setBounds({ x: wX, y: wY, width: wWidth, height: wHeight });
-    workspaceWin.show();
-    workspaceWin.focus();
-    // 워크스페이스 창 열림 -> 아바타 창 자동 숨김 (GPU 0% 완전 절약)
-    if (win && !win.isDestroyed() && win.isVisible()) {
-      win.hide();
-      console.log('[Workspace] 워크스페이스 창 열림 -> 아바타 창 자동 숨김 (GPU 0% 절약)');
+    if (!isPreload) {
+      workspaceWin.show();
+      workspaceWin.focus();
+      if (win && !win.isDestroyed() && win.isVisible()) {
+        win.hide();
+        console.log('[Workspace] 워크스페이스 창 열림 -> 아바타 창 자동 숨김 (GPU 0% 절약)');
+      }
+    } else {
+      console.log('[Workspace] 워크스페이스 백그라운드 프리로드 완료 (0ms 인스턴트 대기 상태)');
     }
   });
 
@@ -564,10 +585,9 @@ function openWorkspaceWindow() {
 
   workspaceWin.on('closed', () => {
     workspaceWin = null;
-    // 워크스페이스 창 닫힘 -> 아바타 창 자동 복원
     if (win && !win.isDestroyed() && !win.isVisible()) {
       showAndFocusAvatar();
-      console.log('[Workspace] 워크스페이스 창 닫힘 -> 아바타 창 자동 복원');
+      console.log('[Workspace] 워크스페이스 창 완전히 종료됨 -> 아바타 창 자동 복원');
     }
   });
 }
@@ -642,6 +662,14 @@ function createWindow() {
     win.show();
     win.focus();
     minimizeConsoleWindow();
+
+    // 아바타 로딩 완료 후 1.5초 뒤 워크스페이스 백그라운드 프리로드 (0초 즉시 오픈 보장)
+    setTimeout(() => {
+      if (!workspaceWin) {
+        console.log('[Workspace] 워크스페이스 백그라운드 프리로드 시작...');
+        openWorkspaceWindow(true);
+      }
+    }, 1500);
 
     // 6초 후 렌더링 상태 캡처
     setTimeout(async () => {
@@ -832,6 +860,10 @@ app.whenReady().then(async () => {
 // 종료 처리
 // ============================================================================
 
+app.on('before-quit', () => {
+  isAppQuitting = true;
+});
+
 app.on('will-quit', () => {
   console.log('\n[Shutdown] ZENA 종료 중...');
   try {
@@ -867,6 +899,14 @@ ipcMain.on('window-maximize', (event) => {
 
 ipcMain.on('window-close', (event) => {
   const targetWin = BrowserWindow.fromWebContents(event.sender);
+  if (targetWin === workspaceWin && !isAppQuitting) {
+    workspaceWin.hide();
+    if (win && !win.isDestroyed() && !win.isVisible()) {
+      showAndFocusAvatar();
+      console.log('[Workspace] IPC window-close -> 워크스페이스 숨김 & 아바타 복원 (0ms 재오픈 대기)');
+    }
+    return;
+  }
   if (targetWin) targetWin.close();
 });
 

@@ -8,16 +8,56 @@ const OUTPUT_DIRS = [
   "\\\\192.168.0.26\\comfy\\output",
 ];
 
-function getValidRootDir(): string | null {
-  for (const dir of OUTPUT_DIRS) {
-    try {
-      if (fs.existsSync(dir)) {
-        return dir;
+let cachedRootDir: string | null = null;
+let lastCheckTime = 0;
+const CHECK_INTERVAL_MS = 20000; // 20초 동안 확인 결과 캐시 재사용
+
+async function checkDirAccessible(dirPath: string, timeoutMs = 300): Promise<boolean> {
+  return new Promise((resolve) => {
+    let finished = false;
+    const timer = setTimeout(() => {
+      if (!finished) {
+        finished = true;
+        resolve(false);
       }
-    } catch {
-      // Ignore network path timeout/error
+    }, timeoutMs);
+
+    fs.promises.access(dirPath, fs.constants.R_OK)
+      .then(() => {
+        if (!finished) {
+          finished = true;
+          clearTimeout(timer);
+          resolve(true);
+        }
+      })
+      .catch(() => {
+        if (!finished) {
+          finished = true;
+          clearTimeout(timer);
+          resolve(false);
+        }
+      });
+  });
+}
+
+async function getValidRootDir(): Promise<string | null> {
+  const now = Date.now();
+  // 20초 이내면 이전 검사 결과 즉각 반환 (0ms 블로킹 방지)
+  if (now - lastCheckTime < CHECK_INTERVAL_MS) {
+    return cachedRootDir;
+  }
+
+  for (const dir of OUTPUT_DIRS) {
+    const ok = await checkDirAccessible(dir, 300);
+    if (ok) {
+      cachedRootDir = dir;
+      lastCheckTime = Date.now();
+      return dir;
     }
   }
+
+  cachedRootDir = null;
+  lastCheckTime = Date.now();
   return null;
 }
 
@@ -46,7 +86,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const rootDir = getValidRootDir();
+  const rootDir = await getValidRootDir();
   if (!rootDir) {
     return res.status(200).json({
       available: false,

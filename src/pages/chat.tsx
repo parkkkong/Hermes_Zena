@@ -36,6 +36,9 @@ export default function ChatWorkspacePage() {
 
   // 대화 및 세션 상태
   const [messages, setMessages] = useState<Message[]>([]);
+  const messagesRef = useRef<Message[]>([]);
+  const sessionCacheRef = useRef<Map<string, Message[]>>(new Map());
+  const [isLoadingSession, setIsLoadingSession] = useState(false);
   const [sessions, setSessions] = useState<any[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const currentSessionIdRef = useRef<string | null>(null);
@@ -44,6 +47,13 @@ export default function ChatWorkspacePage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [isBodySynced, setIsBodySynced] = useState(false);
   const [currentTps, setCurrentTps] = useState<number | null>(null);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+    if (currentSessionIdRef.current && messages.length > 0) {
+      sessionCacheRef.current.set(currentSessionIdRef.current, messages);
+    }
+  }, [messages]);
 
   // 3D 제나 아바타 표시 토글 상태 (로컬 스토리지 유지)
   const [isAvatarVisible, setIsAvatarVisible] = useState(true);
@@ -392,31 +402,76 @@ if __name__ == "__main__":
   const busRef = useRef<BroadcastChannel | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  // 세션 목록 로드
+  // 세션 백그라운드 프리패치 (마우스 호버 또는 초기 로딩 시 0ms 즉각 캐싱 & Next.js 컴파일 프리워밍)
+  const prefetchSession = useCallback(async (id: string) => {
+    if (!id || sessionCacheRef.current.has(id)) return;
+    try {
+      const res = await fetch(`/api/sessions/${id}`);
+      if (res.ok) {
+        const data = await res.json();
+        const parsed: Message[] = Array.isArray(data.messages)
+          ? data.messages
+          : JSON.parse(data.messages || "[]");
+        sessionCacheRef.current.set(id, parsed);
+      }
+    } catch {
+      // 백그라운드 프리패치는 실패해도 조용히 무시
+    }
+  }, []);
+
+  // 세션 목록 로드 (로드 완료 즉시 최신 3개 세션을 백그라운드 프리패치하여 0초 반응 보장)
   const fetchSessions = useCallback(async () => {
     try {
       const res = await fetch("/api/sessions");
       if (res.ok) {
         const data = await res.json();
-        setSessions(data.sessions || []);
+        const list = data.sessions || [];
+        setSessions(list);
+
+        // 상위 3개 세션을 백그라운드에서 미리 찔러서 Next.js 동적 라우트를 즉시 프리워밍(Pre-warm)하고 캐싱!
+        list.slice(0, 3).forEach((s: any) => {
+          if (s && s.id) {
+            prefetchSession(s.id);
+          }
+        });
       }
     } catch (e) {
       console.error("세션 목록 로드 실패:", e);
     }
-  }, []);
+  }, [prefetchSession]);
 
-  // 세션 로드
+  // 세션 로드 (인메모리 캐시 0ms 즉시 표시 + 백그라운드 동기화)
   const loadSession = useCallback(async (id: string) => {
+    if (currentSessionIdRef.current === id) return;
+    setCurrentSessionId(id);
+    currentSessionIdRef.current = id;
+    setStreamingText("");
+
+    // 1. 캐시에 이미 존재하면 네트워크 대기 0ms 만에 즉시 렌더링!
+    if (sessionCacheRef.current.has(id)) {
+      const cached = sessionCacheRef.current.get(id)!;
+      setMessages(cached);
+      setIsLoadingSession(false);
+      busRef.current?.postMessage({
+        type: "SYNC_CHAT_LOG",
+        messages: cached,
+        sessionId: id,
+      } as ZenaBusEvent);
+    } else {
+      setIsLoadingSession(true);
+    }
+
+    // 2. 백그라운드 최신 데이터 패치
     try {
       const res = await fetch(`/api/sessions/${id}`);
       if (res.ok) {
         const data = await res.json();
-        const parsed = Array.isArray(data.messages)
+        const parsed: Message[] = Array.isArray(data.messages)
           ? data.messages
           : JSON.parse(data.messages || "[]");
+
+        sessionCacheRef.current.set(id, parsed);
         setMessages(parsed);
-        setCurrentSessionId(id);
-        currentSessionIdRef.current = id;
         busRef.current?.postMessage({
           type: "SYNC_CHAT_LOG",
           messages: parsed,
@@ -425,6 +480,8 @@ if __name__ == "__main__":
       }
     } catch (e) {
       console.error("세션 상세 로드 실패:", e);
+    } finally {
+      setIsLoadingSession(false);
     }
   }, []);
 
@@ -464,31 +521,43 @@ if __name__ == "__main__":
     }
   }, []);
 
-  // 새 대화 (현재 대화가 있으면 자동 SQLite 보관 후 초기화)
-  const handleNewChat = async () => {
-    if (messages.length > 0) {
-      try {
-        await fetch("/api/sessions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages }),
-        });
-        fetchSessions();
-      } catch (e) {
-        console.error("세션 저장 실패:", e);
-      }
-    }
+  // 새 대화 (0ms 즉시 화면 초기화 & 백그라운드 무손실 자동 저장)
+  const handleNewChat = useCallback(() => {
+    const currentMsgs = messagesRef.current;
+    const prevSessionId = currentSessionIdRef.current;
+
+    // 1. 화면 즉시 0ms 초기화 (사용자 체감 지연 0)
     setMessages([]);
     setCurrentSessionId(null);
     currentSessionIdRef.current = null;
     setStreamingText("");
     setActiveArtifact(null);
+
     busRef.current?.postMessage({
       type: "SYNC_CHAT_LOG",
       messages: [],
       sessionId: undefined,
     } as ZenaBusEvent);
-  };
+
+    // 2. 이전 대화가 있고 변경 사항이 있다면 백그라운드에서 비동기 저장
+    if (currentMsgs.length > 0) {
+      const existingSession = sessionsRef.current.find((s) => s.id === prevSessionId);
+      const title = existingSession?.title;
+      const targetId = prevSessionId || `session_${Date.now()}`;
+
+      fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: targetId,
+          title: title,
+          messages: currentMsgs,
+        }),
+      })
+        .then(() => fetchSessions())
+        .catch((e) => console.error("새 대화 백그라운드 세션 보관 실패:", e));
+    }
+  }, [fetchSessions]);
 
   // 워크플로우 론칭 (5090 Runner API 호출 및 실시간 도커 로그 캔버스 연동)
   const handleTriggerWorkflow = async (id: string) => {
@@ -572,6 +641,12 @@ if __name__ == "__main__":
     const updatedMessages = [...messages, userMsg];
     setMessages(updatedMessages);
 
+    const activeSessionId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
+    if (!currentSessionIdRef.current) {
+      setCurrentSessionId(activeSessionId);
+      currentSessionIdRef.current = activeSessionId;
+    }
+
     // 2. 미들웨어: 노드 구조 최적화 프롬프트 생성
     const optimized = optimizePrompt(cleanPrompt, taskType);
     const isVideo = taskType === "video";
@@ -631,6 +706,10 @@ if __name__ == "__main__":
 
       // 세션 DB 저장
       const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
+      if (!currentSessionIdRef.current) {
+        setCurrentSessionId(sessId);
+        currentSessionIdRef.current = sessId;
+      }
       await fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -639,9 +718,7 @@ if __name__ == "__main__":
           messages: allMessages,
         }),
       });
-      setCurrentSessionId(sessId);
-      currentSessionIdRef.current = sessId;
-      await fetchSessions();
+      fetchSessions();
 
       // 우측 아티팩트 캔버스 자동 오픈 및 방금 생성된 아티팩트 선택
       setIsCanvasOpen(true);
@@ -705,6 +782,12 @@ if __name__ == "__main__":
     setStreamingText("");
     setCurrentTps(null);
 
+    // [핵심] 첫 메시지 전송 시점에 세션 ID를 즉시 확정하여 이후 모든 턴에서 100% 동일 세션으로 누적 유지!
+    const activeSessionId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
+    if (!currentSessionIdRef.current) {
+      setCurrentSessionId(activeSessionId);
+      currentSessionIdRef.current = activeSessionId;
+    }
 
     // 1. 만약 3D 위젯이 연결되어 있다면 BroadcastChannel로 리더에게 위임
     if (isBodySynced && busRef.current) {
@@ -713,7 +796,7 @@ if __name__ == "__main__":
         text: text,
         model: selectedModel,
         messages: updatedMessages,
-        sessionId: currentSessionIdRef.current || currentSessionId || undefined,
+        sessionId: activeSessionId,
       } as ZenaBusEvent);
       return;
     }
@@ -784,8 +867,12 @@ if __name__ == "__main__":
 
 
 
-      // 세션 DB 자동 저장 (이전 대화 세션에 이어서 저장)
+      // 세션 DB 저장
       const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
+      if (!currentSessionIdRef.current) {
+        setCurrentSessionId(sessId);
+        currentSessionIdRef.current = sessId;
+      }
       const existingSession = sessionsRef.current.find((s) => s.id === sessId);
       const title = existingSession?.title;
 
@@ -798,9 +885,7 @@ if __name__ == "__main__":
           messages: finalMessages,
         }),
       });
-      setCurrentSessionId(sessId);
-      currentSessionIdRef.current = sessId;
-      await fetchSessions();
+      fetchSessions();
 
       // 코드 블록 감지 시 아티팩트 자동 등록
       const match = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/.exec(fullText);
@@ -1007,38 +1092,39 @@ if __name__ == "__main__":
               setStreamingText("");
               if (data.fullText) {
                 const finalFullText = data.fullText;
+                let finalUpdated: Message[] = [];
                 setMessages((prev) => {
-                  let updated: Message[];
                   const last = prev[prev.length - 1];
                   if (last && last.role === "assistant" && last.content === finalFullText) {
-                    updated = prev;
-                  } else {
-                    updated = [...prev, { role: "assistant", content: finalFullText }];
+                    finalUpdated = prev;
+                    return prev;
                   }
-
-                  // 이전 대화 세션에 이어서 DB 자동 저장
-                  const curSessId = currentSessionIdRef.current || `session_${Date.now()}`;
-                  if (!currentSessionIdRef.current) {
-                    setCurrentSessionId(curSessId);
-                    currentSessionIdRef.current = curSessId;
-                  }
-                  const existingSession = sessionsRef.current.find((s) => s.id === curSessId);
-                  const title = existingSession?.title;
-
-                  fetch("/api/sessions", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      id: curSessId,
-                      title: title,
-                      messages: updated,
-                    }),
-                  })
-                    .then(() => fetchSessions())
-                    .catch((err) => console.error("세션 DB 자동 저장 실패:", err));
-
-                  return updated;
+                  finalUpdated = [...prev, { role: "assistant", content: finalFullText }];
+                  return finalUpdated;
                 });
+
+                // 이전 대화 세션에 이어서 DB 자동 저장 (setMessages 콜백 밖에서 단 1회 안전하게 실행)
+                const curSessId = currentSessionIdRef.current || `session_${Date.now()}`;
+                if (!currentSessionIdRef.current) {
+                  setCurrentSessionId(curSessId);
+                  currentSessionIdRef.current = curSessId;
+                }
+                const existingSession = sessionsRef.current.find((s) => s.id === curSessId);
+                const title = existingSession?.title;
+
+                const msgsToSave = finalUpdated.length > 0 ? finalUpdated : messagesRef.current;
+
+                fetch("/api/sessions", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    id: curSessId,
+                    title: title,
+                    messages: msgsToSave,
+                  }),
+                })
+                  .then(() => fetchSessions())
+                  .catch((err) => console.error("세션 DB 자동 저장 실패:", err));
               }
               break;
 
@@ -1149,6 +1235,7 @@ if __name__ == "__main__":
                   sessions={sessions}
                   currentSessionId={currentSessionId}
                   onSelectSession={loadSession}
+                  onPrefetchSession={prefetchSession}
                   onNewChat={handleNewChat}
                   onDeleteSession={handleDeleteSession}
                   models={models}
@@ -1211,6 +1298,7 @@ if __name__ == "__main__":
                     userName={userName}
                     onUpdateUserName={handleUpdateUserName}
                     tps={currentTps}
+                    isLoadingSession={isLoadingSession}
                   />
                 )}
 

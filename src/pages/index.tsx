@@ -738,13 +738,15 @@ export default function Home() {
   }, [viewer]);
 
   /**
-   * 현재 대화를 SQLite에 저장하고 새 대화를 시작합니다.
+   * 현재 대화를 SQLite에 저장하고 새 대화를 시작합니다 (0ms 즉시 초기화 & 백그라운드 안전 저장).
    */
   const handleSaveAndNewChat = useCallback(async () => {
     handleCancelChat();
+    const prevSessId = currentSessionIdRef.current;
     currentSessionIdRef.current = undefined;
     const currentLog = chatLogRef.current.length > 0 ? chatLogRef.current : chatLog;
-    // 안내 문구 표시 (모델 전환 알림과 동일하게 대화창 자막에 표시 후 자동 페이드아웃)
+
+    // 안내 문구 표시 (대화창 자막에 표시 후 자동 페이드아웃)
     const showNewSessionNotice = () => {
       setAssistantMessage("✨ 대화가 저장되고 새로운 세션이 시작되었습니다");
       setTimeout(() => {
@@ -754,41 +756,27 @@ export default function Home() {
       }, 3000);
     };
 
-    if (currentLog.length === 0) {
-      setChatLog([]);
-      chatLogRef.current = [];
-      showNewSessionNotice();
-      busRef.current?.postMessage({
-        type: "SYNC_CHAT_LOG",
-        messages: [],
-      } as ZenaBusEvent);
-      return;
-    }
+    // 1. 화면 즉시 초기화 (0ms)
+    setChatLog([]);
+    chatLogRef.current = [];
+    showNewSessionNotice();
+    busRef.current?.postMessage({
+      type: "SYNC_CHAT_LOG",
+      messages: [],
+      sessionId: undefined,
+    } as ZenaBusEvent);
 
-    try {
-      await fetch("/api/sessions", {
+    // 2. 대화 기록이 있으면 백그라운드 비동기 저장
+    if (currentLog.length > 0) {
+      const targetId = prevSessId || `session_${Date.now()}`;
+      fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          id: targetId,
           messages: currentLog,
         }),
-      });
-      setChatLog([]);
-      chatLogRef.current = [];
-      showNewSessionNotice();
-      busRef.current?.postMessage({
-        type: "SYNC_CHAT_LOG",
-        messages: [],
-      } as ZenaBusEvent);
-    } catch (e) {
-      console.error("세션 저장 실패:", e);
-      setChatLog([]);
-      chatLogRef.current = [];
-      showNewSessionNotice();
-      busRef.current?.postMessage({
-        type: "SYNC_CHAT_LOG",
-        messages: [],
-      } as ZenaBusEvent);
+      }).catch((e) => console.error("3D 아바타 세션 저장 실패:", e));
     }
   }, [chatLog, handleCancelChat]);
 
@@ -1641,7 +1629,7 @@ export default function Home() {
       channel.close();
       busRef.current = null;
     };
-  }, [chatLog, selectedModel, handleCancelChat]);
+  }, [selectedModel, handleCancelChat]);
 
   const currentModelObj = models.find((m) => m.id === selectedModel);
   const modelDisplayName = currentModelObj

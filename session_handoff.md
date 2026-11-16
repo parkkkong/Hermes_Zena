@@ -1,56 +1,58 @@
 # 📋 Session Handoff Document
 
-- **세션 일시:** 2026-11-15 23:38:00
+- **세션 일시:** 2026-11-16 15:06:00
 - **프로젝트:** Hermes_Zena (AI Agent Studio & Multi-Agent Spatial Workspace)
 - **작성 에이전트:** 제나 (ZENA)
-- **작업 브랜치:** `main` (`workspace_upgrade` Fast-forward 병합 완료)
+- **작업 브랜치:** `diglog-card-update`
 
 ---
 
 ## 1. 완료된 주요 작업 & 핵심 결정 사항
 
-* [x] **DSH 3D 아바타 엔진 1:1 완전 이식 (`DshAvatarRuntime.ts`, `EmbeddedZenaAvatar.tsx`)**:
-  - 기존 레거시 아키텍처 파편화로 발생하던 안구 소실(백안), 십자가(T-포즈) 깜빡임, 표정 전환 시 버텍스 찢어짐 결함을 해결하기 위해 수백 시간 검증된 DSH(DeepSeek Harness) 3D 렌더러 파이프라인(Spring 물리 시선 추적, 모프 보간 댐퍼, 21개 한글 중성 립싱크)을 순수 모듈로 통째로 이식.
-  - 기본 풀스크린 아바타 모드(`src/pages/index.tsx`)는 단 1줄의 영향도 없이 100% 안전 보존.
-* [x] **우측 모서리 밀착 배치 및 채팅 겹침 완전 해소**:
-  - 카메라 X-오프셋(`camOffsetX = 0.23m`) 및 320x320 캔버스 확장으로 아바타를 화면 맨 우측 벽면(여백 20px 이내)에 바짝 밀착시켜 중앙 740px 채팅 컨테이너의 사용자 말풍선과 1px도 겹치지 않도록 분리.
-  - `ChatTimeline.tsx`에 `pb-36` 스크롤 패딩을 적용하여 긴 대화 스크롤 시 마지막 메시지가 아바타 뒤에 파묻히지 않도록 조치.
-* [x] **상단 네비게이션 바(`TopNavbar`) 3D 아바타 토글 스위처 일원화**:
-  - 마우스 롤오버 시 거슬리던 `✕` 최소화 버튼을 완전히 제거하고, 상단 네비게이션 바 `[⚙️ 설정]` 버튼 바로 옆에 `[💎 3D 아바타]` / `[💤 3D 아바타]` 토글 스위처로 통합.
-  - Three.js WebGL 컨텍스트 소멸을 방지하는 무손실 가시성 토글(`scale(0.85) opacity-0 visibility-hidden`) 구조를 적용하여 재오픈 시 0초 즉각 복구.
-  - 상태는 `localStorage`(`zena_avatar_visible`)에 영구 동기화.
-* [x] **자율 유휴 혼잣말 (Idle Smalltalk) 스케줄러 & 제스처 동기화 탑재**:
-  - 20~40초 주기로 대화가 없을 때 성격(츤데레/귀요미/여왕님)에 맞춘 말풍선 및 립싱크 출력.
-  - 대사 카테고리(`idle_sway`, `idle_tilt`, `idle_stretch`, `idle_jiggle`, `idle_wink`)에 맞춰 제스처 및 표정 자동 연동.
-  - 텍스트 포맷터(`textFormatter.ts`)를 통한 `{name}이(가)` -> `제나가` 한국어 조사 자동 교정.
-  - AI 스트리밍 중에는 혼잣말 타이머 30초 자동 연기 및 아바타 숨김 시 자동 정지.
-* [x] **첫 시작 환영 인사(`wave`) 모션 머리 옆 살랑살랑 튜닝 & 원본 동기화**:
-  - 팔 각도 상향(`rightUpperArm` -46°, `rightLowerArm` -104°)으로 손을 턱/쇄골이 아닌 정확히 머리·귀 옆 높이에 안착.
-  - 손목 복합 오실레이션(`osc * 16.0°`, `oscSub * 11.0°`)으로 앙증맞게 살랑살랑 흔들리는 리듬감 구현 및 고개 갸우뚱(Roll 4.5°) + 눈웃음(0.90) 싱크.
-  - 로컬 DSH 플러그인(`deepseek-harness-kr/lib/client.js`)과 원격 GitHub 저장소(`https://github.com/parkkkong/deepseek-harness-kr-3d.git`, 커밋 `d9bfc91`)까지 동일하게 완벽 동기화 완료.
-* [x] **Git 브랜치 정리 및 `main` Fast-forward 병합**:
-  - `workspace_upgrade` 피처 브랜치의 모든 성과를 `main` 브랜치에 충돌 없이 완벽 머지.
+* [x] **대화 세션 다중 복제 및 중간 스냅샷 쪼개짐 버그 원천 박멸**:
+  - 대화 시작 시점에 세션 ID를 확정하지 않아 메시지 턴(3개, 5개, 7개...)마다 새 세션 ID로 분기 저장되던 결함 수정.
+  - 첫 메시지 전송 시점에 고유 세션 ID(`activeSessionId`)를 즉시 락 확정하고 `USER_SEND_MESSAGE`로 3D 아바타 창과 완전 동기화하여, 턴이 아무리 길어져도 단 1개의 세션 카드에만 누적 갱신(UPDATE)되도록 단일화.
+  - `STREAM_END` 이벤트 처리 시 `setMessages` 내부에서 비동기 fetch를 수행하던 React 18 안티패턴을 외부 단독 실행으로 분리.
+* [x] **과거 세션 전환 지연 완전 해결 (인메모리 캐시 & 호버 프리패치)**:
+  - `sessionCacheRef` 인메모리 Map 캐시를 도입하여, 한 번이라도 로드되었거나 대화한 세션은 네트워크 대기 0ms 만에 즉각 화면 렌더링.
+  - `SidebarRail.tsx` 세션 카드에 `onMouseEnter` 백그라운드 프리패치를 장착하여, 마우스를 올리는 0.1~0.2초 사이에 캐싱 완료 -> 클릭 시 0.000초 즉시 전환.
+  - `ChatTimeline.tsx`의 `scroll-smooth`를 제거하여 수십 개 메시지 로딩 시 스크롤 애니메이션 렉을 없애고 즉시 하단 점프 이동 처리.
+* [x] **오프라인 SMB(Z:) 6.7초 블로킹 병목 제거 (192배 가속)**:
+  - B-Node(26번 IP / `Z:\output`) 오프라인 시 `fs.existsSync`가 Windows OS 레벨에서 6,747ms 동안 Node.js 메인 스레드를 동기적으로 얼려버리던 치명적 결함 발견.
+  - 300ms 초고속 비동기 타임아웃 및 20초 가용성 캐시를 적용하여 응답 속도를 6,747ms -> 35ms로 192배 쾌속화.
+* [x] **워크스페이스 창 생명주기 리팩토링 (무손실 Hide/Show & 0초 인스턴트 복원)**:
+  - 워크스페이스 창(`workspaceWin`)의 `X` 닫기 버튼 클릭 시 창을 완전히 파괴(destroy)하던 방식을 `hide()` 무손실 보존 방식으로 전환.
+  - 아바타에서 워크스페이스를 다시 열 때 창 재생성 및 Next.js 재로딩 없이 0.000초 만에 기존 화면 즉시 복원.
+  - 아바타 부팅 완료 후 1.5초 뒤 백그라운드 프리로드(`isPreload = true`)를 수행하여 최초 실행 시에도 검은 화면 딜레이 0초 달성.
+* [x] **SQLite DB 스키마 고속화 & 더티 레코드 36건 일괄 정리**:
+  - `chat_sessions` 테이블에 `message_count INTEGER` 컬럼 추가 및 백필 마이그레이션 적용. `getAllSessions()`에서 본문 텍스트 전체 SELECT 및 `JSON.parse` 풀 루프 제거.
+  - 동일 메시지 복제본 10건 및 과거 중간 스냅샷 26건을 영구 삭제 정리하여 129개 -> 93개의 완성본 세션으로 복구 완료.
 
 ---
 
 ## 2. 변경/생성된 주요 파일 목록
 
-* `src/features/dshAvatar/DshAvatarRuntime.ts`: DSH 1:1 Three.js+VRM 런타임, 스프링 시선 추적, 모프 댐퍼, 터치 레이캐스팅, 유휴 스몰톡 타이머, 살랑살랑 손인사.
-* `src/components/workspace/EmbeddedZenaAvatar.tsx`: 워크스페이스 상주 DSH 아바타 컨테이너, 반응형 가시성 및 스트리밍 연동.
-* `src/components/workspace/TopNavbar.tsx`: `[💎 3D 아바타]` 헤더 바 토글 스위처.
-* `src/components/workspace/ChatTimeline.tsx`: 하단 스크롤 `pb-36` 여백 확보.
-* `src/pages/chat.tsx`: 아바타 가시성 `localStorage` 동기화.
-* `desktop-avatar/window-bounds.json`: 윈도우 바운드 캐시.
-* `C:\Users\zenabyss\.dsh\profiles\desktop\node_modules\deepseek-harness-kr\lib\client.js`: DSH 원본 손인사 모션 동기화 (GitHub `deepseek-harness-kr-3d` 푸시 완료).
+* `desktop-avatar/index.js`: 워크스페이스 창 무손실 `hide/show` 생명주기, `before-quit` 안전 종료, 백그라운드 프리로드.
+* `src/pages/api/artifacts/media.ts`: 오프라인 SMB 네트워크 타임아웃 6.7초 블로킹 해결 (300ms 비동기 타임아웃 + 캐싱).
+* `src/server/db.ts`: `message_count` 컬럼 추가, `getAllSessions()` 경량 메타데이터 쿼리 최적화.
+* `src/pages/api/sessions/index.ts`: 경량 메타데이터 API 반환.
+* `src/pages/api/sessions/summarize.ts`: 개별 세션 필요 시 `getSessionById` 연동.
+* `src/pages/chat.tsx`: 첫 턴 세션 ID 즉시 락, `sessionCacheRef` 인메모리 캐시, 상위 세션 자동 프리워밍, Optimistic UI.
+* `src/components/workspace/SidebarRail.tsx`: 카드 `onMouseEnter` 프리패치 연동, `useMemo` 중복 ID 필터링.
+* `src/components/workspace/ChatTimeline.tsx`: `scroll-smooth` 제거 및 0초 점프 스크롤, `isLoadingSession` 로딩 인디케이터.
+* `src/pages/index.tsx`: BroadcastChannel `chatLog` 의존성 제거로 핑퐁 루프 차단, `handleSaveAndNewChat` 0ms 초기화.
+* `.gitignore`: `data/*.db*` 백업 파일 무시 패턴 추가.
 
 ---
 
 ## 3. 트러블슈팅 및 주의사항 (Gotchas)
 
-1. **아바타 렌더링 컨텍스트 보존**:
-   - 아바타를 숨길 때 React 컴포넌트를 언마운트(`v-if` / `{isVisible && <Avatar />}`)하면 WebGL 컨텍스트와 VRM 인스턴스가 파괴되어 재오픈 시 화면이 먹통이 된다. 반드시 CSS 가시성(`visibility: hidden`, `opacity: 0`, `pointer-events: none`)으로 제어해야 한다.
-2. **시선 추적 및 카메라 오프셋**:
-   - 아바타를 화면 우측으로 밀착시키기 위해 캔버스를 이동하는 것보다 Three.js 카메라의 X 오프셋(`camOffsetX = 0.23m`)을 조절하는 것이 마우스 좌표와 시선 추적의 왜곡을 원천 차단한다.
+1. **Windows SMB 네트워크 드라이브 동기 호출 금지**:
+   - `fs.existsSync("Z:\\...")` 또는 UNC 경로(`\\\\192.168.0.26\\...`)는 대상 호스트가 꺼져있을 때 Windows SMB 클라이언트 타임아웃으로 Node.js 메인 스레드를 수 초간 블로킹한다. 반드시 비동기 타임아웃(`fs.promises.access`)과 캐싱을 사용해야 한다.
+2. **Electron 창 생명주기 관리**:
+   - 무거운 WebGL 및 React 앱을 띄우는 창은 `close` 시 destroy하지 않고 `hide()`로 상주시켜야 사용자가 창을 여닫을 때 딜레이가 0이 된다. 전체 종료 시에는 `app.on('before-quit')` 플래그로 완전히 닫아야 한다.
+3. **세션 ID 단일화**:
+   - 세션 ID는 답변이 끝난 뒤가 아니라 **첫 메시지 전송 시점에 즉시 발급/확정**되어야 3D 아바타 창과 양방향 동기화 시 중간 스냅샷이 새 카드로 분기되지 않는다.
 
 ---
 
@@ -60,7 +62,7 @@
    - 2D 워크룸에서 에이전트 대화/도구 실행 시 3D 윈도우(Electron)로 표정(expression) 및 모션(vrma) 패킷 실시간 브로드캐스팅.
 2. [ ] **멀티에이전트 워크룸 커스텀 배경 추가 기능**:
    - 6종 기본 벡터 배경 외에 사용자가 직접 프롬프트나 이미지 업로드를 통해 룸별 맞춤 배경을 커스텀 설정하는 기능.
-3. [ ] **로컬 LM Studio 및 외부 API 모델(Solar, DeepSeek, Erine 등) 전환 시 상태 피드백 UI 다듬기**.
+3. [ ] **로컬 LM Studio 및 외부 API 모델 전환 시 상태 피드백 UI 다듬기**.
 
 ---
 

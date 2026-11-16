@@ -19,6 +19,7 @@ node_modules/
 .DS_Store
 *.pem
 data/*.db
+data/*.db*
 data/*.db-journal
 desktop-avatar/*.png
 

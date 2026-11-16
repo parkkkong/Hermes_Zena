@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getAllSessions, saveSession, getDb } from "@/server/db";
+import { getAllSessions, getSessionById, saveSession, getDb } from "@/server/db";
 import { generateSessionTitle } from "@/server/summarizer";
 
 const GREETING_STARTS = [
@@ -32,7 +32,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (needsSummarize) {
         let messages: any[] = [];
         try {
-          messages = JSON.parse(session.messages);
+          const detail = getSessionById(session.id);
+          messages = JSON.parse(detail?.messages || "[]");
         } catch {
           messages = [];
         }
