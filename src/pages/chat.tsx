@@ -1291,6 +1291,9 @@ if __name__ == "__main__":
                     onSendMessage={handleSendMessage}
                     onStopStreaming={handleStopStreaming}
                     onOpenArtifact={handleSelectArtifact}
+                    models={models}
+                    selectedModel={selectedModel}
+                    onSelectModel={handleSelectModel}
                     selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
                     isBodySynced={isBodySynced}
                     isTtsEnabled={isTtsEnabled}

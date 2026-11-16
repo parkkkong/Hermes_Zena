@@ -10,6 +10,9 @@ export interface GlobalSettings {
   agentName: string;  // Default: ZENA
   userName: string;   // Default: ZenAbyss
   gpuEndpoint: string; // Default: http://localhost:8000
+  ttsVolume: number;  // Default: 70 (0 ~ 100 %)
+  smalltalkEnabled?: boolean; // Default: true (혼잣말 모드 On/Off)
+  smalltalkInterval?: "frequent" | "rare"; // Default: "frequent" (자주: 20~35초 / 드물게: 1~2분)
 }
 
 export const DEFAULT_SETTINGS: GlobalSettings = {
@@ -19,6 +22,9 @@ export const DEFAULT_SETTINGS: GlobalSettings = {
   agentName: "ZENA",
   userName: "ZenAbyss",
   gpuEndpoint: "http://localhost:8000",
+  ttsVolume: 70,
+  smalltalkEnabled: true,
+  smalltalkInterval: "frequent",
 };
 
 export const COLOR_PRESETS = [
@@ -109,8 +115,14 @@ export function loadGlobalSettings(): GlobalSettings {
     const agentName = localStorage.getItem("zena_agent_name") || DEFAULT_SETTINGS.agentName;
     const userName = localStorage.getItem("zena_user_name") || DEFAULT_SETTINGS.userName;
     const gpuEndpoint = localStorage.getItem("zena_gpu_endpoint") || DEFAULT_SETTINGS.gpuEndpoint;
+    const rawVolume = localStorage.getItem("zena_tts_volume");
+    const ttsVolume = rawVolume !== null ? Math.max(0, Math.min(100, Number(rawVolume))) : DEFAULT_SETTINGS.ttsVolume;
+    const rawSmalltalkEnabled = localStorage.getItem("zena_smalltalk_enabled");
+    const smalltalkEnabled = rawSmalltalkEnabled !== null ? rawSmalltalkEnabled === "true" : (DEFAULT_SETTINGS.smalltalkEnabled ?? true);
+    const rawSmalltalkInterval = localStorage.getItem("zena_smalltalk_interval") as "frequent" | "rare";
+    const smalltalkInterval = (rawSmalltalkInterval === "frequent" || rawSmalltalkInterval === "rare") ? rawSmalltalkInterval : (DEFAULT_SETTINGS.smalltalkInterval ?? "frequent");
 
-    return { themeColor, themeMode, speechStyle, agentName, userName, gpuEndpoint };
+    return { themeColor, themeMode, speechStyle, agentName, userName, gpuEndpoint, ttsVolume, smalltalkEnabled, smalltalkInterval };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -154,6 +166,15 @@ export function saveGlobalSettings(settings: Partial<GlobalSettings>): GlobalSet
     }
     if (settings.gpuEndpoint) {
       localStorage.setItem("zena_gpu_endpoint", updated.gpuEndpoint);
+    }
+    if (settings.ttsVolume !== undefined) {
+      localStorage.setItem("zena_tts_volume", String(updated.ttsVolume));
+    }
+    if (settings.smalltalkEnabled !== undefined) {
+      localStorage.setItem("zena_smalltalk_enabled", String(updated.smalltalkEnabled));
+    }
+    if (settings.smalltalkInterval !== undefined) {
+      localStorage.setItem("zena_smalltalk_interval", updated.smalltalkInterval ?? "frequent");
     }
 
     return updated;

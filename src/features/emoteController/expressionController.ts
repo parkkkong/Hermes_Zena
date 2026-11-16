@@ -46,31 +46,41 @@ export class ExpressionController {
       }
     });
 
-    // Three-VRM 기본 expressionManager의 간섭을 완전히 무력화하여 버텍스 충돌 차단
+    // Three-VRM 기본 expressionManager가 프레임마다 모프 타깃을 0.0으로 리셋(clearAppliedWeight)하는 간섭을 원천 차단
     if (vrm.expressionManager) {
       try {
-        const presets = ["happy", "angry", "sad", "relaxed", "surprised", "blink", "blinkLeft", "blinkRight"];
-        for (const p of presets) {
-          vrm.expressionManager.setValue(p as any, 0);
-        }
+        vrm.expressionManager.update = () => {};
       } catch (_) {}
     }
 
     this.setSpeechStyle("cute");
   }
 
+  private static readonly MORPH_ALIASES: Record<string, string[]> = {
+    Fcl_MTH_A: ["Fcl_MTH_A", "A", "aa", "MTH_A"],
+    Fcl_MTH_I: ["Fcl_MTH_I", "I", "ih", "MTH_I"],
+    Fcl_MTH_U: ["Fcl_MTH_U", "U", "ou", "MTH_U"],
+    Fcl_MTH_E: ["Fcl_MTH_E", "E", "ee", "MTH_E"],
+    Fcl_MTH_O: ["Fcl_MTH_O", "O", "oh", "MTH_O"],
+    Fcl_EYE_Close: ["Fcl_EYE_Close", "Blink", "blink", "EYE_Close"],
+  };
+
   private _setMorph(name: string, val: number) {
     // 백안 유발 및 홍채 숨김 위험 모프 원천 차단
     if (name === "Fcl_EYE_Iris_Hide" || name === "Fcl_EYE_Highlight_Hide") {
       val = 0;
     }
+    const candidates = ExpressionController.MORPH_ALIASES[name] || [name];
     for (const m of this._morphMeshes) {
       const dict = (m as any).morphTargetDictionary;
       const influences = (m as any).morphTargetInfluences;
       if (dict && influences) {
-        const idx = dict[name];
-        if (idx !== undefined) {
-          influences[idx] = val;
+        for (const c of candidates) {
+          const idx = dict[c];
+          if (idx !== undefined) {
+            influences[idx] = val;
+            break;
+          }
         }
       }
     }

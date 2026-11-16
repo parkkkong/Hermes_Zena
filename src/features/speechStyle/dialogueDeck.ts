@@ -46,8 +46,8 @@ export class DialogueDeckManager {
   /**
    * 유휴 대기(Idle) 중 사용할 다양한 스몰톡 대사를 랜덤 카테고리에서 한 줄 추출합니다.
    */
-  public drawIdleSmalltalk(style: SpeechStyle): string | null {
-    // idle_chat 우선, 그 외 대기 관련 대사 카테고리 가중치 추첨
+  public drawIdleSmalltalk(style: SpeechStyle): { line: string; category: string } | null {
+    // idle_chat 우선, 그 외 대기 관련 대사 카테고리 가중치 추첨 (제로투 댄스 포함)
     const IDLE_CATEGORIES = [
       "idle_chat",
       "idle_chat",
@@ -58,10 +58,13 @@ export class DialogueDeckManager {
       "idle_wink",
       "idle_sway",
       "idle_jiggle",
+      "idle_zerotwo",
     ];
     const category =
       IDLE_CATEGORIES[Math.floor(Math.random() * IDLE_CATEGORIES.length)];
-    return this.draw(style, category) || this.draw(style, "idle_chat");
+    const line = this.draw(style, category) || this.draw(style, "idle_chat");
+    if (!line) return null;
+    return { line, category };
   }
 }
 
@@ -72,6 +75,7 @@ export interface ProcessedDialogue {
   rawLine: string;
   cleanText: string;
   expressions: string[];
+  category?: string;
 }
 
 /**
@@ -99,18 +103,29 @@ export function getModeSwitchDialogue(
  */
 export function getIdleSmalltalkDialogue(
   style: SpeechStyle,
-  avatarName: string = "ZENA"
+  avatarName: string = "ZENA",
+  preferredCategory?: string
 ): ProcessedDialogue | null {
-  const rawLine = globalDialogueDeck.drawIdleSmalltalk(style);
-  if (!rawLine) return null;
+  let drawn: { line: string; category: string } | null = null;
+  if (preferredCategory) {
+    const line = globalDialogueDeck.draw(style, preferredCategory);
+    if (line) {
+      drawn = { line, category: preferredCategory };
+    }
+  }
+  if (!drawn) {
+    drawn = globalDialogueDeck.drawIdleSmalltalk(style);
+  }
+  if (!drawn) return null;
 
-  const formatted = formatAvatarText(rawLine, avatarName);
+  const formatted = formatAvatarText(drawn.line, avatarName);
   const { cleanText, expressions } = parseExpressionTags(formatted);
 
   return {
-    rawLine,
+    rawLine: drawn.line,
     cleanText,
     expressions,
+    category: drawn.category,
   };
 }
 

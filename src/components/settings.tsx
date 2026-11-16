@@ -62,6 +62,12 @@ type Props = {
   onTriggerZeroTwo?: (durationMs?: number) => void;
   onTriggerChestWave?: (durationMs?: number) => void;
   onTriggerSexySway?: (durationMs?: number) => void;
+  ttsVolume?: number;
+  onChangeTtsVolume?: (vol: number) => void;
+  smalltalkEnabled?: boolean;
+  onChangeSmalltalkEnabled?: (enabled: boolean) => void;
+  smalltalkInterval?: "frequent" | "rare";
+  onChangeSmalltalkInterval?: (interval: "frequent" | "rare") => void;
 };
 export const Settings = ({
   openAiKey,
@@ -114,6 +120,12 @@ export const Settings = ({
   onTriggerZeroTwo,
   onTriggerChestWave,
   onTriggerSexySway,
+  ttsVolume = 70,
+  onChangeTtsVolume,
+  smalltalkEnabled = true,
+  onChangeSmalltalkEnabled,
+  smalltalkInterval = "frequent",
+  onChangeSmalltalkInterval,
 }: Props) => {
   const [vrmList, setVrmList] = React.useState<Array<{ name: string; url: string; size: number; thumbnailUrl?: string }>>([]);
   const [isLoadingVrms, setIsLoadingVrms] = React.useState(false);
@@ -397,51 +409,6 @@ export const Settings = ({
             </div>
           </div>
 
-
-          {/* 제로투 댄스 모션 제어 */}
-          <div className="my-40">
-            <div className="flex items-center justify-between mb-8">
-              <div className="my-16 typography-20 font-bold text-text1">
-                💃 제로투(Zero Two) 댄스
-              </div>
-              <span className="text-11 px-8 py-2 rounded-full font-bold bg-[#FF617F]/20 text-[#FF617F]">
-                발바닥 접지 고정 IK
-              </span>
-            </div>
-            <div className="p-16 rounded-12 border border-black/10 bg-surface1 flex flex-col md:flex-row md:items-center justify-between gap-16">
-              <div>
-                <div className="font-bold typography-16 text-text1 mb-4">
-                  무결점 제로투 힙스웨이 댄스
-                </div>
-                <div className="typography-14 text-text2">
-                  상체 중심과 골반만 리드미컬하게 흔들며, 팔/어깨와 얼굴은 안정적인 기본 자세를 유지합니다.
-                </div>
-              </div>
-              <div className="flex items-center gap-12 shrink-0">
-                <TextButton onClick={() => onTriggerSexySway?.(2500)}>
-                  좌우 찰랑 스웨이 (2.5초)
-                </TextButton>
-                <TextButton onClick={() => onTriggerChestWave?.(2600)}>
-                  체스트 웨이브 (2.6초)
-                </TextButton>
-                <TextButton onClick={() => onTriggerZeroTwo?.(4200)}>
-                  제로투 댄스 (4.2초)
-                </TextButton>
-                <button
-                  type="button"
-                  onClick={() => onToggleZeroTwo?.(!isZeroTwoActive)}
-                  className={`px-16 py-8 rounded-8 font-bold typography-14 transition-all cursor-pointer ${
-                    isZeroTwoActive
-                      ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
-                      : "bg-black/5 hover:bg-black/10 text-text1 border border-black/10"
-                  }`}
-                >
-                  {isZeroTwoActive ? "상시 댄스 ON" : "상시 댄스 OFF"}
-                </button>
-              </div>
-            </div>
-          </div>
-
           {/* 사용자 지정 프롬프트 (대화창 글자 색상 위쪽) */}
           <div className="my-40">
             <div className="flex items-center justify-between mb-8">
@@ -625,6 +592,82 @@ export const Settings = ({
               </div>
             </div>
           </div>
+
+          {/* 혼잣말 (자율 스몰톡) 모드 및 주기 토글 */}
+          <div className="my-40">
+            <div className="my-16 typography-20 font-bold">
+              혼잣말 (자율 스몰톡)
+            </div>
+            <div className="p-16 rounded-12 border border-black/10 bg-surface1 flex flex-col gap-16">
+              {/* 혼잣말 온/오프 토글 */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-12">
+                <div>
+                  <div className="font-bold typography-16 text-text1 mb-4 flex items-center gap-8">
+                    <span>혼잣말 자율 발화</span>
+                    <span className={`text-xs px-8 py-2 rounded-full font-bold ${
+                      smalltalkEnabled ? "bg-[#FF617F]/15 text-[#FF617F]" : "bg-black/10 text-text2"
+                    }`}>
+                      {smalltalkEnabled ? "ON" : "OFF"}
+                    </span>
+                  </div>
+                  <div className="typography-14 text-text2">
+                    대화가 없을 때 제나가 혼잣말이나 상태를 자율적으로 중얼거립니다 (5초 노출 후 자동 숨김).
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onChangeSmalltalkEnabled?.(!smalltalkEnabled)}
+                  className={`px-16 py-8 rounded-8 font-bold typography-14 transition-all cursor-pointer shrink-0 ${
+                    smalltalkEnabled
+                      ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
+                      : "bg-black/5 hover:bg-black/10 text-text1 border border-black/10"
+                  }`}
+                >
+                  {smalltalkEnabled ? "혼잣말 켜짐 (ON)" : "혼잣말 꺼짐 (OFF)"}
+                </button>
+              </div>
+
+              {/* 혼잣말 주기 (빈도: 자주 / 드물게) 토글 */}
+              <div className={`flex flex-col md:flex-row md:items-center justify-between gap-12 pt-12 border-t border-black/5 transition-opacity ${
+                smalltalkEnabled ? "opacity-100" : "opacity-40 pointer-events-none"
+              }`}>
+                <div>
+                  <div className="font-bold typography-15 text-text1 mb-4">
+                    발화 빈도 (주기)
+                  </div>
+                  <div className="typography-13 text-text2">
+                    {smalltalkInterval === "frequent"
+                      ? "자주 (약 20초 ~ 35초 주기 발화)"
+                      : "드물게 (약 1분 ~ 2분 주기 발화)"}
+                  </div>
+                </div>
+                <div className="flex items-center gap-8 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onChangeSmalltalkInterval?.("frequent")}
+                    className={`px-14 py-8 rounded-8 font-bold typography-13 transition-all cursor-pointer ${
+                      smalltalkInterval === "frequent"
+                        ? "bg-[#FF617F] text-white shadow-sm shadow-[#FF617F]/30"
+                        : "bg-black/5 hover:bg-black/10 text-text2 border border-black/10"
+                    }`}
+                  >
+                    자주 (20~35초)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeSmalltalkInterval?.("rare")}
+                    className={`px-14 py-8 rounded-8 font-bold typography-13 transition-all cursor-pointer ${
+                      smalltalkInterval === "rare"
+                        ? "bg-[#FF617F] text-white shadow-sm shadow-[#FF617F]/30"
+                        : "bg-black/5 hover:bg-black/10 text-text2 border border-black/10"
+                    }`}
+                  >
+                    드물게 (1~2분)
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
               캐릭터 모델
@@ -793,6 +836,32 @@ export const Settings = ({
                 <span>느리게 (-50%)</span>
                 <span>보통 (0%)</span>
                 <span>빠르게 (+50%)</span>
+              </div>
+            </div>
+
+            {/* 음성 출력 볼륨 (Volume) 슬라이더 */}
+            <div className="my-24">
+              <div className="flex justify-between font-bold typography-14 mb-8">
+                <span>음성 볼륨 (TTS Volume - 크기)</span>
+                <span className="text-[#FF617F] font-mono">
+                  {ttsVolume}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={ttsVolume}
+                className="mt-8 mb-8 input-range w-full"
+                onChange={(e) => onChangeTtsVolume?.(Number(e.target.value))}
+              />
+              <div className="flex justify-between text-xs text-text2">
+                <span>음소거 (0%)</span>
+                <span>속삭임 (30%)</span>
+                <span>편안함 (50%)</span>
+                <span>권장 (70%)</span>
+                <span>최대 (100%)</span>
               </div>
             </div>
           </div>

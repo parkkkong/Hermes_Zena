@@ -61,6 +61,12 @@ type Props = {
   onTriggerZeroTwo?: (durationMs?: number) => void;
   onTriggerChestWave?: (durationMs?: number) => void;
   onTriggerSexySway?: (durationMs?: number) => void;
+  ttsVolume?: number;
+  onChangeTtsVolume?: (vol: number) => void;
+  smalltalkEnabled?: boolean;
+  onChangeSmalltalkEnabled?: (enabled: boolean) => void;
+  smalltalkInterval?: "frequent" | "rare";
+  onChangeSmalltalkInterval?: (interval: "frequent" | "rare") => void;
 };
 export const Menu = ({
   openAiKey,
@@ -114,6 +120,12 @@ export const Menu = ({
   onTriggerZeroTwo,
   onTriggerChestWave,
   onTriggerSexySway,
+  ttsVolume = 70,
+  onChangeTtsVolume,
+  smalltalkEnabled = true,
+  onChangeSmalltalkEnabled,
+  smalltalkInterval = "frequent",
+  onChangeSmalltalkInterval,
 }: Props) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showChatLog, setShowChatLog] = useState(false);
@@ -349,6 +361,12 @@ export const Menu = ({
           isZeroTwoActive={isZeroTwoActive}
           onToggleZeroTwo={onToggleZeroTwo}
           onTriggerZeroTwo={onTriggerZeroTwo}
+          ttsVolume={ttsVolume}
+          onChangeTtsVolume={onChangeTtsVolume}
+          smalltalkEnabled={smalltalkEnabled}
+          onChangeSmalltalkEnabled={onChangeSmalltalkEnabled}
+          smalltalkInterval={smalltalkInterval}
+          onChangeSmalltalkInterval={onChangeSmalltalkInterval}
         />
       )}
       <input

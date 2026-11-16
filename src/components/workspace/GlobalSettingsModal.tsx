@@ -49,9 +49,53 @@ export const GlobalSettingsModal: React.FC<Props> = ({
     setSettings((prev) => ({ ...prev, speechStyle: newStyle }));
   };
 
+  const handleVolumeChange = (newVol: number) => {
+    setSettings((prev) => ({ ...prev, ttsVolume: newVol }));
+    saveGlobalSettings({ ttsVolume: newVol });
+    if (typeof window !== "undefined") {
+      try {
+        const channel = new BroadcastChannel("zena_agent_bus");
+        channel.postMessage({ type: "SET_TTS_VOLUME", volume: newVol });
+        channel.close();
+      } catch (_) {}
+    }
+  };
+
+  const handleSmalltalkEnabledChange = (enabled: boolean) => {
+    setSettings((prev) => ({ ...prev, smalltalkEnabled: enabled }));
+    saveGlobalSettings({ smalltalkEnabled: enabled });
+    if (typeof window !== "undefined") {
+      try {
+        const channel = new BroadcastChannel("zena_agent_bus");
+        channel.postMessage({ type: "SET_SMALLTALK", enabled, interval: settings.smalltalkInterval ?? "frequent" });
+        channel.close();
+      } catch (_) {}
+    }
+  };
+
+  const handleSmalltalkIntervalChange = (interval: "frequent" | "rare") => {
+    setSettings((prev) => ({ ...prev, smalltalkInterval: interval }));
+    saveGlobalSettings({ smalltalkInterval: interval });
+    if (typeof window !== "undefined") {
+      try {
+        const channel = new BroadcastChannel("zena_agent_bus");
+        channel.postMessage({ type: "SET_SMALLTALK", enabled: settings.smalltalkEnabled ?? true, interval });
+        channel.close();
+      } catch (_) {}
+    }
+  };
+
   const handleSave = () => {
     const updated = saveGlobalSettings(settings);
     onSettingsSaved?.(updated);
+    if (typeof window !== "undefined") {
+      try {
+        const channel = new BroadcastChannel("zena_agent_bus");
+        channel.postMessage({ type: "SET_TTS_VOLUME", volume: updated.ttsVolume });
+        channel.postMessage({ type: "SET_SMALLTALK", enabled: updated.smalltalkEnabled, interval: updated.smalltalkInterval });
+        channel.close();
+      } catch (_) {}
+    }
     setIsSavedAlert(true);
     setTimeout(() => {
       setIsSavedAlert(false);
@@ -63,6 +107,7 @@ export const GlobalSettingsModal: React.FC<Props> = ({
     const defColor = "#ff5c8a";
     const defMode: ThemeMode = "dsh-dark";
     const defSpeech: SpeechStyle = "tsundere";
+    const defVol = 70;
     setSettings({
       themeColor: defColor,
       themeMode: defMode,
@@ -70,9 +115,11 @@ export const GlobalSettingsModal: React.FC<Props> = ({
       agentName: "ZENA",
       userName: "ZenAbyss",
       gpuEndpoint: "http://localhost:8000",
+      ttsVolume: defVol,
     });
     applyThemeColor(defColor);
     applyThemeMode(defMode);
+    handleVolumeChange(defVol);
   };
 
   return (
@@ -195,6 +242,98 @@ export const GlobalSettingsModal: React.FC<Props> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          <div className="h-[1px] bg-white/10" />
+
+          {/* 섹션 0.6: TTS 음성 출력 볼륨 조절 */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <label className="text-[13px] font-bold text-white flex items-center gap-2">
+                <span>{settings.ttsVolume === 0 ? "🔇" : (settings.ttsVolume ?? 70) <= 50 ? "🔉" : "🔊"}</span>
+                TTS 음성 볼륨 조절
+              </label>
+              <span className="text-[12px] font-mono font-bold px-2.5 py-0.5 rounded border border-[var(--dsc-pink,#ff8fbd)]/40 bg-[var(--dsc-pink,#ff8fbd)]/10 text-[var(--dsc-pink,#ff8fbd)]">
+                {settings.ttsVolume ?? 70}%
+              </span>
+            </div>
+            <p className="text-[11px] text-white/50 leading-relaxed">
+              제나(ZENA)의 음성 TTS 출력 음량을 조절합니다. 0%로 설정하면 음소거됩니다.
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={settings.ttsVolume ?? 70}
+                onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[var(--zena-pink,#ff5c8a)] hover:bg-white/20 transition-all"
+              />
+              <div className="flex justify-between text-[10px] font-mono text-white/40 px-0.5">
+                <span>0% (음소거)</span>
+                <span>30% (속삭임)</span>
+                <span>50% (편안함)</span>
+                <span>70% (권장)</span>
+                <span>100% (최대)</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="h-[1px] bg-white/10" />
+
+          {/* 섹션 0.7: 혼잣말(자율 스몰톡) On/Off 및 주기 토글 */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <label className="text-[13px] font-bold text-white flex items-center gap-2">
+                <span>💭</span> 혼잣말 (자율 스몰톡)
+              </label>
+              <button
+                type="button"
+                onClick={() => handleSmalltalkEnabledChange(!(settings.smalltalkEnabled ?? true))}
+                className={`text-[12px] font-bold px-3 py-1 rounded-full transition-all cursor-pointer ${
+                  (settings.smalltalkEnabled ?? true)
+                    ? "bg-[var(--zena-pink,#ff5c8a)] text-white shadow-sm shadow-[var(--zena-pink,#ff5c8a)]/30"
+                    : "bg-white/10 text-white/40 hover:bg-white/20"
+                }`}
+              >
+                {(settings.smalltalkEnabled ?? true) ? "혼잣말 ON" : "혼잣말 OFF"}
+              </button>
+            </div>
+            <p className="text-[11px] text-white/50 leading-relaxed">
+              사용자 입력이 없을 때 제나가 자율적으로 혼잣말을 하거나 상태를 중얼거립니다.
+            </p>
+
+            {/* 주기 토글 (자주 / 드물게) */}
+            <div className={`flex items-center justify-between pt-1 transition-opacity ${
+              (settings.smalltalkEnabled ?? true) ? "opacity-100" : "opacity-40 pointer-events-none"
+            }`}>
+              <span className="text-[12px] text-white/80 font-medium">발화 빈도 (주기)</span>
+              <div className="flex items-center gap-1.5 p-1 bg-white/5 border border-white/10 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => handleSmalltalkIntervalChange("frequent")}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    (settings.smalltalkInterval ?? "frequent") === "frequent"
+                      ? "bg-[var(--zena-pink,#ff5c8a)] text-white shadow-sm"
+                      : "text-white/60 hover:text-white"
+                  }`}
+                >
+                  자주 (20~35초)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSmalltalkIntervalChange("rare")}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    settings.smalltalkInterval === "rare"
+                      ? "bg-[var(--zena-pink,#ff5c8a)] text-white shadow-sm"
+                      : "text-white/60 hover:text-white"
+                  }`}
+                >
+                  드물게 (1~2분)
+                </button>
+              </div>
             </div>
           </div>
 

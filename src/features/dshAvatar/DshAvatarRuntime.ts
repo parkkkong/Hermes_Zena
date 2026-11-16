@@ -835,15 +835,29 @@ export class DshAvatarRuntime {
       this._nextIdleGesture = now + 10000 + Math.random() * 8000;
     }
 
-    // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 (20~40초 주기 자연스러운 혼잣말 및 표정/제스처 연동)
+    // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 (설정된 혼잣말 모드 및 주기에 맞춰 동작)
+    const isSmalltalkEnabled = typeof window !== "undefined" ? localStorage.getItem("zena_smalltalk_enabled") !== "false" : true;
+    const isRareInterval = typeof window !== "undefined" && localStorage.getItem("zena_smalltalk_interval") === "rare";
+    const baseIdleTime = isRareInterval ? 70000 : 20000;
+    const jitterIdleTime = isRareInterval ? 60000 : 20000;
+
     if (
+      isSmalltalkEnabled &&
       this._isAvatarVisible &&
       now > this._nextIdleSpeech &&
       now >= this._sulkUntil &&
       this._bubble.style.opacity !== "1" &&
       now - this._lastSayAt > 12000
     ) {
-      this._nextIdleSpeech = now + 20000 + Math.random() * 20000;
+      this._nextIdleSpeech = now + baseIdleTime + Math.random() * jitterIdleTime;
+
+      // 10% 확률로 대사 없이 귀엽게 모션만 사뿐하게 수행
+      if (Math.random() < 0.1) {
+        const silentMot = ["sexySway", "jiggle", "tilt", "stretch"][Math.floor(Math.random() * 4)];
+        this.play(silentMot, 2500);
+        this.flashExp(this._speechStyle === "tsundere" ? "winkL" : "winkR", 1800);
+        return;
+      }
 
       // 현재 진행 중인 제스처가 있다면 해당 제스처의 대사를 우선 선택
       let cat = "idle_chat";
@@ -853,13 +867,13 @@ export class DshAvatarRuntime {
       else if (this._gest.name === "stretch") cat = "idle_stretch";
       else if (this._gest.name === "shyCheek") cat = "idle_shy";
       else {
-        const pool = ["idle_chat", "idle_look", "idle_wink", "idle_chat", "idle_sway", "idle_tilt"];
+        const pool = ["idle_chat", "idle_look", "idle_wink", "idle_sway", "idle_tilt", "idle_stretch", "idle_jiggle", "idle_zerotwo"];
         cat = pool[Math.floor(Math.random() * pool.length)];
       }
 
       // 대사 카테고리에 맞는 제스처가 아직 없으면 자연스럽게 함께 연동
       if (!this._gest.name) {
-        if (cat === "idle_sway") this.play("sexySway", 2500);
+        if (cat === "idle_sway" || cat === "idle_zerotwo") this.play("sexySway", 2800);
         else if (cat === "idle_jiggle") this.play("jiggle", 2400);
         else if (cat === "idle_tilt") this.play("tilt", 2500);
         else if (cat === "idle_stretch") this.play("stretch", 3200);
@@ -868,7 +882,7 @@ export class DshAvatarRuntime {
         }
       }
 
-      this.speak(cat, 3800);
+      this.speak(cat, 5000);
     }
 
     // 삐짐(sulk) 각도 보간

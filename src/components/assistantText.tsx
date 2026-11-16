@@ -9,7 +9,8 @@ export const AssistantText = ({
   textSpeed,
   chatBoxOpacity = 1.0,
   chatFadeTimeout = 5,
-  onFadeOut
+  onFadeOut,
+  isSmalltalk = false,
 }: { 
   message: string, 
   textColor: string, 
@@ -18,27 +19,44 @@ export const AssistantText = ({
   textSpeed: number,
   chatBoxOpacity?: number,
   chatFadeTimeout?: number,
-  onFadeOut?: () => void
+  onFadeOut?: () => void,
+  isSmalltalk?: boolean,
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = React.useState(true);
+  const prevMessageRef = useRef<string>("");
 
-  // 투명화 상태 감지 (챗 생성 중이거나 TTS 음성 재생 중에는 항상 대화창 표시)
+  const isMutter = 
+    message.includes("생성 중") ||
+    message.includes("렌더팜") ||
+    message.includes("연산 슬레이브") ||
+    message.includes("생각하고") ||
+    message.includes("추론 중") ||
+    message.includes("준비 중");
+
+  const isHonjatmal = isMutter || isSmalltalk;
+
+  // 투명화 상태 감지 및 대화창 활성화 제어
   useEffect(() => {
+    // 1. 메시지가 없으면 비표시
+    if (!message) {
+      setIsVisible(false);
+      prevMessageRef.current = "";
+      return;
+    }
+
+    // 2. 새 메시지가 들어왔을 때만 즉시 대화창을 활성화 (이미 페이드아웃되었는데 props만 바뀐 경우 재점등 방지)
+    if (prevMessageRef.current !== message) {
+      setIsVisible(true);
+      prevMessageRef.current = message;
+    }
+
+    // 3. 챗 생성 중이거나 TTS 음성 재생 중에는 발화가 끝날 때까지 대화창 계속 표시 유지
     if (isChatProcessing || isSpeaking) {
-      setIsVisible(true);
       return;
     }
 
-    if (!message) return;
-
-    // 대화창 꺼짐 시간이 0이면 대화가 끝나도 꺼지지 않고 상시 유지!
-    if (chatFadeTimeout === 0) {
-      setIsVisible(true);
-      return;
-    }
-
-    // '모델 변경', '5090 생성 중' 등 비동기 작업 및 상태 안내문일 때도 대화창이 꺼지지 않고 항상 표시 유지!
+    // 4. '모델 변경', '5090 생성 중' 등 비동기 작업 및 상태 안내문일 때는 작업 끝날 때까지 상시 유지
     if (
       message.includes("모델 변경") ||
       message.includes("모델 준비") ||
@@ -49,19 +67,29 @@ export const AssistantText = ({
       message.includes("생성 완료") ||
       message.includes("렌더링")
     ) {
-      setIsVisible(true);
       return;
     }
 
-    // 사용자가 설정한 대화창 꺼짐 시간(초 단위) 후 페이드아웃
-    const timeoutDuration = chatFadeTimeout * 1000;
+    // 5. 대화창 유지 시간 결정:
+    //    - 혼잣말(스몰톡 또는 추론 혼잣말)일 경우: 사용자 요청대로 딱 5초(5000ms) 동안만 노출 후 자동 숨김
+    //    - 일반 대화일 경우: 사용자가 설정한 chatFadeTimeout (초 단위) 적용 (0이면 상시 유지)
+    let timeoutDuration: number;
+    if (isHonjatmal) {
+      timeoutDuration = 5000; // 혼잣말은 5초 동안 컴팩트하게 활성화
+    } else {
+      if (chatFadeTimeout === 0) {
+        return; // 0초 설정 시 대화 끝나도 상시 유지
+      }
+      timeoutDuration = chatFadeTimeout * 1000;
+    }
+
     const timeout = setTimeout(() => {
       setIsVisible(false);
       onFadeOut?.();
     }, timeoutDuration);
 
     return () => clearTimeout(timeout);
-  }, [isChatProcessing, isSpeaking, message, textSpeed, chatFadeTimeout, onFadeOut]);
+  }, [isChatProcessing, isSpeaking, message, textSpeed, chatFadeTimeout, onFadeOut, isHonjatmal]);
 
   // 메시지가 업데이트될 때마다 자동으로 스크롤 제어
   useEffect(() => {
@@ -100,14 +128,6 @@ export const AssistantText = ({
     });
   };
 
-  const isMutter = 
-    message.includes("생성 중") ||
-    message.includes("렌더팜") ||
-    message.includes("연산 슬레이브") ||
-    message.includes("생각하고") ||
-    message.includes("추론 중") ||
-    message.includes("준비 중");
-
   return (
     <div 
       className={`w-full transition-all duration-500 ease-in-out ${!isVisible ? 'opacity-0 hover:opacity-100' : 'opacity-100'}`} 
@@ -120,36 +140,27 @@ export const AssistantText = ({
         className="mx-auto max-w-4xl w-full px-16 group pb-4 transition-opacity duration-200"
         style={{ opacity: chatBoxOpacity }}
       >
-        <div className={`backdrop-blur-xl rounded-[20px] shadow-2xl overflow-hidden transition-all duration-500 ${
+        <div className={`backdrop-blur-xl rounded-[20px] shadow-2xl overflow-hidden transition-all duration-500 border-2 border-[#FF617F]/40 shadow-[0_8px_32px_rgba(255,92,138,0.2)] ${
           isMutter
-            ? "dsc-mutter border-2 border-dashed border-[#8fa6ff] bg-[#1d1f27f2]"
-            : "bg-[#FFEDF1]/75 border-2 border-[#FF617F]/40 shadow-[0_8px_32px_rgba(255,92,138,0.2)]"
+            ? "bg-[#1d1f27f2]"
+            : isSmalltalk
+            ? "bg-[#1e1424ee]"
+            : "bg-[#FFEDF1]/75"
         } ${!isVisible ? 'scale-95 blur-sm hover:scale-100 hover:blur-none' : 'scale-100 blur-none'}`}>
-          {/* DSH 스타일 혼잣말 헤더 */}
-          {isMutter && (
-            <div className="px-4 py-1.5 bg-[#8fa6ff]/15 border-b border-[#8fa6ff]/20 flex items-center justify-between text-[11px] font-mono text-[#8fa6ff]">
-              <span className="flex items-center gap-1.5 font-bold">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#8fa6ff] animate-ping" />
-                <span>⚡ 제나의 추론 혼잣말 (Thinking)</span>
-              </span>
-              <span className="text-[10px] opacity-70">5090 B-Node</span>
-            </div>
-          )}
-
           <div 
             ref={scrollRef}
-            className={`px-24 ${isMutter ? 'pt-16 pb-16 h-[130px]' : 'pt-24 pb-20 h-[156px]'} overflow-y-scroll custom-scrollbar`}
+            className="px-24 pt-24 pb-20 h-[156px] overflow-y-scroll custom-scrollbar"
             style={{ pointerEvents: 'auto' }}
           >
             <div 
-              style={{ color: isMutter ? '#c8d2f5' : textColor, userSelect: 'text' }}
-              className={`typography-16 font-bold whitespace-pre-wrap pr-8 text-left ${isMutter ? 'italic tracking-wide leading-relaxed' : ''}`}
+              style={{ color: isMutter ? '#c8d2f5' : isSmalltalk ? '#ffe3ee' : textColor, userSelect: 'text' }}
+              className={`typography-16 font-bold whitespace-pre-wrap pr-8 text-left ${isHonjatmal ? 'italic tracking-wide leading-relaxed' : ''}`}
             >
               {renderMessageWithLinks(message)}
             </div>
           </div>
         </div>
-        {!isVisible && message && (
+        {!isVisible && message && !isHonjatmal && (
           <div className="text-center mt-8 text-[#FF617F]/50 typography-12 font-bold animate-pulse group-hover:hidden">
             마우스를 올리면 대화 내용을 다시 볼 수 있어요
           </div>

@@ -5,14 +5,32 @@ const TIME_DOMAIN_DATA_LENGTH = 2048;
 export class LipSync {
   public readonly audio: AudioContext;
   public readonly analyser: AnalyserNode;
+  public readonly gainNode: GainNode;
   public readonly timeDomainData: Float32Array;
   private currentSource: AudioBufferSourceNode | null = null;
 
   public constructor(audio: AudioContext) {
     this.audio = audio;
 
+    // 볼륨 조절용 GainNode 생성 및 Destination 바인딩
+    this.gainNode = audio.createGain();
+    const savedVol = typeof window !== "undefined" ? localStorage.getItem("zena_tts_volume") : null;
+    const initialVol = savedVol !== null ? Number(savedVol) : 70;
+    this.gainNode.gain.value = Math.max(0, Math.min(1, initialVol / 100));
+    this.gainNode.connect(this.audio.destination);
+
     this.analyser = audio.createAnalyser();
     this.timeDomainData = new Float32Array(TIME_DOMAIN_DATA_LENGTH);
+  }
+
+  /**
+   * TTS 재생 볼륨 조절 (0 ~ 100 %)
+   */
+  public setVolume(volumePercent: number): void {
+    if (this.gainNode) {
+      const normalized = Math.max(0, Math.min(1, volumePercent / 100));
+      this.gainNode.gain.setValueAtTime(normalized, this.audio.currentTime);
+    }
   }
 
   public update(): LipSyncAnalyzeResult {
@@ -35,12 +53,20 @@ export class LipSync {
   public async playFromArrayBuffer(buffer: ArrayBuffer, onEnded?: () => void) {
     this.stop();
 
-    const audioBuffer = await this.audio.decodeAudioData(buffer);
+    if (this.audio.state === "suspended") {
+      try {
+        await this.audio.resume();
+      } catch (err) {
+        console.warn("[LipSync] AudioContext resume failed:", err);
+      }
+    }
+
+    const audioBuffer = await this.audio.decodeAudioData(buffer.slice(0));
 
     const bufferSource = this.audio.createBufferSource();
     bufferSource.buffer = audioBuffer;
 
-    bufferSource.connect(this.audio.destination);
+    bufferSource.connect(this.gainNode);
     bufferSource.connect(this.analyser);
     this.currentSource = bufferSource;
 

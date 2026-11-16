@@ -208,6 +208,10 @@ export class Model {
     return this.zeroTwoMotion?.isDancing() ?? false;
   }
 
+  public setTtsVolume(volumePercent: number) {
+    this._lipSync?.setVolume(volumePercent);
+  }
+
   public stopSpeak() {
     this._lipSync?.stop();
     if (this._speakResolve) {
@@ -219,18 +223,23 @@ export class Model {
   }
 
   public update(delta: number): void {
-    if (this._lipSync) {
-      const { volume } = this._lipSync.update();
-      // 임계치를 0.1로 높여 노이즈로 인한 잔여 움직임 차단
-      if (volume > 0.1) {
-        this.emoteController?.lipSync({ aa: volume });
-      }
-    }
-
-    this.emoteController?.update(delta);
     this.mixer?.update(delta);
     // 믹서 갱신 직후, VRM 갱신 직전에 모션 절차적 오프셋 적용
     this.zeroTwoMotion?.update(delta);
     this.vrm?.update(delta);
+
+    // VRM 본/씬 갱신 후, Three.js 렌더 직전에 음성 립싱크 및 DSH 얼굴 모프를 최종 적용
+    if (this._lipSync) {
+      const { volume } = this._lipSync.update();
+      if (volume > 0.05) {
+        // 볼륨 신호에 비례하여 자연스럽게 입 벌림(aa) 가중치 적용 (최대 1.0)
+        this.emoteController?.lipSync({ aa: Math.min(1.0, volume * 1.5) });
+      } else {
+        // 무음 구간에서는 립싱크를 해제하여 자연스럽게 입을 닫음
+        this.emoteController?.lipSync(null);
+      }
+    }
+
+    this.emoteController?.update(delta);
   }
 }

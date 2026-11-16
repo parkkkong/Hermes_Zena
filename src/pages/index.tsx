@@ -30,6 +30,9 @@ import {
   getIdleSmalltalkDialogue,
   getZeroTwoDialogue,
   getChestWaveDialogue,
+  fetchLiveTopicClient,
+  getRandomLiveTopicDialogue,
+  getCachedLiveTopic,
 } from "@/features/speechStyle";
 
 
@@ -64,6 +67,52 @@ export default function Home() {
   const [models, setModels] = useState<Array<{ id: string; name: string; root: string; description?: string }>>([]);
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const isTtsEnabledRef = useRef(isTtsEnabled);
+  const [ttsVolume, setTtsVolume] = useState<number>(70);
+  const [isSmalltalk, setIsSmalltalk] = useState<boolean>(false);
+  const [smalltalkEnabled, setSmalltalkEnabled] = useState<boolean>(true);
+  const smalltalkEnabledRef = useRef<boolean>(true);
+  smalltalkEnabledRef.current = smalltalkEnabled;
+  const [smalltalkInterval, setSmalltalkInterval] = useState<"frequent" | "rare">("frequent");
+  const smalltalkIntervalRef = useRef<"frequent" | "rare">("frequent");
+  smalltalkIntervalRef.current = smalltalkInterval;
+
+  const handleSmalltalkEnabledChange = useCallback((enabled: boolean) => {
+    setSmalltalkEnabled(enabled);
+    smalltalkEnabledRef.current = enabled;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("zena_smalltalk_enabled", String(enabled));
+    }
+    busRef.current?.postMessage({
+      type: "SET_SMALLTALK",
+      enabled,
+      interval: smalltalkIntervalRef.current,
+    } as ZenaBusEvent);
+  }, []);
+
+  const handleSmalltalkIntervalChange = useCallback((interval: "frequent" | "rare") => {
+    setSmalltalkInterval(interval);
+    smalltalkIntervalRef.current = interval;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("zena_smalltalk_interval", interval);
+    }
+    busRef.current?.postMessage({
+      type: "SET_SMALLTALK",
+      enabled: smalltalkEnabledRef.current,
+      interval,
+    } as ZenaBusEvent);
+  }, []);
+
+  const handleTtsVolumeChange = useCallback((volume: number) => {
+    setTtsVolume(volume);
+    viewer.model?.setTtsVolume(volume);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("zena_tts_volume", String(volume));
+    }
+    busRef.current?.postMessage({
+      type: "SET_TTS_VOLUME",
+      volume,
+    } as ZenaBusEvent);
+  }, [viewer]);
   const [savedCameraState, setSavedCameraState] = useState<{px:number;py:number;pz:number;tx:number;ty:number;tz:number;zoom:number} | null>(null);
   const [is2dMode, setIs2dMode] = useState<boolean>(false);
   const [staticImageUrl, setStaticImageUrl] = useState<string | null>(null);
@@ -283,22 +332,116 @@ export default function Home() {
     }
   }, [viewer, voicePitch, voiceRate]);
 
-  // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 - 25~45초 주기 화면 말풍선 자연 출력
+  // 실시간 날씨 및 뉴스 백그라운드 주기적 페치 (초기 1회 및 10분마다)
+  useEffect(() => {
+    fetchLiveTopicClient();
+    const liveTopicTimer = setInterval(() => {
+      fetchLiveTopicClient();
+    }, 10 * 60 * 1000);
+    return () => clearInterval(liveTopicTimer);
+  }, []);
+
+  // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 - 설정된 빈도(자주: 20~35초 / 드물게: 70~130초)로 자연 출력
   useEffect(() => {
     const idleCheckInterval = setInterval(() => {
       const now = Date.now();
+      if (!smalltalkEnabledRef.current) {
+        return;
+      }
+
+      const baseDelay = smalltalkIntervalRef.current === "rare" ? 70000 : 20000;
+      const jitter = smalltalkIntervalRef.current === "rare" ? 60000 : 15000;
+
       if (chatProcessing || isSpeaking) {
-        nextIdleSmalltalkTimeRef.current = now + 25000 + Math.random() * 20000;
+        nextIdleSmalltalkTimeRef.current = now + baseDelay + Math.random() * jitter;
         return;
       }
 
       if (now >= nextIdleSmalltalkTimeRef.current) {
-        nextIdleSmalltalkTimeRef.current = now + 25000 + Math.random() * 20000;
+        nextIdleSmalltalkTimeRef.current = now + baseDelay + Math.random() * jitter;
 
-        const dialogue = getIdleSmalltalkDialogue(speechStyleRef.current, "ZENA");
+        // 지루하지 않게 다채로운 동작 & 댄스 & 혼잣말 가중치 분기
+        // roll (0 ~ 100):
+        // 0~9 (10%): [사일런트 모션] 대사/TTS 없이 부드러운 스웨이·웨이브만 사뿐하게 추고 윙크
+        // 10~24 (15%): [제로투 댄스] 4.2초 제로투 댄스 + 전용 리듬 대사 발화
+        // 25~39 (15%): [좌우 찰랑 스웨이] 2.8초 골반·상체 스웨이 + 스몰톡 발화
+        // 40~54 (15%): [체스트 웨이브] 2.6초 상체 스트레칭 웨이브 + 기분 전환 대사 발화
+        // 55~69 (15%): [윙크 & 아이컨택] 반달 윙크 + 잔소리/아이컨택 대사 발화
+        // 70~100 (30%): [자율 실시간 브리핑 & 일상 혼잣말] 실시간 날씨/뉴스 팩트 기반 또는 일상 대사 발화
+        const roll = Math.random() * 100;
+
+        if (roll < 10) {
+          // [사일런트 모션] 작업에 방해되지 않게 혼자서 사뿐사뿐 귀여운 모션만 수행
+          const silentAction = Math.random();
+          if (silentAction < 0.4) {
+            viewer.triggerSexySway(2600);
+          } else if (silentAction < 0.7) {
+            viewer.triggerChestWave(2500);
+          } else {
+            viewer.triggerZeroTwo(3500);
+          }
+          viewer.model?.flashWink(speechStyleRef.current === "tsundere" ? "left" : "right", 1800);
+          return;
+        }
+
+        let targetCategory: string | undefined = undefined;
+        let motionToTrigger: (() => void) | null = null;
+        let isLiveTopic = false;
+
+        if (roll < 25) {
+          // 제로투 댄스 (15%)
+          targetCategory = "idle_zerotwo";
+          motionToTrigger = () => {
+            viewer.triggerZeroTwo(4200);
+            viewer.model?.flashWink(speechStyleRef.current === "tsundere" ? "left" : "right", 2000);
+          };
+        } else if (roll < 40) {
+          // 좌우 찰랑 스웨이 (15%)
+          targetCategory = "idle_sway";
+          motionToTrigger = () => viewer.triggerSexySway(2800);
+        } else if (roll < 55) {
+          // 체스트 웨이브 / 스트레칭 (15%)
+          targetCategory = Math.random() < 0.5 ? "idle_stretch" : "idle_jiggle";
+          motionToTrigger = () => viewer.triggerChestWave(2600);
+        } else if (roll < 70) {
+          // 윙크 & 아이컨택 (15%)
+          targetCategory = Math.random() < 0.5 ? "idle_wink" : "idle_look";
+          motionToTrigger = () => viewer.model?.flashWink(speechStyleRef.current === "tsundere" ? "left" : "right", 1800);
+        } else {
+          // 자율 실시간 브리핑 & 일상 혼잣말 (30%): 50% 확률로 실시간 날씨/뉴스 선택
+          if (Math.random() < 0.55) {
+            isLiveTopic = true;
+          }
+        }
+
+        let dialogue = isLiveTopic ? getRandomLiveTopicDialogue(speechStyleRef.current, "ZENA") : null;
+        if (!dialogue) {
+          dialogue = getIdleSmalltalkDialogue(speechStyleRef.current, "ZENA", targetCategory);
+        }
+
         if (dialogue && dialogue.cleanText) {
-          console.log("[ZENA] 자율 스몰톡: [" + speechStyleRef.current + "]", dialogue.cleanText);
-          setAssistantMessage(dialogue.cleanText);
+          const smalltalkText = dialogue.cleanText;
+          console.log("[ZENA] 자율 스몰톡 & 모션: [" + speechStyleRef.current + "][" + (dialogue.category || "chat") + "]", smalltalkText);
+          setIsSmalltalk(true);
+          setAssistantMessage(smalltalkText);
+
+          // 모션 발동
+          if (motionToTrigger) {
+            motionToTrigger();
+          } else if (dialogue.category === "live_weather" || dialogue.category === "live_news") {
+            // 실시간 날씨/뉴스 브리핑 시 자연스러운 제스처와 윙크
+            viewer.triggerSexySway(2400);
+            viewer.model?.flashWink(speechStyleRef.current === "tsundere" ? "left" : "right", 1600);
+          } else {
+            // 카테고리 기반 모션 연동
+            if (dialogue.category === "idle_zerotwo") {
+              viewer.triggerZeroTwo(4200);
+            } else if (dialogue.category === "idle_sway") {
+              viewer.triggerSexySway(2600);
+            } else if (dialogue.category === "idle_stretch" || dialogue.category === "idle_jiggle") {
+              viewer.triggerChestWave(2600);
+            }
+          }
 
           // 대사 표정 태그 및 윙크 발동
           if (dialogue.expressions.length > 0) {
@@ -306,14 +449,7 @@ export default function Home() {
               viewer.model?.flashExpression(tag);
             });
           }
-          // 가끔 가슴흔들며 부드러운 웨이브 동작 연동 (약 40% 확률 또는 웨이브 대사 시)
-          if (dialogue.cleanText.includes("시선") || dialogue.cleanText.includes("살랑") || Math.random() < 0.25) {
-            viewer.triggerSexySway(2500);
-          } else if (Math.random() < 0.35 || dialogue.cleanText.includes("리듬") || dialogue.cleanText.includes("움직")) {
-            viewer.triggerChestWave(2600);
-          }
-
-          if (dialogue.cleanText.includes("윙크") || dialogue.cleanText.includes("찡긋")) {
+          if (dialogue.cleanText.includes("윙크") || dialogue.category === "idle_wink") {
             viewer.model?.flashWink(speechStyleRef.current === "tsundere" ? "left" : "right");
           }
 
@@ -337,7 +473,7 @@ export default function Home() {
                     style: "talk",
                     speakerX: 0,
                     speakerY: 0,
-                    message: dialogue.cleanText,
+                    message: smalltalkText,
                   },
                 }).finally(() => {
                   setIsSpeaking(false);
@@ -370,21 +506,29 @@ export default function Home() {
       }
     }
 
+    let finalPrompt = systemPrompt;
     if (currentMode === "replace") {
       // 대체하기 모드: 기본 시스템 프롬프트를 무시하고 사용자 프롬프트만 단독 전송 (비어있을 시만 기본값 유지)
       if (trimmed) {
         console.log(`[ZENA] 🔄 [대체하기] 기본 시스템 프롬프트 무시하고 사용자 프롬프트 단독 전송:\n${trimmed.slice(0, 60)}...`);
-        return trimmed;
+        finalPrompt = trimmed;
       }
-      return systemPrompt;
+    } else if (trimmed) {
+      // 더하기 모드 (기본): 기존 시스템 프롬프트 앞단에 우선 합성
+      console.log(`[ZENA] ✨ [더하기] 사용자 지정 프롬프트가 기존 시스템 프롬프트 최상단에 합성됨:\n${trimmed.slice(0, 60)}...`);
+      finalPrompt = `${trimmed}\n\n${systemPrompt}`;
     }
 
-    // 더하기 모드 (기본): 기존 시스템 프롬프트 앞단에 우선 합성
-    if (trimmed) {
-      console.log(`[ZENA] ✨ [더하기] 사용자 지정 프롬프트가 기존 시스템 프롬프트 최상단에 합성됨:\n${trimmed.slice(0, 60)}...`);
-      return `${trimmed}\n\n${systemPrompt}`;
+    // 실시간 날씨 및 IT 뉴스 컨텍스트 자동 주입 (자율 에이전트 질문 대응)
+    const liveTopic = getCachedLiveTopic();
+    if (liveTopic && liveTopic.success) {
+      const { weather, news } = liveTopic;
+      const newsLines = (news || []).slice(0, 4).map((n) => `  * ${n.title}`).join("\n");
+      const liveInfo = `\n\n[실시간 환경 정보 (자율 브리핑용)]\n- 현재 서울 날씨: ${weather.temp}℃ (체감: ${weather.feelsLike}℃, 상태: ${weather.condition}, 습도: ${weather.humidity}%)\n- 최신 IT/헤드라인 소식:\n${newsLines}\n※ 사용자가 오늘 날씨나 최신 뉴스, 테크 소식을 물어보면 위 실시간 팩트를 바탕으로 현재 성격 모드에 맞춰 자연스럽게 답변하세요.`;
+      finalPrompt = `${finalPrompt}${liveInfo}`;
     }
-    return systemPrompt;
+
+    return finalPrompt;
   }, [customPrompt, systemPrompt, customPromptMode]);
 
   const handleChangeCustomPrompt = useCallback((prompt: string) => {
@@ -599,6 +743,25 @@ export default function Home() {
       if (typeof params.isTtsEnabled === "boolean") {
         setIsTtsEnabled(params.isTtsEnabled);
       }
+      if (typeof window !== "undefined") {
+        const savedVol = window.localStorage.getItem("zena_tts_volume");
+        if (savedVol !== null) {
+          const parsedVol = Number(savedVol);
+          setTtsVolume(parsedVol);
+          viewer.model?.setTtsVolume(parsedVol);
+        }
+        const savedSmalltalkEnabled = window.localStorage.getItem("zena_smalltalk_enabled");
+        if (savedSmalltalkEnabled !== null) {
+          const isEnabled = savedSmalltalkEnabled === "true";
+          setSmalltalkEnabled(isEnabled);
+          smalltalkEnabledRef.current = isEnabled;
+        }
+        const savedSmalltalkInterval = window.localStorage.getItem("zena_smalltalk_interval") as "frequent" | "rare";
+        if (savedSmalltalkInterval === "frequent" || savedSmalltalkInterval === "rare") {
+          setSmalltalkInterval(savedSmalltalkInterval);
+          smalltalkIntervalRef.current = savedSmalltalkInterval;
+        }
+      }
       // 기존 캐시된 시스템 프롬프트에 미디어 제어 지침이 없으면 최신 프롬프트로 자동 갱신
       const cachedPrompt = params.systemPrompt;
       if (!cachedPrompt || !cachedPrompt.includes("action:media_")) {
@@ -735,6 +898,8 @@ export default function Home() {
     if (viewer.model?.emoteController) {
       viewer.model.emoteController.playEmotion("neutral");
     }
+    setIsSmalltalk(false);
+    setAssistantMessage("");
   }, [viewer]);
 
   /**
@@ -814,6 +979,7 @@ export default function Home() {
     async (text: string, overrideMessages?: Message[]) => {
       const validKey = openAiKey || "zena-local-api-key-2026";
       const cleanText = text ? text.trim() : "";
+      setIsSmalltalk(false);
       nextIdleSmalltalkTimeRef.current = Date.now() + 30000 + Math.random() * 20000;
       if (!cleanText) return;
 
@@ -1613,6 +1779,27 @@ export default function Home() {
           isTtsEnabledRef.current = data.enabled;
           break;
 
+        case "SET_TTS_VOLUME":
+          if (typeof data.volume === "number") {
+            setTtsVolume(data.volume);
+            viewer.model?.setTtsVolume(data.volume);
+            localStorage.setItem("zena_tts_volume", String(data.volume));
+          }
+          break;
+
+        case "SET_SMALLTALK":
+          if (typeof data.enabled === "boolean") {
+            setSmalltalkEnabled(data.enabled);
+            smalltalkEnabledRef.current = data.enabled;
+            localStorage.setItem("zena_smalltalk_enabled", String(data.enabled));
+          }
+          if (data.interval === "frequent" || data.interval === "rare") {
+            setSmalltalkInterval(data.interval);
+            smalltalkIntervalRef.current = data.interval;
+            localStorage.setItem("zena_smalltalk_interval", data.interval);
+          }
+          break;
+
         case "CANCEL_STREAM":
           handleCancelChat();
           break;
@@ -1659,6 +1846,7 @@ export default function Home() {
             chatBoxOpacity={chatBoxOpacity}
             chatFadeTimeout={chatFadeTimeout}
             onFadeOut={handleFadeOut}
+            isSmalltalk={isSmalltalk}
           />
           <MessageInputContainer
             isChatProcessing={chatProcessing}
@@ -1727,6 +1915,12 @@ export default function Home() {
           onTriggerZeroTwo={handleTriggerZeroTwo}
           onTriggerChestWave={handleTriggerChestWave}
           onTriggerSexySway={handleTriggerSexySway}
+          ttsVolume={ttsVolume}
+          onChangeTtsVolume={handleTtsVolumeChange}
+          smalltalkEnabled={smalltalkEnabled}
+          onChangeSmalltalkEnabled={handleSmalltalkEnabledChange}
+          smalltalkInterval={smalltalkInterval}
+          onChangeSmalltalkInterval={handleSmalltalkIntervalChange}
         />
       </div>
     </div>

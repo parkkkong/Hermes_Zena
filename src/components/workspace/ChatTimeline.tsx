@@ -98,6 +98,9 @@ type Props = {
   onUpdateUserName?: (name: string) => void;
   tps?: number | null;
   isLoadingSession?: boolean;
+  models?: Array<{ id: string; name: string; root?: string; description?: string }>;
+  selectedModel?: string;
+  onSelectModel?: (modelId: string) => void;
 };
 
 export const ChatTimeline = ({
@@ -115,15 +118,77 @@ export const ChatTimeline = ({
   onUpdateUserName,
   tps,
   isLoadingSession = false,
+  models = [],
+  selectedModel = "solar",
+  onSelectModel,
 }: Props) => {
   const [inputText, setInputText] = useState("");
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
   const [tempName, setTempName] = useState(userName);
+  const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
+  const [isModePickerOpen, setIsModePickerOpen] = useState(false);
+  const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
+  const [activeMode, setActiveMode] = useState<"workspace" | "chat" | "fast5090">("workspace");
+  const [internalModels, setInternalModels] = useState<Array<{ id: string; name: string; root?: string; description?: string }>>([]);
+  const [isRefreshingModels, setIsRefreshingModels] = useState(false);
+
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const modelPickerRef = useRef<HTMLDivElement>(null);
+  const modePickerRef = useRef<HTMLDivElement>(null);
+  const plusMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setTempName(userName);
   }, [userName]);
+
+  // 바깥 클릭 시 열린 팝오버들 닫기
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (modelPickerRef.current && !modelPickerRef.current.contains(target)) {
+        setIsModelPickerOpen(false);
+      }
+      if (modePickerRef.current && !modePickerRef.current.contains(target)) {
+        setIsModePickerOpen(false);
+      }
+      if (plusMenuRef.current && !plusMenuRef.current.contains(target)) {
+        setIsPlusMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // models prop이 비어있을 경우 자체 로드
+  useEffect(() => {
+    if (models.length === 0 && internalModels.length === 0) {
+      fetch("/api/models")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.models) setInternalModels(data.models);
+        })
+        .catch(() => {});
+    }
+  }, [models.length, internalModels.length]);
+
+  const activeModels = models.length > 0 ? models : internalModels;
+
+  const handleRefreshModels = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsRefreshingModels(true);
+    try {
+      const res = await fetch("/api/models");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.models) setInternalModels(data.models);
+      }
+    } catch (err) {
+      console.error("모델 목록 새로고침 실패:", err);
+    } finally {
+      setIsRefreshingModels(false);
+    }
+  };
 
   const handleSaveName = () => {
     const trimmed = tempName.trim();
@@ -145,14 +210,120 @@ export const ChatTimeline = ({
     if (!inputText.trim() || isStreaming) return;
     onSendMessage(inputText.trim());
     setInputText("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+  };
+
+  const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setInputText(e.target.value);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !(e.nativeEvent as any).isComposing) {
       e.preventDefault();
       handleSubmit();
     }
   };
+
+  // 모델명 표시용 간결한 텍스트 포맷터
+  const currentModelObj = activeModels.find((m) => m.id === selectedModel);
+  const displayModelTitle = (() => {
+    if (currentModelObj) {
+      const match = currentModelObj.name.match(/\(([^)]+)\)/);
+      if (match && match[1]) {
+        return match[1];
+      }
+      return currentModelObj.name.replace(/^[☀️🖥️💎💻🚀🧠🐰✨⚡\s]+/, "");
+    }
+    if (selectedModelName) {
+      const match = selectedModelName.match(/\(([^)]+)\)/);
+      if (match && match[1]) {
+        return match[1];
+      }
+      return selectedModelName.replace(/^[☀️🖥️💎💻🚀🧠🐰✨⚡\s]+/, "");
+    }
+    return selectedModel || "모델 선택";
+  })();
+
+  const modeOptions: Record<
+    "workspace" | "chat" | "fast5090",
+    { label: string; desc: string }
+  > = {
+    workspace: {
+      label: "작업 공간 안에서 수정",
+      desc: "코드, 아티팩트 및 워크스페이스 맥락 반영",
+    },
+    chat: {
+      label: "일반 대화 모드",
+      desc: "단순 질의응답 및 빠른 어시스턴트 대화",
+    },
+    fast5090: {
+      label: "5090 미디어 직통 생성",
+      desc: "RTX 5090 텐서코어 고속 렌더링 호출",
+    },
+  };
+
+  const plusMenuItems = [
+    {
+      icon: "🎬",
+      label: "5090 영상 생성",
+      desc: "MiniMax-H3 비디오 생성 프롬프트 템플릿 입력",
+      action: () => {
+        setInputText("/영상 신카이 마코토 감성의 푸른 하늘과 언덕");
+        setIsPlusMenuOpen(false);
+        if (textareaRef.current) {
+          textareaRef.current.focus();
+          textareaRef.current.style.height = "auto";
+          setTimeout(() => {
+            if (textareaRef.current) {
+              textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
+            }
+          }, 0);
+        }
+      },
+    },
+    {
+      icon: "🎨",
+      label: "5090 이미지 생성",
+      desc: "MiniMax-H3 2K/4K 이미지 생성 프롬프트 템플릿 입력",
+      action: () => {
+        setInputText("/이미지 사이버펑크 도시의 네온 야경");
+        setIsPlusMenuOpen(false);
+        if (textareaRef.current) {
+          textareaRef.current.focus();
+          textareaRef.current.style.height = "auto";
+          setTimeout(() => {
+            if (textareaRef.current) {
+              textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
+            }
+          }, 0);
+        }
+      },
+    },
+    {
+      icon: "👾",
+      label: "워크룸 열기",
+      desc: "멀티에이전트 2D 워크룸 상태 즉시 조회",
+      action: () => {
+        onSendMessage("워크룸 열어서 에이전트 협업 상태 보여줘");
+        setIsPlusMenuOpen(false);
+      },
+    },
+    {
+      icon: "📋",
+      label: "오늘 작업 요약",
+      desc: "오늘 세션 진행된 대화 및 작업 브리핑",
+      action: () => {
+        onSendMessage("오늘 진행된 작업 내용 요약해줘");
+        setIsPlusMenuOpen(false);
+      },
+    },
+  ];
 
   // 텍스트에서 코드 블록(```language ... ```) 감지 및 DSH 카드 분리 렌더러
   const renderMessageContent = (rawContent: string, msgIndex: number) => {
@@ -382,103 +553,245 @@ export const ChatTimeline = ({
         </div>
       </div>
 
-      {/* 3. 하단 추천 칩 & DSH 캡슐형 입력 패널 (.dsc-composer) */}
-      <div className="flex-none flex flex-col items-center gap-3 px-6 pb-6 pt-2 bg-[var(--dsh-panel-bg,#12121a)]/80 backdrop-blur-xl">
-        {/* 추천 액션 칩 */}
-        <div className="w-full max-w-[740px] flex gap-2 overflow-x-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={() => onSendMessage("/영상 신카이 마코토 감성의 푸른 하늘과 언덕")}
-            className="h-[32px] px-3.5 rounded-full border border-[var(--dsh-border,rgba(255,255,255,0.15))] bg-white/5 text-[12px] text-[var(--dsh-text-secondary,#c4c4d6)] hover:text-white hover:border-[var(--dsc-blue,#5f7cf5)] transition-all cursor-pointer shrink-0 backdrop-blur-md active:scale-95"
-          >
-            🎬 5090 영상 생성
-          </button>
-          <button
-            type="button"
-            onClick={() => onSendMessage("/이미지 사이버펑크 도시의 네온 야경")}
-            className="h-[32px] px-3.5 rounded-full border border-[var(--dsh-border,rgba(255,255,255,0.15))] bg-white/5 text-[12px] text-[var(--dsh-text-secondary,#c4c4d6)] hover:text-white hover:border-[var(--dsc-pink,#ff8fbd)] transition-all cursor-pointer shrink-0 backdrop-blur-md active:scale-95"
-          >
-            🎨 5090 이미지 생성
-          </button>
-          <button
-            type="button"
-            onClick={() => onSendMessage("워크룸 열어서 에이전트 협업 상태 보여줘")}
-            className="h-[32px] px-3.5 rounded-full border border-[var(--dsh-border,rgba(255,255,255,0.15))] bg-white/5 text-[12px] text-[var(--dsh-text-secondary,#c4c4d6)] hover:text-white hover:border-white/30 transition-all cursor-pointer shrink-0 backdrop-blur-md active:scale-95"
-          >
-            👾 워크룸 열기
-          </button>
-          <button
-            type="button"
-            onClick={() => onSendMessage("오늘 진행된 작업 내용 요약해줘")}
-            className="h-[32px] px-3.5 rounded-full border border-[var(--dsh-border,rgba(255,255,255,0.15))] bg-white/5 text-[12px] text-[var(--dsh-text-secondary,#c4c4d6)] hover:text-white hover:border-white/30 transition-all cursor-pointer shrink-0 backdrop-blur-md active:scale-95"
-          >
-            📋 오늘 요약
-          </button>
-        </div>
-
-        {/* DSH 스타일 캡슐 입력창 (.dsc-composer, 740px, 56px, 28px border-radius) */}
-        <form
-          onSubmit={handleSubmit}
-          className="dsc-composer w-full max-w-[740px] h-[56px] box-border rounded-[28px] flex items-center gap-3 px-3 transition-all"
-        >
-          {/* 좌측 음성/TTS 아이콘 원형 버튼 */}
-          <div
-            onClick={onToggleTts}
-            title={isTtsEnabled ? "TTS 음성 출력 켜짐 (클릭 시 끄기)" : "TTS 음성 출력 꺼짐 (클릭 시 켜기)"}
-            className={`w-9 h-9 rounded-full border border-[var(--dsh-border,rgba(255,255,255,0.15))] flex items-center justify-center shrink-0 cursor-pointer transition-all ${
-              isTtsEnabled ? "text-[var(--dsc-pink,#ff8fbd)] bg-white/10 shadow-sm" : "text-[var(--dsh-text-secondary,#a5a5bb)] hover:text-white"
-            }`}
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 18 18"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              aria-hidden="true"
-            >
-              <rect x="6" y="2" width="6" height="9" rx="3" />
-              <path d="M3 9a6 6 0 0 0 12 0M9 15v2" />
-            </svg>
-          </div>
-
-          {/* 중앙 프롬프트 입력창 */}
-          <input
-            type="text"
+      {/* 3. 하단 DSH 모던 컴포저 카드 패널 */}
+      <div className="flex-none flex flex-col items-center px-6 pb-6 pt-2 bg-[var(--dsh-panel-bg,#12121a)]/80 backdrop-blur-xl">
+        {/* DSH 스타일 모던 컴포저 카드 (.dsc-composer) */}
+        <div className="dsc-composer w-full max-w-[760px] rounded-[20px] p-3.5 box-border flex flex-col gap-2 relative">
+          {/* 상단: 멀티라인 프롬프트 입력창 */}
+          <textarea
+            ref={textareaRef}
             value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                handleSubmit();
-              }
-            }}
-            placeholder="제나에게 질문하거나 미디어 생성을 요청하세요 (/영상, /이미지 지원)"
-            className="flex-1 text-[14px] text-[var(--dsh-text-primary,#fff)] placeholder-[var(--dsh-text-secondary,#8a8aa0)] bg-transparent border-none outline-none"
+            onChange={handleTextChange}
+            onKeyDown={handleKeyDown}
+            placeholder="메시지를 보내거나 작업을 만드세요. /로 명령, @로 파일이나 대화"
+            rows={1}
             disabled={isStreaming}
+            className="w-full min-h-[46px] max-h-[160px] text-[14px] leading-relaxed text-[var(--dsh-text-primary,#fff)] placeholder-[var(--dsh-text-secondary,#8a8aa0)] bg-transparent border-none outline-none resize-none font-sans px-1"
           />
 
-          {/* 우측 DSH 그라데이션 전송 버튼 (.dsc-send) */}
-          <button
-            type="submit"
-            aria-label="보내기"
-            disabled={!inputText.trim() || isStreaming}
-            className="dsc-send w-10 h-10 rounded-full border-0 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 18 18"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              aria-hidden="true"
-            >
-              <path d="M3 9h12M10 4l5 5-5 5" />
-            </svg>
-          </button>
-        </form>
+          {/* 하단: 컨트롤 툴바 */}
+          <div className="flex items-center justify-between pt-1 relative">
+            {/* 좌측: [+] 퀵 액션 버튼 & 모드 셀렉터 */}
+            <div className="flex items-center gap-1.5">
+              {/* [+] 퀵 도구 팝오버 */}
+              <div className="relative" ref={plusMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
+                  title="추천 퀵 액션 및 프롬프트 도구"
+                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                    isPlusMenuOpen ? "bg-white/25 text-white shadow-sm" : "bg-white/10 hover:bg-white/20 text-white/70 hover:text-white"
+                  }`}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                </button>
+
+                {/* [+] 퀵 메뉴 팝오버 */}
+                {isPlusMenuOpen && (
+                  <div className="absolute bottom-[calc(100%+10px)] left-0 z-50 w-[270px] bg-[#161822]/98 backdrop-blur-2xl border border-[var(--dsh-border,rgba(143,166,255,0.25))] rounded-2xl shadow-2xl p-2 flex flex-col gap-1 text-left select-none animate-in fade-in zoom-in-95">
+                    <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[var(--dsh-text-secondary,#8a8aa0)] border-b border-white/5 flex items-center justify-between">
+                      <span>⚡ 5090 퀵 액션 & 도구</span>
+                      <span className="text-[10px] text-white/40">클릭 시 실행/입력</span>
+                    </div>
+                    {plusMenuItems.map((item, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={item.action}
+                        className="w-full px-2.5 py-2.5 rounded-xl text-left hover:bg-white/10 active:scale-[0.98] transition-all flex items-center gap-3 cursor-pointer text-[12px] text-white/90 group"
+                      >
+                        <span className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-base group-hover:scale-105 group-hover:border-[var(--dsc-blue,#5f7cf5)] transition-all shrink-0">
+                          {item.icon}
+                        </span>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-semibold text-white group-hover:text-[var(--dsc-pink,#ff8fbd)] transition-colors">
+                            {item.label}
+                          </span>
+                          <span className="text-[10px] text-white/50 truncate">{item.desc}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 모드 선택기 */}
+              <div className="relative" ref={modePickerRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsModePickerOpen(!isModePickerOpen)}
+                  className={`h-7 px-2.5 rounded-lg text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer select-none ${
+                    isModePickerOpen ? "bg-white/15 text-white" : "text-[var(--dsh-text-secondary,#c4c4d6)] hover:text-white hover:bg-white/5"
+                  }`}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-white/80">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  </svg>
+                  <span className="font-medium">{modeOptions[activeMode]?.label || "작업 공간 안에서 수정"}</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`text-white/50 transition-transform ${isModePickerOpen ? "rotate-180" : ""}`}>
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+
+                {/* 모드 팝오버 */}
+                {isModePickerOpen && (
+                  <div className="absolute bottom-[calc(100%+10px)] left-0 z-50 w-[260px] bg-[#161822]/98 backdrop-blur-2xl border border-[var(--dsh-border,rgba(143,166,255,0.25))] rounded-xl shadow-2xl p-1.5 flex flex-col gap-1 text-left select-none animate-in fade-in zoom-in-95">
+                    <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[var(--dsh-text-secondary,#8a8aa0)] border-b border-white/5">
+                      🛡️ 실행 모드 선택
+                    </div>
+                    {(Object.keys(modeOptions) as Array<keyof typeof modeOptions>).map((key) => {
+                      const opt = modeOptions[key];
+                      const isSelected = activeMode === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => {
+                            setActiveMode(key);
+                            setIsModePickerOpen(false);
+                          }}
+                          className={`w-full px-2.5 py-2 rounded-lg text-left transition-colors flex items-center justify-between cursor-pointer text-[12px] ${
+                            isSelected ? "bg-blue-500/20 text-blue-300 font-semibold" : "hover:bg-white/10 text-white/90"
+                          }`}
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium">{opt.label}</span>
+                            <span className="text-[10px] text-white/50">{opt.desc}</span>
+                          </div>
+                          {isSelected && <span>✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 우측: 모델 선택기 & TTS & 전송 버튼 */}
+            <div className="flex items-center gap-2">
+              {/* 모델 선택 드롭다운 버튼 & 팝오버 */}
+              <div className="relative" ref={modelPickerRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsModelPickerOpen(!isModelPickerOpen)}
+                  className={`h-7 px-2.5 rounded-lg text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer select-none max-w-[260px] ${
+                    isModelPickerOpen ? "bg-white/15 text-white" : "text-[var(--dsh-text-secondary,#c4c4d6)] hover:text-white hover:bg-white/5"
+                  }`}
+                  title={`현재 선택된 모델: ${selectedModelName || selectedModel}\n클릭하여 실시간 모델 전환`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
+                  <span className="truncate font-medium">{displayModelTitle}</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`text-white/50 transition-transform ${isModelPickerOpen ? "rotate-180" : ""}`}>
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+
+                {/* 모델 선택 팝오버 */}
+                {isModelPickerOpen && (
+                  <div className="absolute bottom-[calc(100%+10px)] right-0 z-50 w-[300px] max-h-[380px] bg-[#161822]/98 backdrop-blur-2xl border border-[var(--dsh-border,rgba(143,166,255,0.25))] rounded-2xl shadow-2xl p-2 flex flex-col text-left select-none animate-in fade-in zoom-in-95">
+                    {/* 헤더 & 새로고침 */}
+                    <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/10 mb-1">
+                      <span className="text-[11px] font-semibold text-white/80">🤖 LLM 게이트웨이 모델</span>
+                      <button
+                        type="button"
+                        onClick={handleRefreshModels}
+                        disabled={isRefreshingModels}
+                        className="text-[11px] text-[var(--dsc-blue,#5f7cf5)] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {isRefreshingModels ? "새로고침 중..." : "새로고침 ↻"}
+                      </button>
+                    </div>
+
+                    {/* 모델 목록 */}
+                    <div className="overflow-y-auto max-h-[300px] flex flex-col gap-1 pr-1 custom-scrollbar">
+                      {activeModels.length === 0 ? (
+                        <div className="py-4 text-center text-xs text-white/40">
+                          연결 가능한 모델을 불러오는 중...
+                        </div>
+                      ) : (
+                        activeModels.map((m) => {
+                          const isSelected = m.id === selectedModel;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                onSelectModel?.(m.id);
+                                setIsModelPickerOpen(false);
+                              }}
+                              className={`w-full px-2.5 py-2 rounded-xl text-left transition-all flex items-center justify-between cursor-pointer ${
+                                isSelected
+                                  ? "bg-gradient-to-r from-blue-500/20 to-pink-500/20 border border-[var(--dsc-pink,#ff8fbd)]/40 text-white"
+                                  : "hover:bg-white/10 text-white/80"
+                              }`}
+                            >
+                              <div className="flex flex-col min-w-0 pr-2">
+                                <span className="text-[12px] font-medium truncate text-white">{m.name}</span>
+                                {m.description && (
+                                  <span className="text-[10px] text-white/40 truncate">{m.description}</span>
+                                )}
+                              </div>
+                              {isSelected && (
+                                <span className="text-xs text-[var(--dsc-pink,#ff8fbd)] font-bold shrink-0">✓</span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* TTS 음성 토글 버튼 */}
+              {onToggleTts && (
+                <button
+                  type="button"
+                  onClick={onToggleTts}
+                  title={isTtsEnabled ? "TTS 음성 출력 켜짐 (클릭 시 끄기)" : "TTS 음성 출력 꺼짐 (클릭 시 켜기)"}
+                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                    isTtsEnabled ? "text-[var(--dsc-pink,#ff8fbd)] bg-white/10" : "text-white/40 hover:text-white/70"
+                  }`}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                    <path d="M5 10a7 7 0 0 0 14 0M12 19v3" />
+                  </svg>
+                </button>
+              )}
+
+              {/* 전송 또는 정지 버튼 */}
+              {isStreaming ? (
+                <button
+                  type="button"
+                  onClick={onStopStreaming}
+                  title="답변 생성 중단"
+                  className="w-8 h-8 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 shadow-md transition-all animate-pulse"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="5" y="5" width="14" height="14" rx="2" />
+                  </svg>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSubmit}
+                  disabled={!inputText.trim()}
+                  aria-label="보내기"
+                  title="전송 (Enter)"
+                  className="dsc-send w-8 h-8 rounded-full border-0 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed shadow-md transition-all"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 19V5M5 12l7-7 7 7" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
