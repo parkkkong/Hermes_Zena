@@ -81,6 +81,22 @@ export async function getChatResponseStream(
       let lastStats: any = null;
       let lastTimings: any = null;
 
+      const onAbort = () => {
+        try {
+          reader.cancel().catch(() => {});
+        } catch (_) {}
+        try {
+          controller.close();
+        } catch (_) {}
+      };
+      if (signal) {
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+
       try {
         while (true) {
           if (signal?.aborted) break;
@@ -207,6 +223,12 @@ export async function getChatResponseStream(
           controller.error(error);
         }
       } finally {
+        signal?.removeEventListener("abort", onAbort);
+        if (signal?.aborted) {
+          try {
+            await reader.cancel();
+          } catch (_) {}
+        }
         try {
           reader.releaseLock();
         } catch (_) {}
@@ -214,6 +236,11 @@ export async function getChatResponseStream(
           controller.close();
         } catch (_) {}
       }
+    },
+    cancel() {
+      try {
+        reader.cancel().catch(() => {});
+      } catch (_) {}
     },
   });
 

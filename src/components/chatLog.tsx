@@ -15,7 +15,7 @@ type SessionMeta = {
 type Props = {
   messages: Message[];
   onSaveAndNewChat?: () => Promise<void>;
-  onLoadSession?: (messages: Message[]) => void;
+  onLoadSession?: (messages: Message[], sessionId?: string) => void;
   onClose?: () => void;
 };
 
@@ -119,9 +119,9 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
   };
 
   // 과거 세션 불러오기 (현재 대화로 이어하기)
-  const handleLoadSessionToCurrent = (sessionMessages: Message[]) => {
+  const handleLoadSessionToCurrent = (sessionMessages: Message[], sessionId?: string) => {
     if (onLoadSession) {
-      onLoadSession(sessionMessages);
+      onLoadSession(sessionMessages, sessionId);
       setSelectedSessionDetail(null);
       setTab("current");
     }
@@ -269,7 +269,7 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
                   ◀ 목록으로
                 </button>
                 <button
-                  onClick={() => handleLoadSessionToCurrent(selectedSessionDetail.messages)}
+                  onClick={() => handleLoadSessionToCurrent(selectedSessionDetail.messages, selectedSessionDetail.id)}
                   className="px-12 py-5 rounded-8 bg-[#FF617F] hover:bg-[#FF4A6E] text-white typography-12 font-bold shadow"
                 >
                   🔄 이 대화 이어하기

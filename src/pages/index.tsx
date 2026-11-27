@@ -38,6 +38,8 @@ import {
 
 
 
+const CURRENT_SESSION_STORAGE_KEY = "zena_current_session_id";
+
 export default function Home() {
   const { viewer } = useContext(ViewerContext);
 
@@ -617,10 +619,34 @@ export default function Home() {
   }, [fetchModels]);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeReaderRef = useRef<ReadableStreamDefaultReader<any> | null>(null);
   const busRef = useRef<BroadcastChannel | null>(null);
   const chatLogRef = useRef<Message[]>([]);
   const currentSessionIdRef = useRef<string | undefined>(undefined);
   const currentArtifactRef = useRef<Artifact | null>(null);
+
+  const setActiveSessionId = useCallback((id: string | null | undefined) => {
+    const normalized = id && id.trim() ? id : undefined;
+    currentSessionIdRef.current = normalized;
+    if (typeof window !== "undefined") {
+      try {
+        if (normalized) {
+          window.localStorage.setItem(CURRENT_SESSION_STORAGE_KEY, normalized);
+        } else {
+          window.localStorage.removeItem(CURRENT_SESSION_STORAGE_KEY);
+        }
+      } catch (_) {}
+    }
+  }, []);
+
+  const ensureActiveSessionId = useCallback((): string => {
+    if (currentSessionIdRef.current) {
+      return currentSessionIdRef.current;
+    }
+    const newId = `session_${Date.now()}`;
+    setActiveSessionId(newId);
+    return newId;
+  }, [setActiveSessionId]);
 
   useEffect(() => {
     chatLogRef.current = chatLog;
@@ -725,11 +751,16 @@ export default function Home() {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    if (activeReaderRef.current) {
+      activeReaderRef.current.cancel().catch(() => {});
+      activeReaderRef.current = null;
+    }
     setChatProcessing(false);
     setIsSpeaking(false);
     if (viewer.model) {
       viewer.model.stopSpeak();
     }
+    busRef.current?.postMessage({ type: "STREAM_END", fullText: "" } as ZenaBusEvent);
   }, [viewer]);
 
 
@@ -789,7 +820,22 @@ export default function Home() {
       }
       setKoeiroParam(params.koeiroParam ?? DEFAULT_PARAM);
 
-      setChatLog(params.chatLog ?? []);
+      const restoredChatLog = params.chatLog ?? [];
+      setChatLog(restoredChatLog);
+      chatLogRef.current = restoredChatLog;
+      if (restoredChatLog.length > 0) {
+        const storedSessionId =
+          (typeof params.sessionId === "string" && params.sessionId.trim()) ||
+          window.localStorage.getItem(CURRENT_SESSION_STORAGE_KEY) ||
+          "";
+        if (storedSessionId) {
+          setActiveSessionId(storedSessionId);
+        } else {
+          ensureActiveSessionId();
+        }
+      } else {
+        setActiveSessionId(null);
+      }
       setChatTextColor(params.chatTextColor ?? "#000000");
       setTextSpeed(params.textSpeed ?? 80);
       if (params.selectedModel) {
@@ -850,6 +896,7 @@ export default function Home() {
           customPromptMode,
           koeiroParam,
           chatLog,
+          sessionId: currentSessionIdRef.current || null,
           chatTextColor,
           textSpeed,
           avatarZoom,
@@ -908,7 +955,7 @@ export default function Home() {
   const handleSaveAndNewChat = useCallback(async () => {
     handleCancelChat();
     const prevSessId = currentSessionIdRef.current;
-    currentSessionIdRef.current = undefined;
+    setActiveSessionId(null);
     const currentLog = chatLogRef.current.length > 0 ? chatLogRef.current : chatLog;
 
     // 안내 문구 표시 (대화창 자막에 표시 후 자동 페이드아웃)
@@ -928,7 +975,7 @@ export default function Home() {
     busRef.current?.postMessage({
       type: "SYNC_CHAT_LOG",
       messages: [],
-      sessionId: undefined,
+      sessionId: null,
     } as ZenaBusEvent);
 
     // 2. 대화 기록이 있으면 백그라운드 비동기 저장
@@ -941,22 +988,31 @@ export default function Home() {
           id: targetId,
           messages: currentLog,
         }),
-      }).catch((e) => console.error("3D 아바타 세션 저장 실패:", e));
+      })
+        .then(() => {
+          busRef.current?.postMessage({
+            type: "SESSION_SAVED",
+            sessionId: targetId,
+          } as ZenaBusEvent);
+        })
+        .catch((e) => console.error("3D 아바타 세션 저장 실패:", e));
     }
-  }, [chatLog, handleCancelChat]);
+  }, [chatLog, handleCancelChat, setActiveSessionId]);
 
   /**
    * 과거 세션의 대화 내용을 불러와서 현재 대화로 이어합니다.
    */
-  const handleLoadSession = useCallback((sessionMessages: Message[]) => {
+  const handleLoadSession = useCallback((sessionMessages: Message[], sessionId?: string) => {
+    setActiveSessionId(sessionId || null);
     setChatLog(sessionMessages);
     chatLogRef.current = sessionMessages;
     setAssistantMessage("");
     busRef.current?.postMessage({
       type: "SYNC_CHAT_LOG",
       messages: sessionMessages,
+      sessionId: sessionId || null,
     } as ZenaBusEvent);
-  }, []);
+  }, [setActiveSessionId]);
 
   /**
    * 감정 태그를 분석하여 아바타의 표정을 변경합니다.
@@ -1057,6 +1113,7 @@ export default function Home() {
         }
 
         const optimized = optimizePrompt(genTrigger.cleanPrompt, genTrigger.type);
+        const activeSessId = ensureActiveSessionId();
 
         // 1. 대화창 처리 중 상태 활성화 (페이드아웃 차단 & 아바타 상태 표시)
         setChatProcessing(true);
@@ -1166,8 +1223,23 @@ export default function Home() {
               busRef.current?.postMessage({
                 type: "SYNC_CHAT_LOG",
                 messages: doneLog,
-                sessionId: currentSessionIdRef.current,
+                sessionId: activeSessId,
               } as ZenaBusEvent);
+              fetch("/api/sessions", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: activeSessId,
+                  messages: doneLog,
+                }),
+              })
+                .then(() => {
+                  busRef.current?.postMessage({
+                    type: "SESSION_SAVED",
+                    sessionId: activeSessId,
+                  } as ZenaBusEvent);
+                })
+                .catch((err) => console.error("세션 DB 자동 저장 실패:", err));
 
               // 2. 최신 미디어 아티팩트 목록에서 생성된 파일 조회
               let targetArtifact: Artifact | null = null;
@@ -1280,6 +1352,8 @@ export default function Home() {
       setChatLog(messageLog);
       chatLogRef.current = messageLog;
 
+      const activeSessId = ensureActiveSessionId();
+
       // 와이드 워크스페이스로 user 메시지 동기화 및 스트리밍 시작 알림
       busRef.current?.postMessage({
         type: "MSG_CREATED",
@@ -1288,7 +1362,7 @@ export default function Home() {
       busRef.current?.postMessage({
         type: "SYNC_CHAT_LOG",
         messages: messageLog,
-        sessionId: currentSessionIdRef.current,
+        sessionId: activeSessId,
       } as ZenaBusEvent);
       busRef.current?.postMessage({ type: "STREAM_START" } as ZenaBusEvent);
 
@@ -1318,6 +1392,7 @@ export default function Home() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ modelId: selectedModel }),
+          signal: abortController.signal,
         });
         if (prepRes.ok) {
           const prepData = await prepRes.json();
@@ -1373,6 +1448,7 @@ export default function Home() {
       }
 
       const reader = stream.getReader();
+      activeReaderRef.current = reader;
       let receivedMessage = "";
       let displayedMessage = "";
       let emotionApplied = false;
@@ -1511,28 +1587,56 @@ export default function Home() {
           }
         }
 
-        // 스트림 수신 종료 즉시 워크스페이스로 먼저 STREAM_END 브로드캐스트
-        // -> 워크스페이스는 아바타 텍스트 출력 속도에 영향받지 않고 즉시 100% 한 번에 출력 완료!
-        const finalCleanForWorkspace = cleanDisplayMessage(receivedMessage, false);
-        busRef.current?.postMessage({
-          type: "STREAM_END",
-          fullText: finalCleanForWorkspace,
-        } as ZenaBusEvent);
+        if (!abortController.signal.aborted) {
+          // 스트림 수신 종료 즉시 워크스페이스로 먼저 STREAM_END 브로드캐스트 (단 1회)
+          // -> 워크스페이스는 아바타 텍스트 출력 속도에 영향받지 않고 즉시 100% 한 번에 출력 완료!
+          const finalCleanForWorkspace = cleanDisplayMessage(receivedMessage, false);
+          const isMediaControlOnly =
+            executedActions.size > 0 || Boolean(detectMediaIntent(cleanText));
 
-        targetText = finalCleanForWorkspace;
-
-        if (textSpeed === 0) {
-          displayedMessage = targetText;
-          setAssistantMessage(displayedMessage);
-          viewer.model?.stopVisualSpeak();
-        } else {
-          // textSpeed > 0: 스트림이 끝나도 아바타 말풍선은 사용자가 설정한 속도 그대로 끝까지 또박또박 타이핑 진행
-          while (displayedMessage.length < targetText.length && !abortController.signal.aborted) {
-            await runTypingQueue();
-            await new Promise((resolve) => setTimeout(resolve, 20));
+          if (!isMediaControlOnly) {
+            const finalCleanForSave = cleanDisplayMessage(receivedMessage);
+            const finalLogForSave: Message[] = [
+              ...messageLog,
+              { role: "assistant", content: finalCleanForSave },
+            ];
+            busRef.current?.postMessage({
+              type: "STREAM_END",
+              fullText: finalCleanForWorkspace,
+              sessionId: activeSessId,
+            } as ZenaBusEvent);
+            fetch("/api/sessions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: activeSessId,
+                messages: finalLogForSave,
+              }),
+            })
+              .then(() => {
+                busRef.current?.postMessage({
+                  type: "SESSION_SAVED",
+                  sessionId: activeSessId,
+                } as ZenaBusEvent);
+              })
+              .catch((err) => console.error("세션 DB 자동 저장 실패:", err));
           }
-          displayedMessage = targetText;
-          setAssistantMessage(displayedMessage);
+
+          targetText = finalCleanForWorkspace;
+
+          if (textSpeed === 0) {
+            displayedMessage = targetText;
+            setAssistantMessage(displayedMessage);
+            viewer.model?.stopVisualSpeak();
+          } else {
+            // textSpeed > 0: 스트림이 끝나도 아바타 말풍선은 사용자가 설정한 속도 그대로 끝까지 또박또박 타이핑 진행
+            while (displayedMessage.length < targetText.length && !abortController.signal.aborted) {
+              await runTypingQueue();
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            displayedMessage = targetText;
+            setAssistantMessage(displayedMessage);
+          }
         }
       } catch (e: any) {
         setChatProcessing(false);
@@ -1540,6 +1644,7 @@ export default function Home() {
           console.error(e);
         }
       } finally {
+        activeReaderRef.current = null;
         try {
           reader.releaseLock();
         } catch (_) {}
@@ -1564,29 +1669,36 @@ export default function Home() {
           setChatLog(messageLogAssistant);
           chatLogRef.current = messageLogAssistant;
 
+          const curSessId = ensureActiveSessionId();
+
           // 워크스페이스로도 중지된 시점까지의 텍스트 전달
           busRef.current?.postMessage({
             type: "STREAM_END",
             fullText: interruptedMessage,
+            sessionId: curSessId,
           } as ZenaBusEvent);
           busRef.current?.postMessage({
             type: "SYNC_CHAT_LOG",
             messages: messageLogAssistant,
-            sessionId: currentSessionIdRef.current,
+            sessionId: curSessId,
           } as ZenaBusEvent);
 
           // 세션 DB 자동 저장
-          const curSessId = currentSessionIdRef.current;
-          if (curSessId) {
-            fetch("/api/sessions", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                id: curSessId,
-                messages: messageLogAssistant,
-              }),
-            }).catch((err) => console.error("세션 DB 저장 실패:", err));
-          }
+          fetch("/api/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: curSessId,
+              messages: messageLogAssistant,
+            }),
+          })
+            .then(() => {
+              busRef.current?.postMessage({
+                type: "SESSION_SAVED",
+                sessionId: curSessId,
+              } as ZenaBusEvent);
+            })
+            .catch((err) => console.error("세션 DB 저장 실패:", err));
         } else {
           busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
         }
@@ -1634,15 +1746,11 @@ export default function Home() {
       chatLogRef.current = messageLogAssistant;
 
 
-      // 워크스페이스로 최종 스트림 종료 및 전체 대화 동기화 전송
-      busRef.current?.postMessage({
-        type: "STREAM_END",
-        fullText: finalCleanMessage,
-      } as ZenaBusEvent);
+      // 워크스페이스로 전체 대화 동기화 전송 (STREAM_END는 스트림 종료 시 단 1회만 전송됨)
       busRef.current?.postMessage({
         type: "SYNC_CHAT_LOG",
         messages: messageLogAssistant,
-        sessionId: currentSessionIdRef.current,
+        sessionId: activeSessId,
       } as ZenaBusEvent);
 
       // 코드 블록 발견 시 아티팩트 자동 추출 및 브로드캐스트
@@ -1811,7 +1919,7 @@ export default function Home() {
       }
 
     },
-    [getEffectiveSystemPrompt, chatLog, openAiKey, selectedModel, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate]
+    [getEffectiveSystemPrompt, chatLog, openAiKey, selectedModel, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate, ensureActiveSessionId, handleSaveAndNewChat, handleTriggerChestWave, handleTriggerSexySway, handleTriggerZeroTwo]
   );
 
   const handleChangeAvatarZoom = useCallback((zoom: number) => {
@@ -1860,7 +1968,7 @@ export default function Home() {
           channel.postMessage({
             type: "RES_SNAPSHOT",
             payload: {
-              sessionId: currentSessionIdRef.current,
+              sessionId: currentSessionIdRef.current || null,
               messages: chatLogRef.current.length > 0 ? chatLogRef.current : chatLog,
               selectedModel,
               currentArtifact: currentArtifactRef.current || undefined,
@@ -1875,7 +1983,7 @@ export default function Home() {
             setSelectedModel(data.model);
           }
           if (data.sessionId !== undefined) {
-            currentSessionIdRef.current = data.sessionId;
+            setActiveSessionId(data.sessionId ?? null);
           }
           if (data.messages && data.messages.length > 0) {
             setChatLog(data.messages);
@@ -1895,7 +2003,7 @@ export default function Home() {
           setChatLog(data.messages || []);
           chatLogRef.current = data.messages || [];
           if (data.sessionId !== undefined) {
-            currentSessionIdRef.current = data.sessionId;
+            setActiveSessionId(data.sessionId ?? null);
           }
           setAssistantMessage("");
           if (!data.messages || data.messages.length === 0) {

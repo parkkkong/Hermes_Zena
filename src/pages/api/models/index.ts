@@ -1,6 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import fs from "fs";
 import path from "path";
+import {
+  RESERVED_ALIAS_KEYS,
+  YamlAnchorTarget,
+  extractYamlAnchors,
+  resolveAliasScalar,
+} from "../../../server/lmStudio";
 
 export type ModelOption = {
   id: string;
@@ -79,7 +85,13 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
       description: `OpenAI 플래그십 모델 (${target})`,
     };
   }
-  if (lAlias === "gemi3.8" || lTarget.includes("gemini-3.8") || lAlias.includes("gemi3.8")) {
+  if (
+    lAlias === "gemini3.8" ||
+    lAlias.includes("gemini3.8") ||
+    lAlias === "gemi3.8" ||
+    lAlias.includes("gemi3.8") ||
+    lTarget.includes("gemini-3.8")
+  ) {
     return {
       name: `⚡ ${alias} (Google Gemini 3.8 Flash)`,
       description: `Google 차세대 초고속 플래시 모델 (${target})`,
@@ -118,35 +130,96 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
   };
 }
 
-// config.yaml에서 model.aliases 블록 및 최상위 model_aliases 블록 파싱 (주석 제외)
-function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
+const YAML_OBJ_HEADER_RE = /^([a-zA-Z0-9_\-\.]+):\s*(?:&([a-zA-Z0-9_\-]+))?\s*(?:#.*)?$/;
+const YAML_SINGLE_ENTRY_RE = /^([a-zA-Z0-9_\-\.]+):\s*(.+)$/;
+
+type AliasBlockState = {
+  entryIndent: number;
+  currentObjKey: string;
+};
+
+function processAliasBlockLine(
+  trimmed: string,
+  currentIndent: number,
+  state: AliasBlockState,
+  anchors: Record<string, YamlAnchorTarget>,
+  aliases: Record<string, string>,
+  preserveExisting: boolean
+): void {
+  if (state.entryIndent === -1) {
+    state.entryIndent = currentIndent;
+  }
+
+  // 중첩 객체(예: deepseek: / gemini3.8: &id001) 내부의 model: 필드 파싱
+  if (state.currentObjKey && currentIndent > state.entryIndent) {
+    const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
+    if (modelTargetMatch) {
+      const val = resolveAliasScalar(modelTargetMatch[1], anchors);
+      if (val && (!preserveExisting || !aliases[state.currentObjKey])) {
+        aliases[state.currentObjKey] = val;
+      }
+    }
+    return;
+  }
+
+  // 형제 엔트리 기준 들여쓰기가 아니면(예상치 못한 하위 블록 등) 무시
+  if (currentIndent !== state.entryIndent) {
+    return;
+  }
+  state.currentObjKey = "";
+
+  // 객체 헤더를 단일 라인 엔트리보다 먼저 검사 (&id001 앵커 허용)
+  const objHeader = trimmed.match(YAML_OBJ_HEADER_RE);
+  if (objHeader) {
+    const key = objHeader[1];
+    if (!RESERVED_ALIAS_KEYS.has(key.toLowerCase())) {
+      state.currentObjKey = key;
+    }
+    return;
+  }
+
+  const singleEntry = trimmed.match(YAML_SINGLE_ENTRY_RE);
+  if (singleEntry) {
+    const key = singleEntry[1];
+    if (RESERVED_ALIAS_KEYS.has(key.toLowerCase())) {
+      return;
+    }
+    const val = resolveAliasScalar(singleEntry[2], anchors);
+    if (val && (!preserveExisting || !aliases[key])) {
+      aliases[key] = val;
+    }
+  }
+}
+
+// config.yaml에서 model.aliases 블록 및 최상위 model_aliases 블록 파싱 (주석 및 YAML 앵커/별칭 포함)
+function parseModelAliasesFromConfig(
+  yamlText: string,
+  sharedAnchors?: Record<string, YamlAnchorTarget>
+): Record<string, string> {
   const lines = yamlText.split(/\r?\n/);
   const aliases: Record<string, string> = {};
+  const anchors = { ...(sharedAnchors || {}), ...extractYamlAnchors(yamlText) };
 
-    // 1. model: 아래의 aliases: 섹션 탐색 상태
+  // 1. model: 아래의 aliases: 섹션 탐색 상태
   let inModel = false;
   let modelIndent = 0;
   let inModelSubAliases = false;
   let modelSubAliasesIndent = 0;
-  let currentSubAliasObjKey = "";
-  let subAliasObjIndent = 0;
+  const subAliasState: AliasBlockState = { entryIndent: -1, currentObjKey: "" };
 
   // 2. 최상위 aliases: 섹션 탐색 상태
   let inRootAliases = false;
   let rootAliasesIndent = 0;
-  let currentRootAliasObjKey = "";
-  let rootAliasObjIndent = 0;
+  const rootAliasState: AliasBlockState = { entryIndent: -1, currentObjKey: "" };
 
-  // 3. 최상위 model_aliases: 섹션 탐색 상태 (하위 구조: alias -> model: target)
+  // 3. 최상위 model_aliases: 섹션 탐색 상태
   let inModelAliases = false;
-  let currentModelAliasKey = "";
-  let modelAliasesEntryIndent = 0;
+  const modelAliasState: AliasBlockState = { entryIndent: -1, currentObjKey: "" };
 
   // 4. platforms.api_server.extra.model_routes 섹션 탐색 상태
   let inModelRoutes = false;
   let modelRoutesIndent = 0;
-  let currentRouteKey = "";
-  let routeEntryIndent = 0;
+  const routeState: AliasBlockState = { entryIndent: -1, currentObjKey: "" };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -158,10 +231,11 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     const currentIndent = line.search(/\S/);
 
     // [D] model_routes: 섹션 감지
-    if (/^model_routes:\s*$/.test(trimmed)) {
+    if (/^model_routes:\s*(?:#.*)?$/.test(trimmed)) {
       inModelRoutes = true;
       modelRoutesIndent = currentIndent;
-      currentRouteKey = "";
+      routeState.entryIndent = -1;
+      routeState.currentObjKey = "";
       inModelAliases = false;
       inRootAliases = false;
       inModel = false;
@@ -172,79 +246,40 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     if (inModelRoutes) {
       if (currentIndent <= modelRoutesIndent) {
         inModelRoutes = false;
-        currentRouteKey = "";
+        routeState.currentObjKey = "";
       } else {
-        const headerMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
-        if (headerMatch && (!currentRouteKey || currentIndent <= routeEntryIndent)) {
-          currentRouteKey = headerMatch[1];
-          routeEntryIndent = currentIndent;
-          continue;
-        }
-        if (currentRouteKey && currentIndent > routeEntryIndent) {
-          const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
-          if (modelTargetMatch) {
-            const val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-            if (val && !aliases[currentRouteKey]) {
-              aliases[currentRouteKey] = val;
-            }
-          }
-        }
+        processAliasBlockLine(trimmed, currentIndent, routeState, anchors, aliases, true);
         continue;
       }
     }
 
     // [A] 최상위 model_aliases: 섹션 감지 (들여쓰기 0)
-    if (/^model_aliases:\s*$/.test(trimmed) && currentIndent === 0) {
+    if (/^model_aliases:\s*(?:#.*)?$/.test(trimmed) && currentIndent === 0) {
       inModelAliases = true;
+      modelAliasState.entryIndent = -1;
+      modelAliasState.currentObjKey = "";
       inModel = false;
       inModelSubAliases = false;
       inRootAliases = false;
-      currentModelAliasKey = "";
       continue;
     }
 
     if (inModelAliases) {
       if (currentIndent === 0) {
         inModelAliases = false;
-        currentModelAliasKey = "";
+        modelAliasState.currentObjKey = "";
       } else {
-        const singleLineMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
-        if (singleLineMatch && (!currentModelAliasKey || currentIndent <= modelAliasesEntryIndent)) {
-          const key = singleLineMatch[1];
-          const val = singleLineMatch[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-          if (val && !val.endsWith(":")) {
-            aliases[key] = val;
-            currentModelAliasKey = "";
-            modelAliasesEntryIndent = currentIndent;
-            continue;
-          }
-        }
-
-        const aliasHeaderMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
-        if (aliasHeaderMatch && (!currentModelAliasKey || currentIndent <= modelAliasesEntryIndent)) {
-          currentModelAliasKey = aliasHeaderMatch[1];
-          modelAliasesEntryIndent = currentIndent;
-          continue;
-        }
-
-        if (currentModelAliasKey && currentIndent > modelAliasesEntryIndent) {
-          const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
-          if (modelTargetMatch) {
-            const val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-            if (val) {
-              aliases[currentModelAliasKey] = val;
-            }
-          }
-        }
+        processAliasBlockLine(trimmed, currentIndent, modelAliasState, anchors, aliases, false);
         continue;
       }
     }
 
     // [B] 최상위 aliases: 섹션 감지 (들여쓰기 0)
-    if (/^aliases:\s*$/.test(trimmed) && currentIndent === 0) {
+    if (/^aliases:\s*(?:#.*)?$/.test(trimmed) && currentIndent === 0) {
       inRootAliases = true;
       rootAliasesIndent = currentIndent;
-      currentRootAliasObjKey = "";
+      rootAliasState.entryIndent = -1;
+      rootAliasState.currentObjKey = "";
       inModel = false;
       inModelSubAliases = false;
       continue;
@@ -253,42 +288,16 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     if (inRootAliases) {
       if (currentIndent <= rootAliasesIndent) {
         inRootAliases = false;
-        currentRootAliasObjKey = "";
+        rootAliasState.currentObjKey = "";
       } else {
-        if (currentRootAliasObjKey && currentIndent > rootAliasObjIndent) {
-          const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
-          if (modelTargetMatch) {
-            const val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-            if (val) {
-              aliases[currentRootAliasObjKey] = val;
-            }
-          }
-          continue;
-        }
-        currentRootAliasObjKey = "";
-
-        const objHeader = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
-        if (objHeader) {
-          currentRootAliasObjKey = objHeader[1];
-          rootAliasObjIndent = currentIndent;
-          continue;
-        }
-
-        const entry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
-        if (entry) {
-          const key = entry[1];
-          const val = entry[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-          if (val && !val.endsWith(":")) {
-            aliases[key] = val;
-          }
-        }
+        processAliasBlockLine(trimmed, currentIndent, rootAliasState, anchors, aliases, false);
         continue;
       }
     }
 
     // [C] model: 블록 내부의 aliases: 파싱
     if (!inModel) {
-      const modelMatch = line.match(/^(\s*)model:\s*$/);
+      const modelMatch = line.match(/^(\s*)model:\s*(?:#.*)?$/);
       if (modelMatch) {
         inModel = true;
         modelIndent = modelMatch[1].length;
@@ -300,8 +309,8 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     if (currentIndent <= modelIndent) {
       inModel = false;
       inModelSubAliases = false;
-      currentSubAliasObjKey = "";
-      const modelMatch = line.match(/^(\s*)model:\s*$/);
+      subAliasState.currentObjKey = "";
+      const modelMatch = line.match(/^(\s*)model:\s*(?:#.*)?$/);
       if (modelMatch) {
         inModel = true;
         modelIndent = modelMatch[1].length;
@@ -311,11 +320,12 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
 
     // model 블록 내부에서 aliases: 섹션 탐색
     if (!inModelSubAliases) {
-      const aliasMatch = line.match(/^(\s+)aliases:\s*$/);
+      const aliasMatch = line.match(/^(\s+)aliases:\s*(?:#.*)?$/);
       if (aliasMatch) {
         inModelSubAliases = true;
         modelSubAliasesIndent = aliasMatch[1].length;
-        currentSubAliasObjKey = "";
+        subAliasState.entryIndent = -1;
+        subAliasState.currentObjKey = "";
       }
       continue;
     }
@@ -323,40 +333,11 @@ function parseModelAliasesFromConfig(yamlText: string): Record<string, string> {
     // model.aliases 범위를 벗어났는지 확인
     if (currentIndent <= modelSubAliasesIndent) {
       inModelSubAliases = false;
-      currentSubAliasObjKey = "";
+      subAliasState.currentObjKey = "";
       continue;
     }
 
-    // model.aliases 하위에서 중첩 객체(예: deepseek: \n model: ...) 내부를 읽고 있는 경우
-    if (currentSubAliasObjKey && currentIndent > subAliasObjIndent) {
-      const modelTargetMatch = trimmed.match(/^model:\s*(.+)$/);
-      if (modelTargetMatch) {
-        const val = modelTargetMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-        if (val) {
-          aliases[currentSubAliasObjKey] = val;
-        }
-      }
-      continue;
-    }
-    currentSubAliasObjKey = "";
-
-    // model.aliases 하위에서 중첩 객체 헤더(예: deepseek:) 감지
-    const subObjHeader = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
-    if (subObjHeader) {
-      currentSubAliasObjKey = subObjHeader[1];
-      subAliasObjIndent = currentIndent;
-      continue;
-    }
-
-    // model.aliases 단일 라인 엔트리 파싱 (예: solar: openrouter/upstage/solar-mini4)
-    const subEntry = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
-    if (subEntry) {
-      const key = subEntry[1];
-      const val = subEntry[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-      if (val && !val.endsWith(":")) {
-        aliases[key] = val;
-      }
-    }
+    processAliasBlockLine(trimmed, currentIndent, subAliasState, anchors, aliases, false);
   }
 
   return aliases;
@@ -375,17 +356,36 @@ export default async function handler(
     const rootConfigPath = path.join(localAppData, "hermes", "config.yaml");
 
     let parsedAliases: Record<string, string> = {};
+    const sharedAnchors: Record<string, YamlAnchorTarget> = {};
+
+    const rootContent = fs.existsSync(rootConfigPath)
+      ? fs.readFileSync(rootConfigPath, "utf-8")
+      : "";
+    const zenaContent = fs.existsSync(zenaConfigPath)
+      ? fs.readFileSync(zenaConfigPath, "utf-8")
+      : "";
+
+    if (rootContent) {
+      Object.assign(sharedAnchors, extractYamlAnchors(rootContent));
+    }
+    if (zenaContent) {
+      Object.assign(sharedAnchors, extractYamlAnchors(zenaContent));
+    }
 
     // 1. 루트 config.yaml의 별칭을 베이스로 로드
-    if (fs.existsSync(rootConfigPath)) {
-      const rootContent = fs.readFileSync(rootConfigPath, "utf-8");
-      parsedAliases = { ...parsedAliases, ...parseModelAliasesFromConfig(rootContent) };
+    if (rootContent) {
+      parsedAliases = {
+        ...parsedAliases,
+        ...parseModelAliasesFromConfig(rootContent, sharedAnchors),
+      };
     }
 
     // 2. zena 프로필의 config.yaml에 등록된 별칭이 있다면 병합/오버라이드
-    if (fs.existsSync(zenaConfigPath)) {
-      const zenaContent = fs.readFileSync(zenaConfigPath, "utf-8");
-      parsedAliases = { ...parsedAliases, ...parseModelAliasesFromConfig(zenaContent) };
+    if (zenaContent) {
+      parsedAliases = {
+        ...parsedAliases,
+        ...parseModelAliasesFromConfig(zenaContent, sharedAnchors),
+      };
     }
 
     // 사용자가 config.yaml에 등록한 별칭(aliases)이 있다면 별칭 모델만 리스팅!

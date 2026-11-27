@@ -1,8 +1,28 @@
-import React, { useRef, useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Message } from "@/features/messages/messages";
 import { Artifact } from "@/types/workspace";
-
 import { cleanDisplayMessage } from "@/utils/textSanitizer";
+import {
+  IconArrowUp,
+  IconArtifacts,
+  IconCheck,
+  IconChevronDown,
+  IconCode,
+  IconCopy,
+  IconCpu,
+  IconFileText,
+  IconImage,
+  IconModels,
+  IconPlus,
+  IconRefresh,
+  IconShield,
+  IconStop,
+  IconVideo,
+  IconVolume,
+  IconVolumeMute,
+  IconWorkflow,
+  IconWorkspace,
+} from "./sidebar/SidebarIcons";
 
 /**
  * 감정/행동 태그([neutral], [happy] 등), 지문/의태어(*미소*, (웃음) 등) 및 스트리밍 미완성 태그 실시간 정제
@@ -10,6 +30,95 @@ import { cleanDisplayMessage } from "@/utils/textSanitizer";
 export const cleanEmotionTags = (text: string, isStreaming = false): string => {
   return cleanDisplayMessage(text, isStreaming);
 };
+
+function stripLeadingEmoji(text: string): string {
+  return text.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\s]+/u, "").trim();
+}
+
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const tokenRegex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const parts: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith("`") && token.endsWith("`")) {
+      parts.push(
+        <code
+          key={`ic-${keyIdx++}`}
+          className="px-[5px] py-[1px] mx-[1px] rounded-[5px] bg-[var(--dsh-code-bg)] border border-[var(--dsh-border-subtle)] font-mono text-[12.5px] text-[var(--dsh-text-primary)]"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith("**") && token.endsWith("**")) {
+      parts.push(
+        <strong key={`bd-${keyIdx++}`} className="font-bold text-[var(--dsh-text-primary)]">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    }
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+
+  return parts.length > 0 ? parts : [text];
+}
+
+function RichTextBlock({ text }: { text: string }) {
+  const lines = text.split("\n");
+  return (
+    <div className="flex flex-col gap-[4px]">
+      {lines.map((line, i) => {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          return <div key={i} className="h-[6px]" />;
+        }
+
+        const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+        if (headingMatch) {
+          return (
+            <div
+              key={i}
+              className="font-bold text-[15px] text-[var(--dsh-text-primary)] mt-[6px] mb-[2px]"
+            >
+              {renderInlineMarkdown(headingMatch[2])}
+            </div>
+          );
+        }
+
+        const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+        if (bulletMatch) {
+          return (
+            <div key={i} className="flex items-start gap-[8px] pl-[4px]">
+              <span
+                className="w-[5px] h-[5px] rounded-[9999px] shrink-0 mt-[9px]"
+                style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+              />
+              <span className="flex-1 min-w-0 leading-[1.65]">
+                {renderInlineMarkdown(bulletMatch[1])}
+              </span>
+            </div>
+          );
+        }
+
+        return (
+          <div key={i} className="leading-[1.68] break-words">
+            {renderInlineMarkdown(line)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 // DSH 스타일 접이식 도구 실행 카드 컴포넌트
 const DshToolCard = ({
@@ -25,35 +134,49 @@ const DshToolCard = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
-  const isRunning = status === "running" || title.includes("생성 중") || title.includes("가동 중");
+  const isRunning =
+    status === "running" || title.includes("생성 중") || title.includes("가동 중");
   const isVideo = title.includes("영상") || title.includes("비디오");
   const isImage = title.includes("이미지") || title.includes("그림");
 
   return (
-    <div className="my-2.5 rounded-xl border border-[var(--dsh-border,rgba(143,166,255,0.22))] bg-[var(--dsh-card-bg,rgba(30,32,42,0.85))] overflow-hidden shadow-lg backdrop-blur-md transition-all">
-      {/* 카드 헤더 (클릭 시 접힘/펼침 토글) */}
+    <div className="my-[6px] rounded-[12px] border border-[var(--dsh-border-subtle)] bg-[var(--dsh-card-bg)] overflow-hidden shadow-sm backdrop-blur-md transition-all">
       <div
         onClick={() => setIsOpen(!isOpen)}
-        className="px-3.5 py-2.5 flex items-center justify-between cursor-pointer hover:bg-white/5 transition-colors select-none"
+        className="px-[14px] py-[10px] flex items-center justify-between gap-[10px] cursor-pointer hover:bg-[var(--dsh-surface-hover)] transition-colors select-none"
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-base">{isVideo ? "🎬" : isImage ? "🎨" : "⚡"}</span>
-          <span className="text-[13px] font-semibold text-[var(--dsh-text-primary,#e8ebf5)] truncate">
-            {title}
+        <div className="flex items-center gap-[8px] min-w-0">
+          <span
+            className="w-[26px] h-[26px] rounded-[8px] flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+              color: "var(--zena-pink, #ff5c8a)",
+            }}
+          >
+            {isVideo ? (
+              <IconVideo size={14} />
+            ) : isImage ? (
+              <IconImage size={14} />
+            ) : (
+              <IconWorkflow size={14} />
+            )}
+          </span>
+          <span className="text-[12.5px] font-semibold text-[var(--dsh-text-primary)] truncate">
+            {stripLeadingEmoji(title)}
           </span>
           {isRunning ? (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center gap-1 animate-pulse">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-              연산 가동 중
+            <span className="px-[8px] py-[2px] rounded-[9999px] text-[10px] font-mono bg-sky-500/10 text-sky-400 border border-sky-500/25 flex items-center gap-[5px] animate-pulse shrink-0">
+              <span className="w-[5px] h-[5px] rounded-[9999px] bg-sky-400" />
+              연산 중
             </span>
           ) : (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-              <span>✅</span>
+            <span className="px-[8px] py-[2px] rounded-[9999px] text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 flex items-center gap-[4px] shrink-0">
+              <IconCheck size={10} />
               완료
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-[8px] shrink-0">
           {onOpenArtifact && !isRunning && (
             <button
               type="button"
@@ -61,24 +184,83 @@ const DshToolCard = ({
                 e.stopPropagation();
                 onOpenArtifact();
               }}
-              className="px-2.5 py-1 text-[11px] font-medium rounded-lg bg-[var(--dsc-blue,#5f7cf5)]/30 hover:bg-[var(--dsc-blue,#5f7cf5)] text-white border border-[var(--dsc-blue,#5f7cf5)]/50 transition-all flex items-center gap-1"
+              className="h-[26px] px-[9px] text-[11px] font-semibold rounded-[7px] bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-primary)] border border-[var(--dsh-border-subtle)] transition-all flex items-center gap-[5px] cursor-pointer"
             >
-              <span>📦</span>
+              <IconArtifacts size={12} />
               <span>캔버스 열기</span>
             </button>
           )}
-          <span className={`text-[12px] text-[var(--dsh-text-secondary,#9aa2c2)] transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}>
-            ▼
-          </span>
+          <IconChevronDown
+            size={13}
+            className={`text-[var(--dsh-text-muted)] transition-transform duration-200 ${
+              isOpen ? "rotate-180" : ""
+            }`}
+          />
         </div>
       </div>
 
-      {/* 카드 접이식 상세 내용 */}
       {isOpen && (
-        <div className="px-4 py-3 border-t border-[var(--dsh-border,rgba(143,166,255,0.15))] bg-black/20 text-[12px] font-mono text-[var(--dsh-text-secondary,#c4c4d6)] whitespace-pre-wrap leading-relaxed select-text">
+        <div className="px-[14px] py-[10px] border-t border-[var(--dsh-border-subtle)] bg-[var(--dsh-code-bg)] text-[12px] font-mono text-[var(--dsh-text-secondary)] whitespace-pre-wrap leading-relaxed select-text">
           {content}
         </div>
       )}
+    </div>
+  );
+};
+
+const CodeBlockCard = ({
+  lang,
+  code,
+  onOpenArtifact,
+}: {
+  lang: string;
+  code: string;
+  onOpenArtifact: () => void;
+}) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(code).catch(() => {});
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }
+  };
+
+  return (
+    <div className="my-[10px] rounded-[12px] overflow-hidden border border-[var(--dsh-border-subtle)] bg-[var(--dsh-code-bg)] shadow-sm">
+      <div className="px-[12px] py-[8px] bg-[var(--dsh-surface-subtle)] border-b border-[var(--dsh-border-subtle)] flex items-center justify-between gap-[8px]">
+        <span className="flex items-center gap-[6px] text-[11.5px] font-mono font-semibold text-[var(--dsh-text-secondary)]">
+          <IconCode size={13} />
+          <span>{lang}</span>
+        </span>
+        <div className="flex items-center gap-[6px]">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="h-[24px] px-[8px] rounded-[6px] bg-[var(--dsh-card-bg)] hover:bg-[var(--dsh-surface-hover)] border border-[var(--dsh-border-subtle)] text-[10.5px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] flex items-center gap-[4px] transition-colors cursor-pointer"
+          >
+            {copied ? <IconCheck size={11} /> : <IconCopy size={11} />}
+            <span>{copied ? "복사됨" : "복사"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenArtifact}
+            className="h-[24px] px-[8px] rounded-[6px] text-[10.5px] font-semibold flex items-center gap-[4px] transition-all cursor-pointer hover:brightness-110"
+            style={{
+              backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+              border: "1px solid var(--zena-pink-border, rgba(255,92,138,0.45))",
+              color: "var(--zena-pink, #ff5c8a)",
+            }}
+          >
+            <IconArtifacts size={11} />
+            <span>캔버스 열기</span>
+          </button>
+        </div>
+      </div>
+      <pre className="p-[14px] text-[12.5px] font-mono text-[var(--dsh-text-primary)] overflow-x-auto leading-[1.6] select-text">
+        <code>{code}</code>
+      </pre>
     </div>
   );
 };
@@ -111,11 +293,8 @@ export const ChatTimeline = ({
   onStopStreaming,
   onOpenArtifact,
   selectedModelName,
-  isBodySynced,
   isTtsEnabled = true,
   onToggleTts,
-  userName = "ZenAbyss",
-  onUpdateUserName,
   tps,
   isLoadingSession = false,
   models = [],
@@ -123,14 +302,17 @@ export const ChatTimeline = ({
   onSelectModel,
 }: Props) => {
   const [inputText, setInputText] = useState("");
-  const [isNameModalOpen, setIsNameModalOpen] = useState(false);
-  const [tempName, setTempName] = useState(userName);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
-  const [activeMode, setActiveMode] = useState<"workspace" | "chat" | "fast5090">("workspace");
-  const [internalModels, setInternalModels] = useState<Array<{ id: string; name: string; root?: string; description?: string }>>([]);
+  const [activeMode, setActiveMode] = useState<"workspace" | "chat" | "fast5090">(
+    "workspace"
+  );
+  const [internalModels, setInternalModels] = useState<
+    Array<{ id: string; name: string; root?: string; description?: string }>
+  >([]);
   const [isRefreshingModels, setIsRefreshingModels] = useState(false);
+  const [copiedMsgIdx, setCopiedMsgIdx] = useState<number | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -138,11 +320,6 @@ export const ChatTimeline = ({
   const modePickerRef = useRef<HTMLDivElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    setTempName(userName);
-  }, [userName]);
-
-  // 바깥 클릭 시 열린 팝오버들 닫기
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -160,7 +337,6 @@ export const ChatTimeline = ({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // models prop이 비어있을 경우 자체 로드
   useEffect(() => {
     if (models.length === 0 && internalModels.length === 0) {
       fetch("/api/models")
@@ -190,15 +366,6 @@ export const ChatTimeline = ({
     }
   };
 
-  const handleSaveName = () => {
-    const trimmed = tempName.trim();
-    if (trimmed && onUpdateUserName) {
-      onUpdateUserName(trimmed);
-    }
-    setIsNameModalOpen(false);
-  };
-
-  // 메시지나 스트리밍 텍스트가 바뀔 때 스크롤 맨 아래로 이동
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -219,9 +386,24 @@ export const ChatTimeline = ({
     setInputText(e.target.value);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
-      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
+      textareaRef.current.style.height = `${Math.min(
+        textareaRef.current.scrollHeight,
+        180
+      )}px`;
     }
   };
+
+  useEffect(() => {
+    if (!isStreaming) return;
+    const handleEscStop = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onStopStreaming();
+      }
+    };
+    window.addEventListener("keydown", handleEscStop);
+    return () => window.removeEventListener("keydown", handleEscStop);
+  }, [isStreaming, onStopStreaming]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !(e.nativeEvent as any).isComposing) {
@@ -230,22 +412,43 @@ export const ChatTimeline = ({
     }
   };
 
-  // 모델명 표시용 간결한 텍스트 포맷터
+  const fillComposerTemplate = (template: string) => {
+    setInputText(template);
+    setIsPlusMenuOpen(false);
+    if (textareaRef.current) {
+      textareaRef.current.focus();
+      textareaRef.current.style.height = "auto";
+      setTimeout(() => {
+        if (textareaRef.current) {
+          textareaRef.current.style.height = `${Math.min(
+            textareaRef.current.scrollHeight,
+            180
+          )}px`;
+        }
+      }, 0);
+    }
+  };
+
+  const handleCopyMessage = (idx: number, rawText: string) => {
+    const clean = cleanEmotionTags(rawText);
+    if (typeof navigator !== "undefined" && navigator.clipboard && clean) {
+      navigator.clipboard.writeText(clean).catch(() => {});
+      setCopiedMsgIdx(idx);
+      setTimeout(() => setCopiedMsgIdx(null), 1500);
+    }
+  };
+
   const currentModelObj = activeModels.find((m) => m.id === selectedModel);
   const displayModelTitle = (() => {
     if (currentModelObj) {
       const match = currentModelObj.name.match(/\(([^)]+)\)/);
-      if (match && match[1]) {
-        return match[1];
-      }
-      return currentModelObj.name.replace(/^[☀️🖥️💎💻🚀🧠🐰✨⚡\s]+/, "");
+      if (match && match[1]) return match[1];
+      return stripLeadingEmoji(currentModelObj.name);
     }
     if (selectedModelName) {
       const match = selectedModelName.match(/\(([^)]+)\)/);
-      if (match && match[1]) {
-        return match[1];
-      }
-      return selectedModelName.replace(/^[☀️🖥️💎💻🚀🧠🐰✨⚡\s]+/, "");
+      if (match && match[1]) return match[1];
+      return stripLeadingEmoji(selectedModelName);
     }
     return selectedModel || "모델 선택";
   })();
@@ -263,61 +466,38 @@ export const ChatTimeline = ({
       desc: "단순 질의응답 및 빠른 어시스턴트 대화",
     },
     fast5090: {
-      label: "5090 미디어 직통 생성",
-      desc: "RTX 5090 텐서코어 고속 렌더링 호출",
+      label: "미디어 직통 생성",
+      desc: "고속 미디어 렌더러 직통 호출",
     },
   };
 
   const plusMenuItems = [
     {
-      icon: "🎬",
-      label: "5090 영상 생성",
-      desc: "MiniMax-H3 비디오 생성 프롬프트 템플릿 입력",
-      action: () => {
-        setInputText("/영상 신카이 마코토 감성의 푸른 하늘과 언덕");
-        setIsPlusMenuOpen(false);
-        if (textareaRef.current) {
-          textareaRef.current.focus();
-          textareaRef.current.style.height = "auto";
-          setTimeout(() => {
-            if (textareaRef.current) {
-              textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
-            }
-          }, 0);
-        }
-      },
+      icon: <IconVideo size={15} />,
+      label: "영상 생성",
+      desc: "MiniMax-H3 비디오 프롬프트 입력",
+      action: () =>
+        fillComposerTemplate("/영상 신카이 마코토 감성의 푸른 하늘과 언덕"),
     },
     {
-      icon: "🎨",
-      label: "5090 이미지 생성",
-      desc: "MiniMax-H3 2K/4K 이미지 생성 프롬프트 템플릿 입력",
-      action: () => {
-        setInputText("/이미지 사이버펑크 도시의 네온 야경");
-        setIsPlusMenuOpen(false);
-        if (textareaRef.current) {
-          textareaRef.current.focus();
-          textareaRef.current.style.height = "auto";
-          setTimeout(() => {
-            if (textareaRef.current) {
-              textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
-            }
-          }, 0);
-        }
-      },
+      icon: <IconImage size={15} />,
+      label: "이미지 생성",
+      desc: "MiniMax-H3 2K/4K 이미지 프롬프트 입력",
+      action: () => fillComposerTemplate("/이미지 사이버펑크 도시의 네온 야경"),
     },
     {
-      icon: "👾",
-      label: "워크룸 열기",
-      desc: "멀티에이전트 2D 워크룸 상태 즉시 조회",
+      icon: <IconWorkspace size={15} />,
+      label: "워크룸 상태 확인",
+      desc: "멀티에이전트 2D 워크룸 상태 조회",
       action: () => {
         onSendMessage("워크룸 열어서 에이전트 협업 상태 보여줘");
         setIsPlusMenuOpen(false);
       },
     },
     {
-      icon: "📋",
+      icon: <IconFileText size={15} />,
       label: "오늘 작업 요약",
-      desc: "오늘 세션 진행된 대화 및 작업 브리핑",
+      desc: "현재 세션 대화 및 작업 브리핑",
       action: () => {
         onSendMessage("오늘 진행된 작업 내용 요약해줘");
         setIsPlusMenuOpen(false);
@@ -325,49 +505,77 @@ export const ChatTimeline = ({
     },
   ];
 
-  // 텍스트에서 코드 블록(```language ... ```) 감지 및 DSH 카드 분리 렌더러
+  const welcomePrompts = [
+    {
+      icon: <IconImage size={15} />,
+      title: "이미지 생성",
+      desc: "네온 사이버펑크 일러스트 만들기",
+      action: () => fillComposerTemplate("/이미지 "),
+    },
+    {
+      icon: <IconVideo size={15} />,
+      title: "영상 생성",
+      desc: "사운드 포함 시네마틱 숏클립 렌더링",
+      action: () => fillComposerTemplate("/영상 "),
+    },
+    {
+      icon: <IconCode size={15} />,
+      title: "코드 분석 & 작성",
+      desc: "아티팩트 캔버스에 바로 코드 띄우기",
+      action: () =>
+        fillComposerTemplate("TypeScript로 깔끔한 비동기 큐 구현해줘"),
+    },
+    {
+      icon: <IconFileText size={15} />,
+      title: "오늘 작업 브리핑",
+      desc: "진행 중인 세션과 핵심 내용 요약",
+      action: () => onSendMessage("오늘 진행된 작업 내용 요약해줘"),
+    },
+  ];
+
   const renderMessageContent = (rawContent: string, msgIndex: number) => {
     const content = cleanEmotionTags(rawContent, msgIndex === 9999);
 
-    // 5090 렌더팜 또는 Tool Call 블록 감지
-    if (content.includes("RTX 5090") && (content.includes("생성 중") || content.includes("생성 완료") || content.includes("렌더팜"))) {
+    if (
+      content.includes("RTX 5090") &&
+      (content.includes("생성 중") ||
+        content.includes("생성 완료") ||
+        content.includes("렌더팜"))
+    ) {
       const isVideo = content.includes("영상") || content.includes("비디오");
       const title = content.includes("완료")
-        ? `✨ [RTX 5090] MiniMax-H3 ${isVideo ? "영상+오디오" : "초고화질 이미지"} 렌더링 완료`
-        : `⚡ [RTX 5090] MiniMax-H3 ${isVideo ? "영상" : "이미지"} 생성 중 (B-Node 연산 슬레이브)`;
+        ? `[RTX 5090] MiniMax-H3 ${isVideo ? "영상+오디오" : "고화질 이미지"} 렌더링 완료`
+        : `[RTX 5090] MiniMax-H3 ${isVideo ? "영상" : "이미지"} 생성 중`;
 
       return (
-        <div className="flex flex-col gap-1 w-full">
-          <DshToolCard
-            title={title}
-            content={content}
-            status={content.includes("완료") ? "done" : "running"}
-            onOpenArtifact={() => {
-              // 최신 미디어 아티팩트 열기 이벤트 트리거
-              if (typeof window !== "undefined") {
-                const bus = new BroadcastChannel("zena_agent_bus");
-                bus.postMessage({ type: "REQ_SNAPSHOT" });
-                bus.close();
-              }
-            }}
-          />
-        </div>
+        <DshToolCard
+          title={title}
+          content={content}
+          status={content.includes("완료") ? "done" : "running"}
+          onOpenArtifact={() => {
+            if (typeof window !== "undefined") {
+              const bus = new BroadcastChannel("zena_agent_bus");
+              bus.postMessage({ type: "REQ_SNAPSHOT" });
+              bus.close();
+            }
+          }}
+        />
       );
     }
 
     const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
     const parts: React.ReactNode[] = [];
     let lastIndex = 0;
-    let match;
+    let match: RegExpExecArray | null;
     let blockIndex = 0;
 
     while ((match = codeBlockRegex.exec(content)) !== null) {
-      // 코드 블록 이전의 일반 텍스트
       if (match.index > lastIndex) {
         parts.push(
-          <div key={`text-${lastIndex}`} className="whitespace-pre-wrap leading-relaxed">
-            {content.substring(lastIndex, match.index)}
-          </div>
+          <RichTextBlock
+            key={`text-${lastIndex}`}
+            text={content.substring(lastIndex, match.index)}
+          />
         );
       }
 
@@ -382,25 +590,13 @@ export const ChatTimeline = ({
         createdAt: new Date().toISOString(),
       };
 
-      // 코드 블록 및 아티팩트 열기 배너
       parts.push(
-        <div key={`code-${blockIndex}`} className="my-3 rounded-xl overflow-hidden border border-[var(--dsh-border,rgba(255,255,255,0.1))] bg-black/40 shadow-lg backdrop-blur-md">
-          <div className="px-3.5 py-2 bg-white/5 border-b border-white/5 flex items-center justify-between text-xs font-mono text-[var(--dsh-text-secondary,#c4c4d6)]">
-            <span className="flex items-center gap-1.5 font-bold text-[var(--dsh-text-primary,#fff)]">
-              <span>💻</span>
-              <span>{lang}</span>
-            </span>
-            <button
-              onClick={() => onOpenArtifact(artifactObj)}
-              className="px-2.5 py-1 bg-[var(--dsc-blue,#5f7cf5)]/30 hover:bg-[var(--dsc-blue,#5f7cf5)] text-white text-[11px] font-bold rounded-lg transition-all flex items-center gap-1.5 shadow-sm active:scale-95"
-            >
-              <span>📦</span> 아티팩트 캔버스에서 열기
-            </button>
-          </div>
-          <pre className="p-3 text-xs font-mono text-[var(--dsh-text-primary,#e8ebf5)] overflow-x-auto leading-relaxed select-text">
-            <code>{code}</code>
-          </pre>
-        </div>
+        <CodeBlockCard
+          key={`code-${blockIndex}`}
+          lang={lang}
+          code={code}
+          onOpenArtifact={() => onOpenArtifact(artifactObj)}
+        />
       );
 
       lastIndex = match.index + match[0].length;
@@ -409,110 +605,180 @@ export const ChatTimeline = ({
 
     if (lastIndex < content.length) {
       parts.push(
-        <div key={`text-${lastIndex}`} className="whitespace-pre-wrap leading-relaxed">
-          {content.substring(lastIndex)}
-        </div>
+        <RichTextBlock
+          key={`text-${lastIndex}`}
+          text={content.substring(lastIndex)}
+        />
       );
     }
 
     return parts;
   };
 
+  // 빈 어시스턴트 고스트 메시지 필터링
+  const visibleMessages = messages.filter((msg) => {
+    if (msg.role === "user") return Boolean(msg.content?.trim());
+    return Boolean(cleanEmotionTags(msg.content || "").trim());
+  });
+
   return (
-    <div className="flex-1 flex flex-col h-full bg-[var(--dsh-page-bg,#12121a)] text-[var(--dsh-text-primary,#ececf4)] overflow-hidden relative select-none font-sans transition-colors duration-200">
-      {/* 1. 상단 52px 서브 헤더 바 (DSH 글래스모피즘) */}
-      <div className="h-[52px] flex-none border-b border-[var(--dsh-border,rgba(255,255,255,0.1))] flex items-center justify-between px-6 bg-[var(--dsh-panel-bg,#161622)] backdrop-blur-xl">
-        {/* 좌측: 활성 모델 칩 */}
-        <span className="inline-flex items-center h-[30px] px-3.5 rounded-full border border-[var(--dsh-border,rgba(255,255,255,0.15))] bg-black/20 text-xs text-[var(--dsh-text-secondary,#c4c4d6)] backdrop-blur-md">
-          <span
-            className="w-2 h-2 rounded-full mr-2 shadow-[0_0_8px_var(--dsc-blue,#5f7cf5)]"
-            style={{ backgroundColor: "var(--dsc-blue, #5f7cf5)" }}
-          />
-          {selectedModelName ? selectedModelName.split(" ")[0].replace(/[^a-zA-Z0-9_-]/g, "") || "qwen" : "qwen"}
+    <div className="flex-1 flex flex-col h-full dsh-page-surface text-[var(--dsh-text-primary)] overflow-hidden relative select-none font-sans transition-colors duration-200">
+      {/* 1. 상단 슬림 컨텍스트 바 */}
+      <div
+        className="h-[44px] flex-none border-b border-[var(--dsh-border-subtle)] flex items-center justify-between px-[20px] bg-[var(--dsh-panel-bg)] transition-colors duration-200"
+        style={{
+          backdropFilter: "blur(var(--dsh-panel-blur, 16px))",
+          WebkitBackdropFilter: "blur(var(--dsh-panel-blur, 16px))",
+        }}
+      >
+        <span className="inline-flex items-center gap-[7px] h-[26px] px-[10px] rounded-[9999px] border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[11.5px] font-medium text-[var(--dsh-text-secondary)] max-w-[260px]">
+          <span className="w-[6px] h-[6px] rounded-[9999px] bg-emerald-400 shrink-0" />
+          <span className="truncate">{displayModelTitle}</span>
         </span>
 
-        {/* 중앙: 세션 슬로건 */}
-        <span className="text-[13px] font-semibold text-[var(--dsh-text-primary,#fff)] tracking-wide flex items-center gap-1.5 opacity-90">
-          <span>✨</span>
-          <span>ZENA AI AGENT OS</span>
-        </span>
-
-        {/* 우측: 5090 상태 칩 & TPS */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-[8px]">
           {typeof tps === "number" && tps > 0 && (
-            <span className="inline-flex items-center gap-1 h-[30px] px-3 rounded-full border border-[var(--dsh-border,rgba(255,255,255,0.15))] bg-black/20 text-[11px] font-mono text-amber-300 backdrop-blur-md">
-              <span>⚡</span>
-              <span>{tps.toFixed(1)} TPS</span>
+            <span className="inline-flex items-center gap-[5px] h-[26px] px-[10px] rounded-[9999px] border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[11px] font-mono text-amber-400">
+              <IconWorkflow size={12} />
+              <span>{tps.toFixed(1)} tok/s</span>
             </span>
           )}
-          <span className="inline-flex items-center h-[30px] px-3.5 rounded-full border border-[var(--dsh-border,rgba(255,255,255,0.15))] bg-black/20 text-xs text-[var(--dsh-text-secondary,#9a9ab0)] backdrop-blur-md">
-            RTX 5090 대기 중
+          <span className="inline-flex items-center gap-[5px] h-[26px] px-[10px] rounded-[9999px] border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[11px] font-mono text-[var(--dsh-text-muted)]">
+            <IconCpu size={12} />
+            <span>Hermes Engine</span>
           </span>
         </div>
       </div>
 
-      {/* 2. 대화 메시지 스크롤 영역 (740px 센터링 컨테이너 + 하단 아바타 비간섭 패딩 pb-36) */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6 pb-36">
-        <div className="w-full max-w-[740px] mx-auto flex flex-col gap-5">
+      {/* 2. 대화 메시지 스크롤 영역 */}
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto px-[24px] pt-[24px] pb-[148px]"
+      >
+        <div className="w-full max-w-[780px] mx-auto flex flex-col gap-[20px]">
           {isLoadingSession ? (
-            <div className="py-24 flex flex-col items-center justify-center gap-3 animate-fadeIn">
-              <span 
-                className="w-7 h-7 border-2 border-t-transparent rounded-full animate-spin"
-                style={{ borderColor: "var(--zena-pink, #ff5c8a)", borderTopColor: "transparent" }}
+            <div className="py-[80px] flex flex-col items-center justify-center gap-[12px]">
+              <span
+                className="w-[28px] h-[28px] border-2 border-t-transparent rounded-[9999px] animate-spin"
+                style={{
+                  borderColor: "var(--zena-pink, #ff5c8a)",
+                  borderTopColor: "transparent",
+                }}
               />
-              <span className="text-xs text-[var(--dsh-text-secondary,#9aa2c2)] font-mono tracking-wider">
-                대화 세션 기록을 불러오는 중...
+              <span className="text-[12px] text-[var(--dsh-text-muted)] font-mono">
+                대화 기록 불러오는 중...
               </span>
             </div>
-          ) : messages.length === 0 && !streamingText ? (
-            <div className="py-20 flex flex-col items-center justify-center text-center">
+          ) : visibleMessages.length === 0 && !streamingText ? (
+            <div className="py-[56px] flex flex-col items-center justify-center text-center">
               <div
-                className="w-16 h-16 rounded-[22px] shadow-2xl mb-4 overflow-hidden border border-[var(--dsc-blue-soft,#8fa6ff)]/50 p-1 bg-white/5 backdrop-blur-xl flex items-center justify-center"
+                className="w-[56px] h-[56px] rounded-[18px] mb-[16px] overflow-hidden border p-[2px] bg-[var(--dsh-card-bg)] shadow-lg"
                 style={{
-                  boxShadow: "0 0 28px rgba(95,124,245,0.3)",
+                  borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                  boxShadow: "0 0 24px var(--zena-pink-glow, rgba(255,92,138,0.25))",
                 }}
               >
                 <img
                   src="/zena-avatar.png"
                   alt="ZENA"
-                  className="w-full h-full object-cover object-top rounded-[18px]"
+                  className="w-full h-full object-cover object-top rounded-[15px]"
                 />
               </div>
-              <div className="text-[18px] font-bold text-[var(--dsh-text-primary,#fff)] mb-2 tracking-wide">
-                ZENA AI AGENT OS
-              </div>
-              <div className="text-[13px] text-[var(--dsh-text-secondary,#9aa2c2)] max-w-sm leading-relaxed">
-                제나에게 질문하거나 코드를 요청하세요. 멀티에이전트 워크룸과 RTX 5090 렌더팜이 실시간으로 협업합니다.
+
+              <h1 className="text-[22px] font-bold text-[var(--dsh-text-primary)] tracking-tight mb-[8px]">
+                Imagine Everything with{" "}
+                <span style={{ color: "var(--zena-pink, #ff5c8a)" }}>ZENA</span>
+              </h1>
+              <p className="text-[13.5px] font-medium tracking-[0.02em] text-[var(--dsh-text-secondary)] max-w-[440px] leading-relaxed">
+                Think it. Prompt it.{" "}
+                <span
+                  className="font-semibold"
+                  style={{ color: "var(--dsh-accent-secondary, #8fa6ff)" }}
+                >
+                  Manifest
+                </span>{" "}
+                it.
+              </p>
+
+              <div className="grid grid-cols-2 gap-[10px] w-full max-w-[560px] mt-[24px] text-left">
+                {welcomePrompts.map((item, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={item.action}
+                    className="p-[14px] rounded-[14px] dsh-glass-card hover:border-[var(--zena-pink-border)] hover:bg-[var(--dsh-surface-hover)] transition-all flex items-start gap-[10px] cursor-pointer active:scale-[0.99] group"
+                  >
+                    <span
+                      className="w-[30px] h-[30px] rounded-[9px] flex items-center justify-center shrink-0 mt-[1px]"
+                      style={{
+                        backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                        color: "var(--zena-pink, #ff5c8a)",
+                      }}
+                    >
+                      {item.icon}
+                    </span>
+                    <div className="flex flex-col gap-[2px] min-w-0">
+                      <span className="text-[12.5px] font-semibold text-[var(--dsh-text-primary)]">
+                        {item.title}
+                      </span>
+                      <span className="text-[11px] text-[var(--dsh-text-muted)] leading-snug">
+                        {item.desc}
+                      </span>
+                    </div>
+                  </button>
+                ))}
               </div>
             </div>
           ) : (
-            messages.map((msg, idx) => {
+            visibleMessages.map((msg, idx) => {
               const isUser = msg.role === "user";
-              return isUser ? (
-                // 유저 메시지 버블 (DSH 그라데이션 말풍선)
+              if (isUser) {
+                return (
+                  <div
+                    key={idx}
+                    className="self-end max-w-[74%] px-[16px] py-[11px] rounded-[18px] rounded-br-[4px] text-[14.5px] leading-[1.6] dsc-user-bubble shadow-sm select-text break-words"
+                  >
+                    {renderMessageContent(msg.content, idx)}
+                  </div>
+                );
+              }
+
+              const isCopied = copiedMsgIdx === idx;
+              return (
                 <div
                   key={idx}
-                  className="self-end max-w-[500px] px-4 py-3 rounded-[18px_18px_4px_18px] text-[14px] leading-relaxed dsc-user-bubble shadow-md select-text"
+                  className="group flex items-start gap-[12px] max-w-[88%]"
                 >
-                  {renderMessageContent(msg.content, idx)}
-                </div>
-              ) : (
-                // 어시스턴트(ZENA) 메시지 버블 (좌측 정렬, 아바타 얼굴 + DSH 글래스 카드)
-                <div key={idx} className="flex gap-3 max-w-[640px] items-start">
                   <div
-                    className="w-[34px] h-[34px] rounded-[12px] overflow-hidden shrink-0 select-none shadow-md mt-0.5 border border-[var(--dsc-pink,#ff8fbd)]/50 p-0.5 bg-white/5"
+                    className="w-[32px] h-[32px] rounded-[10px] overflow-hidden shrink-0 select-none shadow-sm mt-[2px] border bg-[var(--dsh-card-bg)]"
                     style={{
-                      boxShadow: "0 0 12px rgba(255,143,189,0.25)",
+                      borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
                     }}
                   >
                     <img
                       src="/zena-avatar.png"
                       alt="ZENA"
-                      className="w-full h-full object-cover object-top rounded-[10px]"
+                      className="w-full h-full object-cover object-top"
                     />
                   </div>
-                  <div className="flex flex-col gap-2 min-w-0 flex-1">
-                    <div className="px-4 py-3 rounded-[4px_18px_18px_18px] dsh-glass-card text-[14px] leading-relaxed text-[var(--dsh-text-primary,#ececf4)] shadow-sm select-text">
+
+                  <div className="flex flex-col gap-[5px] min-w-0 flex-1 items-start">
+                    <div className="flex items-center gap-[8px] px-[2px]">
+                      <span className="text-[11.5px] font-bold text-[var(--dsh-text-secondary)] tracking-wide">
+                        ZENA
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyMessage(idx, msg.content)}
+                        className="opacity-0 group-hover:opacity-100 h-[20px] px-[6px] rounded-[5px] text-[10.5px] text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-[4px] transition-all cursor-pointer"
+                        title="답변 복사"
+                      >
+                        {isCopied ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                        <span>{isCopied ? "복사됨" : "복사"}</span>
+                      </button>
+                    </div>
+
+                    <div className="w-fit max-w-full px-[16px] py-[12px] rounded-[16px] rounded-tl-[4px] dsh-glass-card text-[14.5px] leading-[1.68] text-[var(--dsh-text-primary)] shadow-sm select-text break-words">
                       {renderMessageContent(msg.content, idx)}
                     </div>
                   </div>
@@ -523,27 +789,43 @@ export const ChatTimeline = ({
 
           {/* 실시간 스트리밍 답변 블록 */}
           {isStreaming && (
-            <div className="flex gap-3 max-w-[640px] items-start animate-fadeIn">
+            <div className="flex items-start gap-[12px] max-w-[88%]">
               <div
-                className="w-[34px] h-[34px] rounded-[12px] overflow-hidden shrink-0 select-none shadow-md animate-pulse mt-0.5 border border-[var(--dsc-pink,#ff8fbd)]/50 p-0.5 bg-white/5"
+                className="w-[32px] h-[32px] rounded-[10px] overflow-hidden shrink-0 select-none shadow-sm animate-pulse mt-[2px] border bg-[var(--dsh-card-bg)]"
                 style={{
-                  boxShadow: "0 0 16px rgba(255,143,189,0.35)",
+                  borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
                 }}
               >
                 <img
                   src="/zena-avatar.png"
                   alt="ZENA"
-                  className="w-full h-full object-cover object-top rounded-[10px]"
+                  className="w-full h-full object-cover object-top"
                 />
               </div>
-              <div className="flex flex-col gap-2 min-w-0 flex-1">
-                <div className="px-4 py-3 rounded-[4px_18px_18px_18px] dsh-glass-card text-[14px] leading-relaxed text-[var(--dsh-text-primary,#ececf4)] shadow-md select-text">
-                  {cleanEmotionTags(streamingText) ? (
+              <div className="flex flex-col gap-[5px] min-w-0 flex-1 items-start">
+                <span className="text-[11.5px] font-bold text-[var(--dsh-text-secondary)] px-[2px] tracking-wide">
+                  ZENA
+                </span>
+                <div className="w-fit max-w-full px-[16px] py-[12px] rounded-[16px] rounded-tl-[4px] dsh-glass-card text-[14.5px] leading-[1.68] text-[var(--dsh-text-primary)] shadow-sm select-text break-words">
+                  {cleanEmotionTags(streamingText, true) ? (
                     renderMessageContent(streamingText, 9999)
                   ) : (
-                    <div className="flex items-center gap-2 text-xs py-1 text-[var(--dsc-pink,#ff8fbd)]">
-                      <span className="w-2 h-2 rounded-full animate-ping bg-[var(--dsc-pink,#ff8fbd)]" />
-                      <span className="font-medium">생각하고 답변 작성 중...</span>
+                    <div className="flex items-center gap-[8px] py-[2px] text-[12.5px] text-[var(--dsh-text-secondary)]">
+                      <div className="flex items-center gap-[4px]">
+                        <span
+                          className="w-[6px] h-[6px] rounded-[9999px] animate-dot-1"
+                          style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                        />
+                        <span
+                          className="w-[6px] h-[6px] rounded-[9999px] animate-dot-2"
+                          style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                        />
+                        <span
+                          className="w-[6px] h-[6px] rounded-[9999px] animate-dot-3"
+                          style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                        />
+                      </div>
+                      <span>답변을 작성하고 있어요...</span>
                     </div>
                   )}
                 </div>
@@ -553,64 +835,70 @@ export const ChatTimeline = ({
         </div>
       </div>
 
-      {/* 3. 하단 DSH 모던 컴포저 카드 패널 */}
-      <div className="flex-none flex flex-col items-center px-6 pb-6 pt-2 bg-[var(--dsh-panel-bg,#12121a)]/80 backdrop-blur-xl">
-        {/* DSH 스타일 모던 컴포저 카드 (.dsc-composer) */}
-        <div className="dsc-composer w-full max-w-[760px] rounded-[20px] p-3.5 box-border flex flex-col gap-2 relative">
-          {/* 상단: 멀티라인 프롬프트 입력창 */}
+      {/* 3. 하단 플로팅 컴포저 카드 */}
+      <div className="flex-none flex flex-col items-center px-[20px] pb-[16px] pt-[8px] bg-transparent">
+        <div className="dsc-composer w-full max-w-[780px] mx-auto rounded-[20px] px-[16px] pt-[14px] pb-[10px] box-border flex flex-col gap-[10px] relative">
           <textarea
             ref={textareaRef}
             value={inputText}
             onChange={handleTextChange}
             onKeyDown={handleKeyDown}
-            placeholder="메시지를 보내거나 작업을 만드세요. /로 명령, @로 파일이나 대화"
+            placeholder={
+              isStreaming
+                ? "답변 생성 중… 중단하려면 빨간 정지 버튼 또는 Esc"
+                : "메시지를 보내거나 작업을 요청하세요. (/영상, /이미지)"
+            }
             rows={1}
             disabled={isStreaming}
-            className="w-full min-h-[46px] max-h-[160px] text-[14px] leading-relaxed text-[var(--dsh-text-primary,#fff)] placeholder-[var(--dsh-text-secondary,#8a8aa0)] bg-transparent border-none outline-none resize-none font-sans px-1"
+            className="w-full min-h-[44px] max-h-[180px] text-[14.5px] leading-[1.6] text-[var(--dsh-text-primary)] placeholder-[var(--dsh-text-muted)] bg-transparent border-none outline-none resize-none font-sans px-[2px]"
           />
 
-          {/* 하단: 컨트롤 툴바 */}
-          <div className="flex items-center justify-between pt-1 relative">
-            {/* 좌측: [+] 퀵 액션 버튼 & 모드 셀렉터 */}
-            <div className="flex items-center gap-1.5">
-              {/* [+] 퀵 도구 팝오버 */}
+          <div className="flex items-center justify-between pt-[8px] border-t border-[var(--dsh-border-subtle)] relative">
+            {/* 좌측: [+] 퀵 액션 & 실행 모드 선택 */}
+            <div className="flex items-center gap-[6px]">
               <div className="relative" ref={plusMenuRef}>
                 <button
                   type="button"
                   onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
-                  title="추천 퀵 액션 및 프롬프트 도구"
-                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-                    isPlusMenuOpen ? "bg-white/25 text-white shadow-sm" : "bg-white/10 hover:bg-white/20 text-white/70 hover:text-white"
+                  title="빠른 실행 도구"
+                  className={`w-[32px] h-[32px] rounded-[9999px] flex items-center justify-center transition-all cursor-pointer ${
+                    isPlusMenuOpen
+                      ? "bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-primary)]"
+                      : "bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)]"
                   }`}
                 >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                    <line x1="12" y1="5" x2="12" y2="19" />
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                  </svg>
+                  <IconPlus size={15} />
                 </button>
 
-                {/* [+] 퀵 메뉴 팝오버 */}
                 {isPlusMenuOpen && (
-                  <div className="absolute bottom-[calc(100%+10px)] left-0 z-50 w-[270px] bg-[#161822]/98 backdrop-blur-2xl border border-[var(--dsh-border,rgba(143,166,255,0.25))] rounded-2xl shadow-2xl p-2 flex flex-col gap-1 text-left select-none animate-in fade-in zoom-in-95">
-                    <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[var(--dsh-text-secondary,#8a8aa0)] border-b border-white/5 flex items-center justify-between">
-                      <span>⚡ 5090 퀵 액션 & 도구</span>
-                      <span className="text-[10px] text-white/40">클릭 시 실행/입력</span>
+                  <div className="absolute bottom-[44px] left-0 z-50 w-[268px] bg-[var(--dsh-popover-bg)] backdrop-blur-2xl border border-[var(--dsh-border)] rounded-[14px] shadow-2xl p-[8px] flex flex-col gap-[4px] text-left select-none">
+                    <div className="px-[10px] py-[6px] text-[11px] font-semibold text-[var(--dsh-text-muted)] border-b border-[var(--dsh-border-subtle)] flex items-center justify-between">
+                      <span>빠른 실행 도구</span>
+                      <span className="text-[10px]">클릭 시 입력</span>
                     </div>
                     {plusMenuItems.map((item, idx) => (
                       <button
                         key={idx}
                         type="button"
                         onClick={item.action}
-                        className="w-full px-2.5 py-2.5 rounded-xl text-left hover:bg-white/10 active:scale-[0.98] transition-all flex items-center gap-3 cursor-pointer text-[12px] text-white/90 group"
+                        className="w-full px-[10px] py-[8px] rounded-[10px] text-left hover:bg-[var(--dsh-surface-hover)] transition-all flex items-center gap-[10px] cursor-pointer"
                       >
-                        <span className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-base group-hover:scale-105 group-hover:border-[var(--dsc-blue,#5f7cf5)] transition-all shrink-0">
+                        <span
+                          className="w-[30px] h-[30px] rounded-[8px] flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                            color: "var(--zena-pink, #ff5c8a)",
+                          }}
+                        >
                           {item.icon}
                         </span>
                         <div className="flex flex-col min-w-0">
-                          <span className="font-semibold text-white group-hover:text-[var(--dsc-pink,#ff8fbd)] transition-colors">
+                          <span className="text-[12px] font-semibold text-[var(--dsh-text-primary)]">
                             {item.label}
                           </span>
-                          <span className="text-[10px] text-white/50 truncate">{item.desc}</span>
+                          <span className="text-[10.5px] text-[var(--dsh-text-muted)] truncate">
+                            {item.desc}
+                          </span>
                         </div>
                       </button>
                     ))}
@@ -618,31 +906,36 @@ export const ChatTimeline = ({
                 )}
               </div>
 
-              {/* 모드 선택기 */}
               <div className="relative" ref={modePickerRef}>
                 <button
                   type="button"
                   onClick={() => setIsModePickerOpen(!isModePickerOpen)}
-                  className={`h-7 px-2.5 rounded-lg text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer select-none ${
-                    isModePickerOpen ? "bg-white/15 text-white" : "text-[var(--dsh-text-secondary,#c4c4d6)] hover:text-white hover:bg-white/5"
+                  className={`h-[32px] px-[10px] rounded-[9px] text-[12px] flex items-center gap-[6px] transition-colors cursor-pointer select-none ${
+                    isModePickerOpen
+                      ? "bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-primary)]"
+                      : "text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
                   }`}
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-white/80">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                  </svg>
-                  <span className="font-medium">{modeOptions[activeMode]?.label || "작업 공간 안에서 수정"}</span>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`text-white/50 transition-transform ${isModePickerOpen ? "rotate-180" : ""}`}>
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
+                  <IconShield size={14} className="shrink-0" />
+                  <span className="font-medium">
+                    {modeOptions[activeMode]?.label || "작업 공간 안에서 수정"}
+                  </span>
+                  <IconChevronDown
+                    size={13}
+                    className={`opacity-60 transition-transform ${
+                      isModePickerOpen ? "rotate-180" : ""
+                    }`}
+                  />
                 </button>
 
-                {/* 모드 팝오버 */}
                 {isModePickerOpen && (
-                  <div className="absolute bottom-[calc(100%+10px)] left-0 z-50 w-[260px] bg-[#161822]/98 backdrop-blur-2xl border border-[var(--dsh-border,rgba(143,166,255,0.25))] rounded-xl shadow-2xl p-1.5 flex flex-col gap-1 text-left select-none animate-in fade-in zoom-in-95">
-                    <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[var(--dsh-text-secondary,#8a8aa0)] border-b border-white/5">
-                      🛡️ 실행 모드 선택
+                  <div className="absolute bottom-[44px] left-0 z-50 w-[264px] bg-[var(--dsh-popover-bg)] backdrop-blur-2xl border border-[var(--dsh-border)] rounded-[14px] shadow-2xl p-[8px] flex flex-col gap-[4px] text-left select-none">
+                    <div className="px-[10px] py-[6px] text-[11px] font-semibold text-[var(--dsh-text-muted)] border-b border-[var(--dsh-border-subtle)]">
+                      실행 모드 선택
                     </div>
-                    {(Object.keys(modeOptions) as Array<keyof typeof modeOptions>).map((key) => {
+                    {(
+                      Object.keys(modeOptions) as Array<keyof typeof modeOptions>
+                    ).map((key) => {
                       const opt = modeOptions[key];
                       const isSelected = activeMode === key;
                       return (
@@ -653,15 +946,19 @@ export const ChatTimeline = ({
                             setActiveMode(key);
                             setIsModePickerOpen(false);
                           }}
-                          className={`w-full px-2.5 py-2 rounded-lg text-left transition-colors flex items-center justify-between cursor-pointer text-[12px] ${
-                            isSelected ? "bg-blue-500/20 text-blue-300 font-semibold" : "hover:bg-white/10 text-white/90"
+                          className={`w-full px-[10px] py-[8px] rounded-[10px] text-left transition-colors flex items-center justify-between gap-[8px] cursor-pointer ${
+                            isSelected
+                              ? "bg-[var(--zena-pink-bg)] text-[var(--zena-pink)] font-semibold"
+                              : "hover:bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-primary)]"
                           }`}
                         >
-                          <div className="flex flex-col">
-                            <span className="font-medium">{opt.label}</span>
-                            <span className="text-[10px] text-white/50">{opt.desc}</span>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-[12px] font-medium">{opt.label}</span>
+                            <span className="text-[10.5px] text-[var(--dsh-text-muted)]">
+                              {opt.desc}
+                            </span>
                           </div>
-                          {isSelected && <span>✓</span>}
+                          {isSelected && <IconCheck size={13} className="shrink-0" />}
                         </button>
                       );
                     })}
@@ -671,44 +968,52 @@ export const ChatTimeline = ({
             </div>
 
             {/* 우측: 모델 선택기 & TTS & 전송 버튼 */}
-            <div className="flex items-center gap-2">
-              {/* 모델 선택 드롭다운 버튼 & 팝오버 */}
+            <div className="flex items-center gap-[6px]">
               <div className="relative" ref={modelPickerRef}>
                 <button
                   type="button"
                   onClick={() => setIsModelPickerOpen(!isModelPickerOpen)}
-                  className={`h-7 px-2.5 rounded-lg text-[12px] flex items-center gap-1.5 transition-colors cursor-pointer select-none max-w-[260px] ${
-                    isModelPickerOpen ? "bg-white/15 text-white" : "text-[var(--dsh-text-secondary,#c4c4d6)] hover:text-white hover:bg-white/5"
+                  className={`h-[32px] px-[10px] rounded-[9px] text-[12px] flex items-center gap-[6px] transition-colors cursor-pointer select-none max-w-[240px] ${
+                    isModelPickerOpen
+                      ? "bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-primary)]"
+                      : "text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
                   }`}
-                  title={`현재 선택된 모델: ${selectedModelName || selectedModel}\n클릭하여 실시간 모델 전환`}
+                  title={`현재 모델: ${selectedModelName || selectedModel}`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
+                  <span className="w-[6px] h-[6px] rounded-[9999px] bg-emerald-400 shrink-0" />
                   <span className="truncate font-medium">{displayModelTitle}</span>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`text-white/50 transition-transform ${isModelPickerOpen ? "rotate-180" : ""}`}>
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
+                  <IconChevronDown
+                    size={13}
+                    className={`opacity-60 transition-transform shrink-0 ${
+                      isModelPickerOpen ? "rotate-180" : ""
+                    }`}
+                  />
                 </button>
 
-                {/* 모델 선택 팝오버 */}
                 {isModelPickerOpen && (
-                  <div className="absolute bottom-[calc(100%+10px)] right-0 z-50 w-[300px] max-h-[380px] bg-[#161822]/98 backdrop-blur-2xl border border-[var(--dsh-border,rgba(143,166,255,0.25))] rounded-2xl shadow-2xl p-2 flex flex-col text-left select-none animate-in fade-in zoom-in-95">
-                    {/* 헤더 & 새로고침 */}
-                    <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/10 mb-1">
-                      <span className="text-[11px] font-semibold text-white/80">🤖 LLM 게이트웨이 모델</span>
+                  <div className="absolute bottom-[44px] right-0 z-50 w-[300px] max-h-[380px] bg-[var(--dsh-popover-bg)] backdrop-blur-2xl border border-[var(--dsh-border)] rounded-[14px] shadow-2xl p-[8px] flex flex-col text-left select-none">
+                    <div className="flex items-center justify-between px-[10px] py-[6px] border-b border-[var(--dsh-border-subtle)] mb-[4px]">
+                      <span className="text-[11px] font-semibold text-[var(--dsh-text-secondary)] flex items-center gap-[6px]">
+                        <IconModels size={13} />
+                        <span>LLM 게이트웨이 모델</span>
+                      </span>
                       <button
                         type="button"
                         onClick={handleRefreshModels}
                         disabled={isRefreshingModels}
-                        className="text-[11px] text-[var(--dsc-blue,#5f7cf5)] hover:underline cursor-pointer disabled:opacity-50"
+                        className="text-[11px] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] flex items-center gap-[4px] cursor-pointer disabled:opacity-50"
                       >
-                        {isRefreshingModels ? "새로고침 중..." : "새로고침 ↻"}
+                        <IconRefresh
+                          size={11}
+                          className={isRefreshingModels ? "animate-spin" : ""}
+                        />
+                        <span>새로고침</span>
                       </button>
                     </div>
 
-                    {/* 모델 목록 */}
-                    <div className="overflow-y-auto max-h-[300px] flex flex-col gap-1 pr-1 custom-scrollbar">
+                    <div className="overflow-y-auto max-h-[300px] flex flex-col gap-[4px]">
                       {activeModels.length === 0 ? (
-                        <div className="py-4 text-center text-xs text-white/40">
+                        <div className="py-[16px] text-center text-[12px] text-[var(--dsh-text-muted)]">
                           연결 가능한 모델을 불러오는 중...
                         </div>
                       ) : (
@@ -722,21 +1027,23 @@ export const ChatTimeline = ({
                                 onSelectModel?.(m.id);
                                 setIsModelPickerOpen(false);
                               }}
-                              className={`w-full px-2.5 py-2 rounded-xl text-left transition-all flex items-center justify-between cursor-pointer ${
+                              className={`w-full px-[10px] py-[8px] rounded-[10px] text-left transition-all flex items-center justify-between gap-[8px] cursor-pointer ${
                                 isSelected
-                                  ? "bg-gradient-to-r from-blue-500/20 to-pink-500/20 border border-[var(--dsc-pink,#ff8fbd)]/40 text-white"
-                                  : "hover:bg-white/10 text-white/80"
+                                  ? "bg-[var(--zena-pink-bg)] border border-[var(--zena-pink-border)] text-[var(--zena-pink)]"
+                                  : "border border-transparent hover:bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-primary)]"
                               }`}
                             >
-                              <div className="flex flex-col min-w-0 pr-2">
-                                <span className="text-[12px] font-medium truncate text-white">{m.name}</span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-[12px] font-semibold truncate">
+                                  {stripLeadingEmoji(m.name)}
+                                </span>
                                 {m.description && (
-                                  <span className="text-[10px] text-white/40 truncate">{m.description}</span>
+                                  <span className="text-[10.5px] text-[var(--dsh-text-muted)] truncate">
+                                    {m.description}
+                                  </span>
                                 )}
                               </div>
-                              {isSelected && (
-                                <span className="text-xs text-[var(--dsc-pink,#ff8fbd)] font-bold shrink-0">✓</span>
-                              )}
+                              {isSelected && <IconCheck size={13} className="shrink-0" />}
                             </button>
                           );
                         })
@@ -746,34 +1053,38 @@ export const ChatTimeline = ({
                 )}
               </div>
 
-              {/* TTS 음성 토글 버튼 */}
               {onToggleTts && (
                 <button
                   type="button"
                   onClick={onToggleTts}
-                  title={isTtsEnabled ? "TTS 음성 출력 켜짐 (클릭 시 끄기)" : "TTS 음성 출력 꺼짐 (클릭 시 켜기)"}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-                    isTtsEnabled ? "text-[var(--dsc-pink,#ff8fbd)] bg-white/10" : "text-white/40 hover:text-white/70"
+                  title={isTtsEnabled ? "음성 출력 켜짐 (클릭 시 끄기)" : "음성 출력 꺼짐 (클릭 시 켜기)"}
+                  className={`w-[32px] h-[32px] rounded-[9999px] flex items-center justify-center transition-all cursor-pointer ${
+                    isTtsEnabled
+                      ? "bg-[var(--zena-pink-bg)] text-[var(--zena-pink)]"
+                      : "text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
                   }`}
                 >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="9" y="2" width="6" height="12" rx="3" />
-                    <path d="M5 10a7 7 0 0 0 14 0M12 19v3" />
-                  </svg>
+                  {isTtsEnabled ? (
+                    <IconVolume size={15} />
+                  ) : (
+                    <IconVolumeMute size={15} />
+                  )}
                 </button>
               )}
 
-              {/* 전송 또는 정지 버튼 */}
               {isStreaming ? (
                 <button
                   type="button"
                   onClick={onStopStreaming}
-                  title="답변 생성 중단"
-                  className="w-8 h-8 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 shadow-md transition-all animate-pulse"
+                  aria-label="답변 중단"
+                  title="답변/추론 즉시 중단 (Esc)"
+                  className="w-[34px] h-[34px] rounded-[9999px] text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 hover:brightness-110 transition-all"
+                  style={{
+                    backgroundColor: "#ef4444",
+                    boxShadow: "0 0 14px rgba(239, 68, 68, 0.45)",
+                  }}
                 >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                    <rect x="5" y="5" width="14" height="14" rx="2" />
-                  </svg>
+                  <IconStop size={12} />
                 </button>
               ) : (
                 <button
@@ -782,15 +1093,17 @@ export const ChatTimeline = ({
                   disabled={!inputText.trim()}
                   aria-label="보내기"
                   title="전송 (Enter)"
-                  className="dsc-send w-8 h-8 rounded-full border-0 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed shadow-md transition-all"
+                  className="dsc-send w-[34px] h-[34px] rounded-[9999px] border-0 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed shadow-md transition-all"
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 19V5M5 12l7-7 7 7" />
-                  </svg>
+                  <IconArrowUp size={16} />
                 </button>
               )}
             </div>
           </div>
+        </div>
+
+        <div className="text-[10.5px] text-[var(--dsh-text-muted)] text-center mt-[6px]">
+          Enter 전송 · Shift+Enter 줄바꿈
         </div>
       </div>
     </div>

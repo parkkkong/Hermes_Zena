@@ -1,6 +1,27 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getAllSessions, saveSession } from "@/server/db";
+import { getAllSessions, getSessionById, saveSession } from "@/server/db";
 import { generateSessionTitle } from "@/server/summarizer";
+
+const GREETING_STARTS = [
+  "hello zena",
+  "hello",
+  "hi",
+  "안녕",
+  "하이",
+  "하이루",
+  "넌 누구",
+  "새로운 대화",
+  "대화 세션",
+  "now talking",
+  "zena",
+  "새 대화 세션",
+];
+
+function isGenericSessionTitle(title?: string | null): boolean {
+  if (!title || !title.trim()) return true;
+  const lower = title.toLowerCase().trim();
+  return GREETING_STARTS.some((g) => lower.startsWith(g));
+}
 
 export default async function handler(
   req: NextApiRequest,
@@ -18,17 +39,24 @@ export default async function handler(
         return res.status(400).json({ error: "messages array is required" });
       }
 
-      // 단순 인삿말 또는 기본 제목인 경우 대화 내용을 파악해 지능형 요약 제목 자동 생성
-      const GREETING_STARTS = ["hello zena", "hello", "hi", "안녕", "하이", "하이루", "넌 누구", "새로운 대화", "대화 세션", "now talking", "zena"];
-      const isGreetingOrGeneric = !title || GREETING_STARTS.some((g) => title.toLowerCase().trim().startsWith(g));
+      if (messages.length === 0) {
+        return res.status(200).json({ success: true, skipped: true });
+      }
 
-      if (isGreetingOrGeneric && messages.length > 0) {
+      const sessionId = id || `session_${Date.now()}`;
+      const existing = id ? getSessionById(sessionId) : null;
+
+      if (!title && existing?.title) {
+        title = existing.title;
+      }
+
+      // 단순 인삿말 또는 기본 제목인 경우에만 대화 내용을 파악해 지능형 요약 제목 자동 생성
+      if (isGenericSessionTitle(title)) {
         title = await generateSessionTitle(messages);
       } else if (!title) {
         title = "새 대화 세션";
       }
 
-      const sessionId = id || `session_${Date.now()}`;
       saveSession(sessionId, title, messages);
       return res.status(200).json({ success: true, id: sessionId, title });
     }

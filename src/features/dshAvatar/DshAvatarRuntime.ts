@@ -131,9 +131,15 @@ export class DshAvatarRuntime {
   private _speechStyle: SpeechStyle = "cute";
   private _lineDeck: Record<string, number[]> = {};
 
-  // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 (20~40초 주기 자연스러운 혼잣말)
-  private _nextIdleSpeech = performance.now() + 16000;
+  // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 (설정된 혼잣말 모드 및 주기에 맞춰 동작)
+  private _nextIdleSpeech = performance.now() + 10000;
   private _isAvatarVisible = true;
+  private _smalltalkEnabled: boolean =
+    typeof window !== "undefined" ? localStorage.getItem("zena_smalltalk_enabled") !== "false" : true;
+  private _smalltalkInterval: "frequent" | "rare" =
+    typeof window !== "undefined" && localStorage.getItem("zena_smalltalk_interval") === "rare"
+      ? "rare"
+      : "frequent";
 
   // 오일러/쿼터니언 임시 객체
   private _euler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -450,6 +456,9 @@ export class DshAvatarRuntime {
       .replace(/\{name\}이에요\(예요\)/g, "제나예요")
       .replace(/\{name\}/g, "제나");
 
+    this._bubble.style.borderStyle = "solid";
+    this._bubble.style.borderColor = "var(--zena-pink, #ff8fbd)";
+    this._bubble.style.fontStyle = "normal";
     this._bubble.textContent = text;
     this._bubble.style.opacity = "1";
     this._bubble.style.transform = "none";
@@ -512,6 +521,89 @@ export class DshAvatarRuntime {
 
   public delayIdleSpeech(ms: number = 30000) {
     this._nextIdleSpeech = performance.now() + ms;
+  }
+
+  // 혼잣말 On/Off 및 빈도 실시간 반영
+  public configureSmalltalk(
+    enabled?: boolean,
+    interval?: "frequent" | "rare",
+    triggerSoon: boolean = false
+  ) {
+    const prevEnabled = this._smalltalkEnabled;
+    const prevInterval = this._smalltalkInterval;
+    if (typeof enabled === "boolean") this._smalltalkEnabled = enabled;
+    if (interval === "frequent" || interval === "rare") this._smalltalkInterval = interval;
+
+    const now = performance.now();
+    if (!this._smalltalkEnabled) {
+      this._nextIdleSpeech = now + 60000;
+      return;
+    }
+
+    // OFF -> ON 전환 또는 즉시 트리거 요청 시 ~2초 뒤 첫 혼잣말 발화
+    if ((!prevEnabled && this._smalltalkEnabled) || triggerSoon) {
+      this._lastSayAt = 0;
+      this._nextIdleSpeech = now + 2000;
+      return;
+    }
+
+    // 드물게 -> 자주 변경 시 긴 대기 타이머 단축
+    if (prevInterval === "rare" && this._smalltalkInterval === "frequent") {
+      this._nextIdleSpeech = Math.min(this._nextIdleSpeech, now + 12000);
+    }
+  }
+
+  // 태스크 / 아티팩트 생성 진행 상태 말풍선 (일반 채팅과 분리)
+  public showTaskNotice(
+    rawText: string,
+    mode: "running" | "done" | "error" = "running",
+    autoHideMs?: number
+  ) {
+    const text = String(rawText || "").trim();
+    if (!text) return;
+
+    this._bubble.textContent = text;
+    this._bubble.style.opacity = "1";
+    this._bubble.style.transform = "none";
+    this._bubble.style.fontStyle = "normal";
+    this._lastSayAt = performance.now();
+
+    if (this._bubbleTimer) clearTimeout(this._bubbleTimer);
+
+    if (mode === "running") {
+      this._bubble.style.borderStyle = "dashed";
+      this._bubble.style.borderColor = "var(--dsh-accent-secondary, #8fa6ff)";
+      this.delayIdleSpeech(90000);
+      if (typeof autoHideMs === "number") {
+        this._bubbleTimer = setTimeout(() => {
+          this.clearTaskNotice();
+        }, autoHideMs);
+      }
+      return;
+    }
+
+    this._bubble.style.borderStyle = "solid";
+    if (mode === "error") {
+      this._bubble.style.borderColor = "#f43f5e";
+      this.flashExp("sweat", 2800);
+    } else {
+      this._bubble.style.borderColor = "var(--zena-pink, #ff8fbd)";
+      this.flashExp("blush", 2200);
+      this._startTalk(text, 1800);
+    }
+
+    const hideMs = autoHideMs ?? (mode === "error" ? 4500 : 4000);
+    this._bubbleTimer = setTimeout(() => {
+      this.clearTaskNotice();
+    }, hideMs);
+  }
+
+  public clearTaskNotice() {
+    if (this._bubbleTimer) clearTimeout(this._bubbleTimer);
+    this._bubble.style.opacity = "0";
+    this._bubble.style.transform = "translateY(6px) scale(0.96)";
+    this._bubble.style.borderStyle = "solid";
+    this._bubble.style.borderColor = "var(--zena-pink, #ff8fbd)";
   }
 
   // 한글 중성 21개 립싱크 파서
@@ -836,10 +928,10 @@ export class DshAvatarRuntime {
     }
 
     // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 (설정된 혼잣말 모드 및 주기에 맞춰 동작)
-    const isSmalltalkEnabled = typeof window !== "undefined" ? localStorage.getItem("zena_smalltalk_enabled") !== "false" : true;
-    const isRareInterval = typeof window !== "undefined" && localStorage.getItem("zena_smalltalk_interval") === "rare";
-    const baseIdleTime = isRareInterval ? 70000 : 20000;
-    const jitterIdleTime = isRareInterval ? 60000 : 20000;
+    const isSmalltalkEnabled = this._smalltalkEnabled;
+    const isRareInterval = this._smalltalkInterval === "rare";
+    const baseIdleTime = isRareInterval ? 60000 : 20000;
+    const jitterIdleTime = isRareInterval ? 50000 : 15000;
 
     if (
       isSmalltalkEnabled &&
@@ -856,33 +948,32 @@ export class DshAvatarRuntime {
         const silentMot = ["sexySway", "jiggle", "tilt", "stretch"][Math.floor(Math.random() * 4)];
         this.play(silentMot, 2500);
         this.flashExp(this._speechStyle === "tsundere" ? "winkL" : "winkR", 1800);
-        return;
-      }
-
-      // 현재 진행 중인 제스처가 있다면 해당 제스처의 대사를 우선 선택
-      let cat = "idle_chat";
-      if (this._gest.name === "tilt") cat = "idle_tilt";
-      else if (this._gest.name === "sexySway") cat = "idle_sway";
-      else if (this._gest.name === "jiggle") cat = "idle_jiggle";
-      else if (this._gest.name === "stretch") cat = "idle_stretch";
-      else if (this._gest.name === "shyCheek") cat = "idle_shy";
-      else {
-        const pool = ["idle_chat", "idle_look", "idle_wink", "idle_sway", "idle_tilt", "idle_stretch", "idle_jiggle", "idle_zerotwo"];
-        cat = pool[Math.floor(Math.random() * pool.length)];
-      }
-
-      // 대사 카테고리에 맞는 제스처가 아직 없으면 자연스럽게 함께 연동
-      if (!this._gest.name) {
-        if (cat === "idle_sway" || cat === "idle_zerotwo") this.play("sexySway", 2800);
-        else if (cat === "idle_jiggle") this.play("jiggle", 2400);
-        else if (cat === "idle_tilt") this.play("tilt", 2500);
-        else if (cat === "idle_stretch") this.play("stretch", 3200);
-        else if (cat === "idle_wink") {
-          this.flashExp(this._speechStyle === "tsundere" ? "winkL" : "winkR", 2000);
+      } else {
+        // 현재 진행 중인 제스처가 있다면 해당 제스처의 대사를 우선 선택
+        let cat = "idle_chat";
+        if (this._gest.name === "tilt") cat = "idle_tilt";
+        else if (this._gest.name === "sexySway") cat = "idle_sway";
+        else if (this._gest.name === "jiggle") cat = "idle_jiggle";
+        else if (this._gest.name === "stretch") cat = "idle_stretch";
+        else if (this._gest.name === "shyCheek") cat = "idle_shy";
+        else {
+          const pool = ["idle_chat", "idle_look", "idle_wink", "idle_sway", "idle_tilt", "idle_stretch", "idle_jiggle", "idle_zerotwo"];
+          cat = pool[Math.floor(Math.random() * pool.length)];
         }
-      }
 
-      this.speak(cat, 5000);
+        // 대사 카테고리에 맞는 제스처가 아직 없으면 자연스럽게 함께 연동
+        if (!this._gest.name) {
+          if (cat === "idle_sway" || cat === "idle_zerotwo") this.play("sexySway", 2800);
+          else if (cat === "idle_jiggle") this.play("jiggle", 2400);
+          else if (cat === "idle_tilt") this.play("tilt", 2500);
+          else if (cat === "idle_stretch") this.play("stretch", 3200);
+          else if (cat === "idle_wink") {
+            this.flashExp(this._speechStyle === "tsundere" ? "winkL" : "winkR", 2000);
+          }
+        }
+
+        this.speak(cat, 5000);
+      }
     }
 
     // 삐짐(sulk) 각도 보간

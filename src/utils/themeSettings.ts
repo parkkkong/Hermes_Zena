@@ -37,9 +37,9 @@ export const COLOR_PRESETS = [
 ];
 
 export const THEME_PRESETS: Array<{ id: ThemeMode; name: string; icon: string; desc: string }> = [
-  { id: "dsh-dark", name: "DSH 다크 글래스", icon: "🌙", desc: "딥 네이비 글래스모피즘 & 부드러운 네온 글로우" },
-  { id: "dsh-pastel", name: "DSH 라이트 파스텔", icon: "🌸", desc: "화사한 스카이블루-핑크 그라데이션 베일" },
-  { id: "classic-dark", name: "클래식 제나 다크", icon: "🖤", desc: "시그니처 핑크 & 하이테크 옵시디언 다크" },
+  { id: "dsh-dark", name: "다크 글래스", icon: "🌙", desc: "은은하게 비치는 반투명 유리 질감의 어두운 다크 테마" },
+  { id: "dsh-pastel", name: "라이트 파스텔", icon: "🌸", desc: "메뉴와 대화창이 통일된 화사한 파스텔 라이트 테마" },
+  { id: "classic-dark", name: "클래식 다크", icon: "🖤", desc: "군더더기 없이 깔끔하고 선명한 전형적 다크 모드" },
 ];
 
 export const SPEECH_STYLE_PRESETS: Array<{ id: SpeechStyle; name: string; icon: string; desc: string }> = [

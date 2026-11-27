@@ -185,7 +185,7 @@ export type ZenaBusEvent =
   | { 
       type: "RES_SNAPSHOT"; 
       payload: { 
-        sessionId?: string; 
+        sessionId?: string | null; 
         messages: Message[]; 
         selectedModel: string;
         currentArtifact?: Artifact;
@@ -198,13 +198,14 @@ export type ZenaBusEvent =
       text: string; 
       model?: string; 
       messages?: Message[];
-      sessionId?: string;
+      sessionId?: string | null;
     }
   | { type: "MSG_CREATED"; message: Message }
   | { type: "STREAM_START"; messageId?: string }
   | { type: "STREAM_DELTA"; messageId?: string; delta: string }
-  | { type: "STREAM_END"; messageId?: string; summaryTts?: string; fullText?: string }
-  | { type: "SYNC_CHAT_LOG"; messages: Message[]; sessionId?: string }
+  | { type: "STREAM_END"; messageId?: string; summaryTts?: string; fullText?: string; sessionId?: string | null }
+  | { type: "SYNC_CHAT_LOG"; messages: Message[]; sessionId?: string | null }
+  | { type: "SESSION_SAVED"; sessionId: string }
   | { type: "CANCEL_STREAM" }
   | { type: "TOGGLE_TTS" }
   | { type: "SET_TTS"; enabled: boolean }

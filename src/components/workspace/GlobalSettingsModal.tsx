@@ -11,6 +11,25 @@ import {
   ThemeMode,
   SpeechStyle,
 } from "@/utils/themeSettings";
+import {
+  IconAvatar3d,
+  IconCheck,
+  IconContrast,
+  IconCpu,
+  IconCrown,
+  IconFlame,
+  IconHeart,
+  IconMessageCircle,
+  IconMoon,
+  IconPalette,
+  IconRotateCcw,
+  IconSettings,
+  IconSun,
+  IconUser,
+  IconVolume,
+  IconVolumeMute,
+  IconX,
+} from "./sidebar/SidebarIcons";
 
 interface Props {
   isOpen: boolean;
@@ -18,11 +37,14 @@ interface Props {
   onSettingsSaved?: (settings: GlobalSettings) => void;
 }
 
+type SettingsTab = "appearance" | "avatar" | "profile";
+
 export const GlobalSettingsModal: React.FC<Props> = ({
   isOpen,
   onClose,
   onSettingsSaved,
 }) => {
+  const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
   const [settings, setSettings] = useState<GlobalSettings>(loadGlobalSettings());
   const [isSavedAlert, setIsSavedAlert] = useState(false);
 
@@ -32,6 +54,15 @@ export const GlobalSettingsModal: React.FC<Props> = ({
       setIsSavedAlert(false);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -67,7 +98,11 @@ export const GlobalSettingsModal: React.FC<Props> = ({
     if (typeof window !== "undefined") {
       try {
         const channel = new BroadcastChannel("zena_agent_bus");
-        channel.postMessage({ type: "SET_SMALLTALK", enabled, interval: settings.smalltalkInterval ?? "frequent" });
+        channel.postMessage({
+          type: "SET_SMALLTALK",
+          enabled,
+          interval: settings.smalltalkInterval ?? "frequent",
+        });
         channel.close();
       } catch (_) {}
     }
@@ -79,7 +114,11 @@ export const GlobalSettingsModal: React.FC<Props> = ({
     if (typeof window !== "undefined") {
       try {
         const channel = new BroadcastChannel("zena_agent_bus");
-        channel.postMessage({ type: "SET_SMALLTALK", enabled: settings.smalltalkEnabled ?? true, interval });
+        channel.postMessage({
+          type: "SET_SMALLTALK",
+          enabled: settings.smalltalkEnabled ?? true,
+          interval,
+        });
         channel.close();
       } catch (_) {}
     }
@@ -92,7 +131,15 @@ export const GlobalSettingsModal: React.FC<Props> = ({
       try {
         const channel = new BroadcastChannel("zena_agent_bus");
         channel.postMessage({ type: "SET_TTS_VOLUME", volume: updated.ttsVolume });
-        channel.postMessage({ type: "SET_SMALLTALK", enabled: updated.smalltalkEnabled, interval: updated.smalltalkInterval });
+        channel.postMessage({
+          type: "SET_SMALLTALK",
+          enabled: updated.smalltalkEnabled,
+          interval: updated.smalltalkInterval,
+        });
+        channel.postMessage({
+          type: "SPEECH_STYLE_CHANGED",
+          speechStyle: updated.speechStyle,
+        });
         channel.close();
       } catch (_) {}
     }
@@ -100,7 +147,7 @@ export const GlobalSettingsModal: React.FC<Props> = ({
     setTimeout(() => {
       setIsSavedAlert(false);
       onClose();
-    }, 600);
+    }, 500);
   };
 
   const handleResetDefault = () => {
@@ -116,402 +163,596 @@ export const GlobalSettingsModal: React.FC<Props> = ({
       userName: "ZenAbyss",
       gpuEndpoint: "http://localhost:8000",
       ttsVolume: defVol,
+      smalltalkEnabled: true,
+      smalltalkInterval: "frequent",
     });
     applyThemeColor(defColor);
     applyThemeMode(defMode);
     handleVolumeChange(defVol);
+    handleSmalltalkEnabledChange(true);
+    handleSmalltalkIntervalChange("frequent");
   };
+
+  const renderThemeIcon = (mode: ThemeMode) => {
+    if (mode === "dsh-pastel") return <IconSun size={16} />;
+    if (mode === "classic-dark") return <IconContrast size={16} />;
+    return <IconMoon size={16} />;
+  };
+
+  const renderSpeechIcon = (style: SpeechStyle) => {
+    if (style === "cute") return <IconHeart size={16} />;
+    if (style === "queen") return <IconCrown size={16} />;
+    return <IconFlame size={16} />;
+  };
+
+  const smalltalkOn = settings.smalltalkEnabled ?? true;
+  const currentVol = settings.ttsVolume ?? 70;
+
+  const tabs: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
+    { id: "appearance", label: "외관 & 테마", icon: <IconPalette size={14} /> },
+    { id: "avatar", label: "아바타 & 음성", icon: <IconAvatar3d size={14} /> },
+    { id: "profile", label: "프로필 & 시스템", icon: <IconCpu size={14} /> },
+  ];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn select-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-[16px] bg-black/70 backdrop-blur-md select-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[540px] bg-[#12121c] border border-white/10 rounded-[20px] shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-white"
+        className="w-full max-w-[580px] bg-[var(--dsh-sidebar-bg)] border border-[var(--dsh-border)] rounded-[20px] shadow-[0_24px_64px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden text-[var(--dsh-text-primary)] backdrop-blur-xl transition-colors duration-200"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          boxShadow: `0 0 32px var(--zena-pink-glow, rgba(255,92,138,0.2))`,
-        }}
       >
         {/* 1. 모달 헤더 */}
-        <div className="h-[58px] px-6 border-b border-white/10 flex items-center justify-between bg-[#161624]">
-          <div className="flex items-center gap-3">
+        <div className="px-[22px] py-[16px] border-b border-[var(--dsh-border-subtle)] flex items-center justify-between bg-[var(--dsh-rail-bg)]">
+          <div className="flex items-center gap-[12px]">
             <div
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shadow-md"
+              className="w-[34px] h-[34px] rounded-[10px] flex items-center justify-center border"
               style={{
-                background: "var(--zena-pink, #ff5c8a)",
-                color: "#fff",
+                backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                color: "var(--zena-pink, #ff5c8a)",
               }}
             >
-              ⚙️
+              <IconSettings size={17} />
             </div>
-            <div>
-              <h2 className="text-[15px] font-bold text-white tracking-wide">
-                ZENA 글로벌 OS 설정
+            <div className="flex flex-col">
+              <h2 className="text-[15px] font-bold text-[var(--dsh-text-primary)] tracking-tight">
+                ZENA 환경설정
               </h2>
-              <span className="text-[11px] text-white/50 font-mono">
-                Identity & Theme Customizer
+              <span className="text-[11px] text-[var(--dsh-text-muted)] font-mono">
+                Appearance · Voice · Profile
               </span>
             </div>
           </div>
+
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 text-white/60 hover:text-white flex items-center justify-center text-sm transition-colors"
+            className="w-[32px] h-[32px] rounded-[9px] bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="설정 창 닫기"
           >
-            ✕
+            <IconX size={15} />
           </button>
         </div>
 
-        {/* 2. 모달 바디 */}
-        <div className="p-6 flex flex-col gap-6 max-h-[75vh] overflow-y-auto">
-          {/* 섹션 0: DSH 글래스모피즘 테마 프리셋 */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <label className="text-[13px] font-bold text-white flex items-center gap-2">
-                <span>✨</span> DSH UI 테마 모드
-              </label>
-              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded border border-[var(--dsc-blue,#5f7cf5)]/40 bg-[var(--dsc-blue,#5f7cf5)]/10 text-[var(--dsc-blue-soft,#8fa6ff)]">
-                {THEME_PRESETS.find(t => t.id === settings.themeMode)?.name || "DSH 다크"}
-              </span>
-            </div>
-            <p className="text-[11px] text-white/50 leading-relaxed">
-              DeepSeek Harness 스타일의 파스텔/다크 글래스모피즘 테마를 즉시 전환합니다.
-            </p>
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
-              {THEME_PRESETS.map((t) => {
-                const isSelected = settings.themeMode === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => handleThemeModeChange(t.id)}
-                    className={`flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition-all ${
-                      isSelected
-                        ? "bg-white/10 border-[var(--dsc-blue,#5f7cf5)] shadow-[0_0_16px_rgba(95,124,245,0.3)] scale-[1.02]"
-                        : "bg-white/[0.03] border-white/10 hover:bg-white/[0.07]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="text-lg">{t.icon}</span>
-                      {isSelected && <span className="text-[10px] text-[var(--dsc-blue-soft,#8fa6ff)] font-bold">✓ 선택됨</span>}
-                    </div>
-                    <span className="text-[12px] font-bold text-white mt-1">{t.name}</span>
-                    <span className="text-[10px] text-white/50 leading-tight">{t.desc}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="h-[1px] bg-white/10" />
-
-          {/* 섹션 0.5: 3종 성격 및 말투 모드 (HERMES_ZENA_VRM_PORTING_GUIDE) */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <label className="text-[13px] font-bold text-white flex items-center gap-2">
-                <span>🎭</span> 제나(ZENA) 3종 성격 & 말투 모드
-              </label>
-              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded border border-[var(--dsc-pink,#ff8fbd)]/40 bg-[var(--dsc-pink,#ff8fbd)]/10 text-[var(--dsc-pink,#ff8fbd)]">
-                {SPEECH_STYLE_PRESETS.find(s => s.id === settings.speechStyle)?.name || "츤데레"}
-              </span>
-            </div>
-            <p className="text-[11px] text-white/50 leading-relaxed">
-              3D 아바타 대사 은행, 제스처 모션, 표정 댐퍼 및 상호작용 말투 스타일을 결정합니다.
-            </p>
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
-              {SPEECH_STYLE_PRESETS.map((s) => {
-                const isSelected = settings.speechStyle === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => handleSpeechStyleChange(s.id)}
-                    className={`flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition-all ${
-                      isSelected
-                        ? "bg-white/10 border-[var(--dsc-pink,#ff8fbd)] shadow-[0_0_16px_rgba(255,143,189,0.3)] scale-[1.02]"
-                        : "bg-white/[0.03] border-white/10 hover:bg-white/[0.07]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="text-lg">{s.icon}</span>
-                      {isSelected && <span className="text-[10px] text-[var(--dsc-pink,#ff8fbd)] font-bold">✓ 선택됨</span>}
-                    </div>
-                    <span className="text-[12px] font-bold text-white mt-1">{s.name}</span>
-                    <span className="text-[10px] text-white/50 leading-tight">{s.desc}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="h-[1px] bg-white/10" />
-
-          {/* 섹션 0.6: TTS 음성 출력 볼륨 조절 */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <label className="text-[13px] font-bold text-white flex items-center gap-2">
-                <span>{settings.ttsVolume === 0 ? "🔇" : (settings.ttsVolume ?? 70) <= 50 ? "🔉" : "🔊"}</span>
-                TTS 음성 볼륨 조절
-              </label>
-              <span className="text-[12px] font-mono font-bold px-2.5 py-0.5 rounded border border-[var(--dsc-pink,#ff8fbd)]/40 bg-[var(--dsc-pink,#ff8fbd)]/10 text-[var(--dsc-pink,#ff8fbd)]">
-                {settings.ttsVolume ?? 70}%
-              </span>
-            </div>
-            <p className="text-[11px] text-white/50 leading-relaxed">
-              제나(ZENA)의 음성 TTS 출력 음량을 조절합니다. 0%로 설정하면 음소거됩니다.
-            </p>
-            <div className="flex flex-col gap-2 pt-1">
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={settings.ttsVolume ?? 70}
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                className="w-full h-2 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[var(--zena-pink,#ff5c8a)] hover:bg-white/20 transition-all"
-              />
-              <div className="flex justify-between text-[10px] font-mono text-white/40 px-0.5">
-                <span>0% (음소거)</span>
-                <span>30% (속삭임)</span>
-                <span>50% (편안함)</span>
-                <span>70% (권장)</span>
-                <span>100% (최대)</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="h-[1px] bg-white/10" />
-
-          {/* 섹션 0.7: 혼잣말(자율 스몰톡) On/Off 및 주기 토글 */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <label className="text-[13px] font-bold text-white flex items-center gap-2">
-                <span>💭</span> 혼잣말 (자율 스몰톡)
-              </label>
-              <button
-                type="button"
-                onClick={() => handleSmalltalkEnabledChange(!(settings.smalltalkEnabled ?? true))}
-                className={`text-[12px] font-bold px-3 py-1 rounded-full transition-all cursor-pointer ${
-                  (settings.smalltalkEnabled ?? true)
-                    ? "bg-[var(--zena-pink,#ff5c8a)] text-white shadow-sm shadow-[var(--zena-pink,#ff5c8a)]/30"
-                    : "bg-white/10 text-white/40 hover:bg-white/20"
-                }`}
-              >
-                {(settings.smalltalkEnabled ?? true) ? "혼잣말 ON" : "혼잣말 OFF"}
-              </button>
-            </div>
-            <p className="text-[11px] text-white/50 leading-relaxed">
-              사용자 입력이 없을 때 제나가 자율적으로 혼잣말을 하거나 상태를 중얼거립니다.
-            </p>
-
-            {/* 주기 토글 (자주 / 드물게) */}
-            <div className={`flex items-center justify-between pt-1 transition-opacity ${
-              (settings.smalltalkEnabled ?? true) ? "opacity-100" : "opacity-40 pointer-events-none"
-            }`}>
-              <span className="text-[12px] text-white/80 font-medium">발화 빈도 (주기)</span>
-              <div className="flex items-center gap-1.5 p-1 bg-white/5 border border-white/10 rounded-lg">
+        {/* 2. 서브메뉴 탭 바 */}
+        <div className="px-[22px] pt-[12px] pb-[12px] border-b border-[var(--dsh-border-subtle)] bg-[var(--dsh-rail-bg)]">
+          <div className="grid grid-cols-3 gap-[6px] p-[4px] rounded-[12px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)]">
+            {tabs.map((tab) => {
+              const isTabActive = activeTab === tab.id;
+              return (
                 <button
+                  key={tab.id}
                   type="button"
-                  onClick={() => handleSmalltalkIntervalChange("frequent")}
-                  className={`text-[11px] font-bold px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                    (settings.smalltalkInterval ?? "frequent") === "frequent"
-                      ? "bg-[var(--zena-pink,#ff5c8a)] text-white shadow-sm"
-                      : "text-white/60 hover:text-white"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`h-[34px] px-[10px] rounded-[9px] text-[12px] font-semibold flex items-center justify-center gap-[6px] border transition-all cursor-pointer ${
+                    isTabActive
+                      ? "bg-[var(--dsh-card-bg)] shadow-sm"
+                      : "border-transparent text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
                   }`}
+                  style={
+                    isTabActive
+                      ? {
+                          borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                          color: "var(--zena-pink, #ff5c8a)",
+                        }
+                      : undefined
+                  }
                 >
-                  자주 (20~35초)
+                  {tab.icon}
+                  <span>{tab.label}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleSmalltalkIntervalChange("rare")}
-                  className={`text-[11px] font-bold px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                    settings.smalltalkInterval === "rare"
-                      ? "bg-[var(--zena-pink,#ff5c8a)] text-white shadow-sm"
-                      : "text-white/60 hover:text-white"
-                  }`}
-                >
-                  드물게 (1~2분)
-                </button>
-              </div>
-            </div>
+              );
+            })}
           </div>
+        </div>
 
-          <div className="h-[1px] bg-white/10" />
+        {/* 3. 모달 바디 */}
+        <div
+          className="p-[22px] flex flex-col gap-[20px] min-h-[370px] max-h-[65vh] overflow-y-auto scroll-hidden"
+          style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+        >
+          {/* TAB 1: 외관 & 테마 */}
+          {activeTab === "appearance" && (
+            <>
+              {/* 테마 모드 */}
+              <div className="flex flex-col gap-[10px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-bold text-[var(--dsh-text-primary)]">
+                    UI 테마 모드
+                  </span>
+                  <span className="text-[11px] font-mono font-semibold px-[8px] py-[2px] rounded-[6px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)]">
+                    {THEME_PRESETS.find((t) => t.id === settings.themeMode)?.name}
+                  </span>
+                </div>
 
-          {/* 섹션 1: 프로그램 시그니처 컬러 (핑크 일괄 변경) */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <label className="text-[13px] font-bold text-white flex items-center gap-2">
-                <span>🎨</span> 프로그램 테마 컬러 (Accent Color)
-              </label>
-              <span
-                className="text-[11px] font-mono font-bold px-2 py-0.5 rounded border"
-                style={{
-                  color: "var(--zena-pink, #ff5c8a)",
-                  borderColor: "var(--zena-pink-border, rgba(255,92,138,0.4))",
-                  background: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
-                }}
-              >
-                {settings.themeColor.toUpperCase()}
-              </span>
-            </div>
-            <p className="text-[11px] text-white/50 leading-relaxed">
-              프로그램 전체에 사용되는 포인트 색상(배지, 선택선, 아바타 글로우, 버튼 등)을 실시간으로 일괄 변경합니다.
-            </p>
+                <div className="grid grid-cols-3 gap-[10px]">
+                  {THEME_PRESETS.map((t) => {
+                    const isSelected = settings.themeMode === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => handleThemeModeChange(t.id)}
+                        className={`flex flex-col items-start gap-[6px] p-[14px] rounded-[12px] border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? "shadow-sm"
+                            : "bg-[var(--dsh-card-bg)] border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)]"
+                        }`}
+                        style={
+                          isSelected
+                            ? {
+                                backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                                borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                              }
+                            : undefined
+                        }
+                      >
+                        <div className="flex items-center justify-between w-full">
+                          <span
+                            style={{
+                              color: isSelected
+                                ? "var(--zena-pink, #ff5c8a)"
+                                : "var(--dsh-text-secondary)",
+                            }}
+                          >
+                            {renderThemeIcon(t.id)}
+                          </span>
+                          {isSelected && (
+                            <span
+                              className="w-[18px] h-[18px] rounded-[9999px] flex items-center justify-center text-white"
+                              style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                            >
+                              <IconCheck size={11} />
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className="text-[12.5px] font-bold mt-[2px]"
+                          style={{
+                            color: isSelected
+                              ? "var(--zena-pink, #ff5c8a)"
+                              : "var(--dsh-text-primary)",
+                          }}
+                        >
+                          {t.name}
+                        </span>
+                        <span className="text-[10.5px] text-[var(--dsh-text-muted)] leading-snug">
+                          {t.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-            {/* 프리셋 컬러 칩 */}
-            <div className="grid grid-cols-5 gap-2 pt-1">
-              {COLOR_PRESETS.map((p) => {
-                const isSelected = settings.themeColor.toLowerCase() === p.hex.toLowerCase();
-                return (
-                  <button
-                    key={p.hex}
-                    type="button"
-                    onClick={() => handleColorChange(p.hex)}
-                    className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border transition-all ${
-                      isSelected
-                        ? "bg-white/10 shadow-md scale-105"
-                        : "bg-white/[0.03] border-white/5 hover:bg-white/[0.06]"
-                    }`}
+              <div className="h-[1px] bg-[var(--dsh-border-subtle)]" />
+
+              {/* 포인트 컬러 */}
+              <div className="flex flex-col gap-[10px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-bold text-[var(--dsh-text-primary)]">
+                    포인트 컬러 (Accent Color)
+                  </span>
+                  <span
+                    className="text-[11px] font-mono font-bold px-[8px] py-[2px] rounded-[6px] border"
                     style={{
-                      borderColor: isSelected ? p.hex : "rgba(255,255,255,0.1)",
+                      color: "var(--zena-pink, #ff5c8a)",
+                      borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                      backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                    }}
+                  >
+                    {settings.themeColor.toUpperCase()}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-[8px]">
+                  {COLOR_PRESETS.map((p) => {
+                    const isSelected =
+                      settings.themeColor.toLowerCase() === p.hex.toLowerCase();
+                    return (
+                      <button
+                        key={p.hex}
+                        type="button"
+                        onClick={() => handleColorChange(p.hex)}
+                        className={`px-[10px] py-[10px] rounded-[11px] border flex items-center gap-[10px] transition-all cursor-pointer ${
+                          isSelected
+                            ? "shadow-sm"
+                            : "bg-[var(--dsh-card-bg)] border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)]"
+                        }`}
+                        style={
+                          isSelected
+                            ? {
+                                backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                                borderColor: p.hex,
+                              }
+                            : undefined
+                        }
+                      >
+                        <span
+                          className="w-[22px] h-[22px] rounded-[9999px] shrink-0 flex items-center justify-center text-white"
+                          style={{
+                            backgroundColor: p.hex,
+                            boxShadow: isSelected ? `0 0 10px ${p.hex}` : undefined,
+                          }}
+                        >
+                          {isSelected && <IconCheck size={12} />}
+                        </span>
+                        <span className="text-[11.5px] font-semibold text-[var(--dsh-text-primary)] truncate">
+                          {p.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-[10px] p-[10px] rounded-[11px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)]">
+                  <span className="text-[11.5px] font-medium text-[var(--dsh-text-secondary)] shrink-0">
+                    커스텀 HEX
+                  </span>
+                  <input
+                    type="color"
+                    value={settings.themeColor}
+                    onChange={(e) => handleColorChange(e.target.value)}
+                    className="w-[30px] h-[30px] rounded-[8px] cursor-pointer bg-transparent border-0 shrink-0"
+                  />
+                  <input
+                    type="text"
+                    value={settings.themeColor}
+                    onChange={(e) => handleColorChange(e.target.value)}
+                    placeholder="#ff5c8a"
+                    className="flex-1 h-[32px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] focus:border-[var(--zena-pink-border)] rounded-[8px] px-[10px] text-[12px] font-mono text-[var(--dsh-text-primary)] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* TAB 2: 아바타 & 음성 */}
+          {activeTab === "avatar" && (
+            <>
+              {/* 3종 성격 & 말투 */}
+              <div className="flex flex-col gap-[10px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-bold text-[var(--dsh-text-primary)]">
+                    제나 3종 성격 & 말투 모드
+                  </span>
+                  <span
+                    className="text-[11px] font-mono font-semibold px-[8px] py-[2px] rounded-[6px] border"
+                    style={{
+                      color: "var(--zena-pink, #ff5c8a)",
+                      borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                      backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                    }}
+                  >
+                    {SPEECH_STYLE_PRESETS.find((s) => s.id === settings.speechStyle)?.name}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-[10px]">
+                  {SPEECH_STYLE_PRESETS.map((s) => {
+                    const isSelected = settings.speechStyle === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => handleSpeechStyleChange(s.id)}
+                        className={`flex flex-col items-start gap-[6px] p-[14px] rounded-[12px] border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? "shadow-sm"
+                            : "bg-[var(--dsh-card-bg)] border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)]"
+                        }`}
+                        style={
+                          isSelected
+                            ? {
+                                backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                                borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                              }
+                            : undefined
+                        }
+                      >
+                        <div className="flex items-center justify-between w-full">
+                          <span
+                            style={{
+                              color: isSelected
+                                ? "var(--zena-pink, #ff5c8a)"
+                                : "var(--dsh-text-secondary)",
+                            }}
+                          >
+                            {renderSpeechIcon(s.id)}
+                          </span>
+                          {isSelected && (
+                            <span
+                              className="w-[18px] h-[18px] rounded-[9999px] flex items-center justify-center text-white"
+                              style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+                            >
+                              <IconCheck size={11} />
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className="text-[12.5px] font-bold mt-[2px]"
+                          style={{
+                            color: isSelected
+                              ? "var(--zena-pink, #ff5c8a)"
+                              : "var(--dsh-text-primary)",
+                          }}
+                        >
+                          {s.name}
+                        </span>
+                        <span className="text-[10.5px] text-[var(--dsh-text-muted)] leading-snug">
+                          {s.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* TTS 음성 볼륨 */}
+              <div className="p-[14px] rounded-[12px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] flex flex-col gap-[10px]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-[8px]">
+                    <span className="text-[var(--dsh-text-secondary)]">
+                      {currentVol === 0 ? (
+                        <IconVolumeMute size={16} />
+                      ) : (
+                        <IconVolume size={16} />
+                      )}
+                    </span>
+                    <span className="text-[13px] font-bold text-[var(--dsh-text-primary)]">
+                      TTS 음성 볼륨
+                    </span>
+                  </div>
+                  <span
+                    className="text-[11.5px] font-mono font-bold px-[8px] py-[2px] rounded-[6px] border"
+                    style={{
+                      color: "var(--zena-pink, #ff5c8a)",
+                      borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                      backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                    }}
+                  >
+                    {currentVol}%
+                  </span>
+                </div>
+
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={currentVol}
+                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  className="w-full h-[6px] bg-[var(--dsh-surface-hover)] rounded-[9999px] appearance-none cursor-pointer accent-[var(--zena-pink,#ff5c8a)]"
+                />
+
+                <div className="flex justify-between text-[10px] font-mono text-[var(--dsh-text-muted)]">
+                  <span>0% 음소거</span>
+                  <span>30% 속삭임</span>
+                  <span>50% 편안함</span>
+                  <span>70% 권장</span>
+                  <span>100% 최대</span>
+                </div>
+              </div>
+
+              {/* 자율 혼잣말 (스몰톡) */}
+              <div className="p-[14px] rounded-[12px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] flex flex-col gap-[12px]">
+                <div className="flex items-center justify-between gap-[12px]">
+                  <div className="flex items-center gap-[8px]">
+                    <span className="text-[var(--dsh-text-secondary)]">
+                      <IconMessageCircle size={16} />
+                    </span>
+                    <div className="flex flex-col">
+                      <span className="text-[13px] font-bold text-[var(--dsh-text-primary)]">
+                        자율 혼잣말 (스몰톡)
+                      </span>
+                      <span className="text-[11px] text-[var(--dsh-text-muted)]">
+                        대화가 없을 때 제나가 자율적으로 혼잣말을 건넵니다.
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={smalltalkOn}
+                    onClick={() => handleSmalltalkEnabledChange(!smalltalkOn)}
+                    className="relative w-[42px] h-[24px] rounded-[9999px] transition-colors shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: smalltalkOn
+                        ? "var(--zena-pink, #ff5c8a)"
+                        : "var(--dsh-surface-hover)",
                     }}
                   >
                     <span
-                      className="w-6 h-6 rounded-full shadow-sm flex items-center justify-center text-[10px]"
+                      className="block w-[18px] h-[18px] rounded-[9999px] bg-white shadow-sm transition-transform"
                       style={{
-                        backgroundColor: p.hex,
-                        boxShadow: isSelected ? `0 0 12px ${p.hex}` : undefined,
+                        transform: smalltalkOn ? "translateX(21px)" : "translateX(3px)",
                       }}
-                    >
-                      {isSelected && "✓"}
-                    </span>
-                    <span className="text-[10px] font-medium text-white/80 truncate w-full text-center">
-                      {p.name}
-                    </span>
+                    />
                   </button>
-                );
-              })}
-            </div>
+                </div>
 
-            {/* 커스텀 컬러 피커 & 입력창 */}
-            <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.02] border border-white/5 mt-1">
-              <span className="text-[11px] text-white/70">커스텀 색상 선택:</span>
-              <input
-                type="color"
-                value={settings.themeColor}
-                onChange={(e) => handleColorChange(e.target.value)}
-                className="w-8 h-8 rounded-lg cursor-pointer bg-transparent border-0"
-              />
-              <input
-                type="text"
-                value={settings.themeColor}
-                onChange={(e) => handleColorChange(e.target.value)}
-                placeholder="#ff5c8a"
-                className="flex-1 bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-[12px] font-mono text-white focus:outline-none focus:border-white/30"
-              />
-            </div>
-          </div>
+                <div
+                  className={`flex items-center justify-between pt-[10px] border-t border-[var(--dsh-border-subtle)] transition-opacity ${
+                    smalltalkOn ? "opacity-100" : "opacity-40 pointer-events-none"
+                  }`}
+                >
+                  <span className="text-[12px] font-medium text-[var(--dsh-text-secondary)]">
+                    발화 빈도
+                  </span>
+                  <div className="flex items-center gap-[4px] p-[3px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] rounded-[9px]">
+                    <button
+                      type="button"
+                      onClick={() => handleSmalltalkIntervalChange("frequent")}
+                      className={`h-[26px] px-[10px] rounded-[6px] text-[11px] font-semibold transition-all cursor-pointer ${
+                        (settings.smalltalkInterval ?? "frequent") === "frequent"
+                          ? "text-white shadow-sm"
+                          : "text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)]"
+                      }`}
+                      style={
+                        (settings.smalltalkInterval ?? "frequent") === "frequent"
+                          ? { backgroundColor: "var(--zena-pink, #ff5c8a)" }
+                          : undefined
+                      }
+                    >
+                      자주 (20~35초)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSmalltalkIntervalChange("rare")}
+                      className={`h-[26px] px-[10px] rounded-[6px] text-[11px] font-semibold transition-all cursor-pointer ${
+                        settings.smalltalkInterval === "rare"
+                          ? "text-white shadow-sm"
+                          : "text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)]"
+                      }`}
+                      style={
+                        settings.smalltalkInterval === "rare"
+                          ? { backgroundColor: "var(--zena-pink, #ff5c8a)" }
+                          : undefined
+                      }
+                    >
+                      드물게 (1~2분)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
 
-          <div className="h-[1px] bg-white/10" />
+          {/* TAB 3: 프로필 & 시스템 */}
+          {activeTab === "profile" && (
+            <>
+              {/* 에이전트 & 사용자 아이덴티티 */}
+              <div className="p-[14px] rounded-[12px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] flex flex-col gap-[12px]">
+                <div className="flex items-center gap-[8px]">
+                  <span className="text-[var(--dsh-text-secondary)]">
+                    <IconUser size={16} />
+                  </span>
+                  <span className="text-[13px] font-bold text-[var(--dsh-text-primary)]">
+                    에이전트 & 사용자 아이덴티티
+                  </span>
+                </div>
 
-          {/* 섹션 2: 대표 에이전트 & 사용자 아이덴티티 */}
-          <div className="flex flex-col gap-4">
-            <label className="text-[13px] font-bold text-white flex items-center gap-2">
-              <span>👤</span> 에이전트 & 사용자 아이덴티티
-            </label>
+                <div className="grid grid-cols-2 gap-[12px]">
+                  <div className="flex flex-col gap-[6px]">
+                    <label className="text-[11px] font-semibold text-[var(--dsh-text-secondary)]">
+                      대표 에이전트 이름
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.agentName}
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, agentName: e.target.value }))
+                      }
+                      placeholder="ZENA"
+                      className="h-[38px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] focus:border-[var(--zena-pink-border)] rounded-[10px] px-[12px] text-[13px] text-[var(--dsh-text-primary)] placeholder-[var(--dsh-text-muted)] focus:outline-none font-medium"
+                    />
+                  </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-white/60">
-                  대표 에이전트 이름
-                </span>
-                <input
-                  type="text"
-                  value={settings.agentName}
-                  onChange={(e) =>
-                    setSettings((prev) => ({ ...prev, agentName: e.target.value }))
-                  }
-                  placeholder="ZENA"
-                  className="bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 text-[13px] text-white focus:outline-none focus:border-white/30 font-medium"
-                />
+                  <div className="flex flex-col gap-[6px]">
+                    <label className="text-[11px] font-semibold text-[var(--dsh-text-secondary)]">
+                      사용자 이름
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.userName}
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, userName: e.target.value }))
+                      }
+                      placeholder="ZenAbyss"
+                      className="h-[38px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] focus:border-[var(--zena-pink-border)] rounded-[10px] px-[12px] text-[13px] text-[var(--dsh-text-primary)] placeholder-[var(--dsh-text-muted)] focus:outline-none font-medium"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-white/60">
-                  사용자 이름
-                </span>
-                <input
-                  type="text"
-                  value={settings.userName}
-                  onChange={(e) =>
-                    setSettings((prev) => ({ ...prev, userName: e.target.value }))
-                  }
-                  placeholder="ZenAbyss"
-                  className="bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 text-[13px] text-white focus:outline-none focus:border-white/30 font-medium"
-                />
+              {/* RTX 5090 워커 연동 */}
+              <div className="p-[14px] rounded-[12px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] flex flex-col gap-[10px]">
+                <div className="flex items-center justify-between gap-[8px]">
+                  <div className="flex items-center gap-[8px]">
+                    <span className="text-[var(--dsh-text-secondary)]">
+                      <IconCpu size={16} />
+                    </span>
+                    <span className="text-[13px] font-bold text-[var(--dsh-text-primary)]">
+                      RTX 5090 워커 엔드포인트
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono font-semibold px-[7px] py-[2px] rounded-[5px] bg-[var(--dsh-surface-hover)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-muted)]">
+                    5090 NODE
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-[6px]">
+                  <label className="text-[11px] font-semibold text-[var(--dsh-text-secondary)]">
+                    엔드포인트 URL
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.gpuEndpoint}
+                    onChange={(e) =>
+                      setSettings((prev) => ({ ...prev, gpuEndpoint: e.target.value }))
+                    }
+                    placeholder="http://localhost:8000"
+                    className="h-[38px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] focus:border-[var(--zena-pink-border)] rounded-[10px] px-[12px] text-[12px] font-mono text-[var(--dsh-text-primary)] placeholder-[var(--dsh-text-muted)] focus:outline-none"
+                  />
+                </div>
               </div>
-            </div>
-          </div>
-
-          <div className="h-[1px] bg-white/10" />
-
-          {/* 섹션 3: 5090 하드웨어 가속 설정 */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <label className="text-[13px] font-bold text-white flex items-center gap-2">
-                <span>⚡</span> RTX 5090 하드웨어 워커 연동
-              </label>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                ACTIVE 32GB GDDR7
-              </span>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-semibold text-white/60">
-                워커 엔드포인트 URL
-              </span>
-              <input
-                type="text"
-                value={settings.gpuEndpoint}
-                onChange={(e) =>
-                  setSettings((prev) => ({ ...prev, gpuEndpoint: e.target.value }))
-                }
-                placeholder="http://localhost:8000"
-                className="bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 text-[12px] font-mono text-white focus:outline-none focus:border-white/30"
-              />
-            </div>
-          </div>
+            </>
+          )}
         </div>
 
-        {/* 3. 모달 풋터 */}
-        <div className="h-[64px] px-6 border-t border-white/10 flex items-center justify-between bg-[#161624]">
+        {/* 4. 모달 풋터 */}
+        <div className="px-[22px] py-[14px] border-t border-[var(--dsh-border-subtle)] flex items-center justify-between bg-[var(--dsh-rail-bg)]">
           <button
             type="button"
             onClick={handleResetDefault}
-            className="text-[12px] text-white/50 hover:text-white/80 transition-colors underline underline-offset-4"
+            className="h-[32px] px-[10px] rounded-[8px] text-[12px] font-medium text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-[6px] transition-colors cursor-pointer"
           >
-            기본값 복원
+            <IconRotateCcw size={13} />
+            <span>기본값 복원</span>
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-[8px]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-[13px] font-medium text-white/70 hover:text-white bg-white/5 hover:bg-white/10 border border-white/5 transition-colors"
+              className="h-[34px] px-[14px] rounded-[9px] text-[12.5px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] border border-[var(--dsh-border-subtle)] transition-colors cursor-pointer"
             >
               취소
             </button>
             <button
               type="button"
               onClick={handleSave}
-              className="px-5 py-2 rounded-xl text-[13px] font-bold text-white shadow-lg transition-all flex items-center gap-1.5 active:scale-95"
+              className="h-[34px] px-[16px] rounded-[9px] text-[12.5px] font-bold text-white shadow-md transition-all flex items-center gap-[6px] active:scale-95 cursor-pointer hover:brightness-110"
               style={{
                 backgroundColor: "var(--zena-pink, #ff5c8a)",
-                boxShadow: "0 0 18px var(--zena-pink-glow, rgba(255,92,138,0.4))",
+                boxShadow: "0 0 16px var(--zena-pink-glow, rgba(255,92,138,0.35))",
               }}
             >
-              <span>{isSavedAlert ? "✓ 저장됨!" : "설정 저장 & 적용"}</span>
+              {isSavedAlert && <IconCheck size={14} />}
+              <span>{isSavedAlert ? "저장됨" : "저장 & 적용"}</span>
             </button>
           </div>
         </div>

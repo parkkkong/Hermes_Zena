@@ -20,46 +20,103 @@
   --dsc-radius-panel: 28px;
 }
 
-/* DSH 라이트 파스텔 테마 */
-[data-theme="dsh-pastel"] {
-  --dsh-page-bg: linear-gradient(160deg, #f6f8ff 0%, #eaf0ff 55%, #fbefff 100%);
-  --dsh-panel-bg: rgba(255, 255, 255, 0.82);
+/* 1. 다크 글래스 테마 (반투명 유리 질감 + 어두운 앰비언트) */
+:root,
+[data-theme="dsh-dark"] {
+  --dsh-page-bg:
+    radial-gradient(circle at 18% 12%, rgba(95, 124, 245, 0.14), transparent 42%),
+    radial-gradient(circle at 84% 86%, rgba(255, 92, 138, 0.11), transparent 46%),
+    linear-gradient(155deg, #0b0d14 0%, #111521 52%, #151220 100%);
+  --dsh-panel-bg: rgba(18, 21, 32, 0.56);
+  --dsh-card-bg: rgba(255, 255, 255, 0.055);
+  --dsh-border: rgba(255, 255, 255, 0.14);
+  --dsh-text-primary: #eef1fa;
+  --dsh-text-secondary: #a1aac7;
+  --dsh-composer-bg: rgba(22, 26, 40, 0.66);
+  --dsh-user-bubble: linear-gradient(135deg, rgba(45, 56, 102, 0.78), rgba(74, 41, 68, 0.78));
+  --dsh-user-bubble-border: rgba(164, 184, 255, 0.28);
+  --dsh-user-bubble-text: #f3f5fc;
+  --dsh-rail-bg: rgba(13, 16, 25, 0.62);
+  --dsh-sidebar-bg: rgba(18, 21, 32, 0.54);
+  --dsh-surface-subtle: rgba(255, 255, 255, 0.05);
+  --dsh-surface-hover: rgba(255, 255, 255, 0.10);
+  --dsh-input-bg: rgba(10, 12, 20, 0.48);
+  --dsh-border-subtle: rgba(255, 255, 255, 0.09);
+  --dsh-text-muted: #707999;
+  --dsh-popover-bg: rgba(18, 21, 33, 0.90);
+  --dsh-code-bg: rgba(9, 11, 18, 0.60);
+  --dsh-accent-secondary: #8fa6ff;
+  --dsh-panel-blur: 22px;
+  --dsh-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* 2. 라이트 파스텔 테마 (메뉴·대화창 전체 통일된 밝은 파스텔) */
+:root[data-theme="dsh-pastel"] {
+  --dsh-page-bg: linear-gradient(160deg, #f3f6ff 0%, #eef2ff 55%, #f9f1ff 100%);
+  --dsh-panel-bg: rgba(255, 255, 255, 0.80);
   --dsh-card-bg: rgba(255, 255, 255, 0.92);
-  --dsh-border: rgba(95, 124, 245, 0.18);
-  --dsh-text-primary: #26305c;
-  --dsh-text-secondary: #5a648e;
-  --dsh-composer-bg: #ffffffeb;
-  --dsh-user-bubble: linear-gradient(135deg, #e3eaffeb, #ffe9f3eb);
-  --dsh-user-bubble-border: rgba(95, 124, 245, 0.2);
-  --dsh-user-bubble-text: #26305c;
+  --dsh-border: rgba(95, 124, 245, 0.20);
+  --dsh-text-primary: #222a4d;
+  --dsh-text-secondary: #55608a;
+  --dsh-composer-bg: rgba(255, 255, 255, 0.94);
+  --dsh-user-bubble: linear-gradient(135deg, #e5ecff, #ffeaf4);
+  --dsh-user-bubble-border: rgba(95, 124, 245, 0.22);
+  --dsh-user-bubble-text: #222a4d;
+  --dsh-rail-bg: rgba(242, 246, 255, 0.92);
+  --dsh-sidebar-bg: rgba(249, 251, 255, 0.88);
+  --dsh-surface-subtle: rgba(95, 124, 245, 0.06);
+  --dsh-surface-hover: rgba(95, 124, 245, 0.12);
+  --dsh-input-bg: rgba(255, 255, 255, 0.95);
+  --dsh-border-subtle: rgba(95, 124, 245, 0.14);
+  --dsh-text-muted: #7b84a8;
+  --dsh-popover-bg: rgba(255, 255, 255, 0.97);
+  --dsh-code-bg: rgba(236, 240, 254, 0.90);
+  --dsh-accent-secondary: #536ee6;
+  --dsh-panel-blur: 16px;
+  --dsh-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.75);
 }
 
-/* DSH 다크 글래스 테마 (기본 추천) */
-[data-theme="dsh-dark"], :root {
-  --dsh-page-bg: linear-gradient(160deg, #0d0f13 0%, #12151d 55%, #17131f 100%);
-  --dsh-panel-bg: rgba(22, 24, 32, 0.85);
-  --dsh-card-bg: rgba(30, 32, 42, 0.90);
-  --dsh-border: rgba(143, 166, 255, 0.22);
-  --dsh-text-primary: #e8ebf5;
-  --dsh-text-secondary: #9aa2c2;
-  --dsh-composer-bg: #1c1e28eb;
-  --dsh-user-bubble: linear-gradient(135deg, #2b3560eb, #43263aeb);
-  --dsh-user-bubble-border: rgba(143, 166, 255, 0.28);
-  --dsh-user-bubble-text: #f0f2fa;
+/* 3. 클래식 다크 테마 (깔끔하고 선명한 전형적 다크모드) */
+:root[data-theme="classic-dark"] {
+  --dsh-page-bg: #141519;
+  --dsh-panel-bg: #18191f;
+  --dsh-card-bg: #1e2028;
+  --dsh-border: rgba(255, 255, 255, 0.11);
+  --dsh-text-primary: #eceef4;
+  --dsh-text-secondary: #9da3b4;
+  --dsh-composer-bg: #1e2028;
+  --dsh-user-bubble: #262934;
+  --dsh-user-bubble-border: rgba(255, 255, 255, 0.10);
+  --dsh-user-bubble-text: #f1f3f8;
+  --dsh-rail-bg: #111217;
+  --dsh-sidebar-bg: #16171d;
+  --dsh-surface-subtle: rgba(255, 255, 255, 0.04);
+  --dsh-surface-hover: rgba(255, 255, 255, 0.08);
+  --dsh-input-bg: #1e2028;
+  --dsh-border-subtle: rgba(255, 255, 255, 0.07);
+  --dsh-text-muted: #6c7284;
+  --dsh-popover-bg: #1b1d24;
+  --dsh-code-bg: #101116;
+  --dsh-accent-secondary: #93a8ff;
+  --dsh-panel-blur: 0px;
+  --dsh-glass-highlight: none;
 }
 
-/* 클래식 제나 다크 테마 */
-[data-theme="classic-dark"] {
-  --dsh-page-bg: #0e0e14;
-  --dsh-panel-bg: #121218;
-  --dsh-card-bg: #1a1a24;
-  --dsh-border: rgba(255, 92, 138, 0.25);
-  --dsh-text-primary: #ececf4;
-  --dsh-text-secondary: #9a9ab0;
-  --dsh-composer-bg: #1a1a26;
-  --dsh-user-bubble: #2a1522;
-  --dsh-user-bubble-border: var(--zena-pink);
-  --dsh-user-bubble-text: #ececf4;
+.dsh-page-surface {
+  background: var(--dsh-page-bg);
+}
+
+:root[data-theme="classic-dark"] .dsc-composer {
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  background: var(--dsh-composer-bg) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="classic-dark"] .dsc-composer:focus-within {
+  border-color: var(--zena-pink-border, rgba(255, 92, 138, 0.45)) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36) !important;
 }
 
 /* DSH 스타일 컴포저 (파랑->분홍 그라데이션 보더 & 은은한 외곽 글로우) */
@@ -120,15 +177,17 @@
 .dsh-glass-panel {
   background: var(--dsh-panel-bg);
   border-color: var(--dsh-border);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(var(--dsh-panel-blur, 16px));
+  -webkit-backdrop-filter: blur(var(--dsh-panel-blur, 16px));
+  box-shadow: var(--dsh-glass-highlight, none);
 }
 
 .dsh-glass-card {
   background: var(--dsh-card-bg);
   border: 1px solid var(--dsh-border);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(var(--dsh-panel-blur, 16px));
+  -webkit-backdrop-filter: blur(var(--dsh-panel-blur, 16px));
+  box-shadow: var(--dsh-glass-highlight, none);
 }
 
 html, body {

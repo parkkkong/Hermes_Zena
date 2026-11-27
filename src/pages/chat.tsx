@@ -2,11 +2,11 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import Head from "next/head";
 import { Message } from "@/features/messages/messages";
 import { WorkspaceTab, Artifact, McpServer, WorkstationWorkflow, ZenaBusEvent, WorkspaceCategory } from "@/types/workspace";
-import { SidebarRail } from "@/components/workspace/SidebarRail";
+import { SidebarRail, SIDEBAR_RAIL_WIDTH } from "@/components/workspace/SidebarRail";
 import { ChatTimeline } from "@/components/workspace/ChatTimeline";
 import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
 import { TopNavbar } from "@/components/workspace/TopNavbar";
-import { EmbeddedZenaAvatar } from "@/components/workspace/EmbeddedZenaAvatar";
+import { EmbeddedZenaAvatar, AvatarTaskNotice } from "@/components/workspace/EmbeddedZenaAvatar";
 import { WorkspaceContainer } from "@/components/workspace/WorkspaceContainer";
 import { GlobalSettingsModal } from "@/components/workspace/GlobalSettingsModal";
 import { WorkspaceBuilderModal } from "@/components/workspace/WorkspaceBuilderModal";
@@ -20,6 +20,8 @@ import { detectGenerationTrigger, optimizePrompt } from "@/utils/promptOptimizer
 
 
 
+
+const CURRENT_SESSION_STORAGE_KEY = "zena_current_session_id";
 
 export default function ChatWorkspacePage() {
   const [currentTab, setCurrentTab] = useState<WorkspaceTab>("chat");
@@ -55,8 +57,16 @@ export default function ChatWorkspacePage() {
     }
   }, [messages]);
 
-  // 3D 제나 아바타 표시 토글 상태 (로컬 스토리지 유지)
+  // 3D 제나 아바타 표시 토글 상태 및 태스크 진행 알림
   const [isAvatarVisible, setIsAvatarVisible] = useState(true);
+  const [avatarTaskNotice, setAvatarTaskNotice] = useState<AvatarTaskNotice | null>(null);
+
+  const pushAvatarTaskNotice = useCallback(
+    (status: "running" | "done" | "error", text: string) => {
+      setAvatarTaskNotice({ id: Date.now() + Math.random(), status, text });
+    },
+    []
+  );
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -80,6 +90,29 @@ export default function ChatWorkspacePage() {
   useEffect(() => {
     currentSessionIdRef.current = currentSessionId;
   }, [currentSessionId]);
+
+  const syncCurrentSessionId = useCallback((id: string | null) => {
+    const normalized = id && id.trim() ? id : null;
+    setCurrentSessionId(normalized);
+    currentSessionIdRef.current = normalized;
+    if (typeof window !== "undefined") {
+      try {
+        if (normalized) {
+          localStorage.setItem(CURRENT_SESSION_STORAGE_KEY, normalized);
+        } else {
+          localStorage.removeItem(CURRENT_SESSION_STORAGE_KEY);
+        }
+      } catch (_) {}
+    }
+  }, []);
+
+  const ensureSessionId = useCallback((): string => {
+    const existing = currentSessionIdRef.current;
+    if (existing) return existing;
+    const newId = `session_${Date.now()}`;
+    syncCurrentSessionId(newId);
+    return newId;
+  }, [syncCurrentSessionId]);
 
   useEffect(() => {
     sessionsRef.current = sessions;
@@ -305,30 +338,7 @@ export default function ChatWorkspacePage() {
   ]);
 
   // 아티팩트 상태
-  const [artifacts, setArtifacts] = useState<Artifact[]>([
-    {
-      id: "art-sample-1",
-      title: "TradingDataServer 틱수집 파이프라인",
-      type: "code",
-      language: "python",
-      createdAt: new Date().toISOString(),
-      content: `import asyncio
-import aiohttp
-
-async def stream_krx_ticks(symbol: str):
-    """5090 워크스테이션 고속 틱데이터 수집 코루틴"""
-    url = f"http://localhost:8000/api/ticks/{symbol}"
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url) as response:
-            async for line in response.content:
-                if line:
-                    tick_data = line.decode('utf-8').strip()
-                    print(f"[{symbol}] Ingested Tick: {tick_data}")
-
-if __name__ == "__main__":
-    asyncio.run(stream_krx_ticks("005930"))`,
-    },
-  ]);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
 
   // 아티팩트 선택 시 캔버스 자동 오픈
@@ -341,8 +351,8 @@ if __name__ == "__main__":
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (isDraggingLeft) {
-        // 아이콘 레일(72px)을 제외한 서브패널 너비 계산 (200px ~ 520px)
-        const newWidth = Math.max(200, Math.min(520, e.clientX - 72));
+        // 슬림 아이콘 레일(SIDEBAR_RAIL_WIDTH)을 제외한 서브패널 너비 계산 (240px ~ 480px)
+        const newWidth = Math.max(240, Math.min(480, e.clientX - SIDEBAR_RAIL_WIDTH));
         setSidebarWidth(newWidth);
       }
       if (isDraggingRight) {
@@ -401,6 +411,8 @@ if __name__ == "__main__":
   // BroadcastChannel 및 싱크 레퍼런스
   const busRef = useRef<BroadcastChannel | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeReaderRef = useRef<ReadableStreamDefaultReader<any> | null>(null);
+  const cancelGuardUntilRef = useRef<number>(0);
 
   // 세션 백그라운드 프리패치 (마우스 호버 또는 초기 로딩 시 0ms 즉각 캐싱 & Next.js 컴파일 프리워밍)
   const prefetchSession = useCallback(async (id: string) => {
@@ -443,8 +455,7 @@ if __name__ == "__main__":
   // 세션 로드 (인메모리 캐시 0ms 즉시 표시 + 백그라운드 동기화)
   const loadSession = useCallback(async (id: string) => {
     if (currentSessionIdRef.current === id) return;
-    setCurrentSessionId(id);
-    currentSessionIdRef.current = id;
+    syncCurrentSessionId(id);
     setStreamingText("");
 
     // 1. 캐시에 이미 존재하면 네트워크 대기 0ms 만에 즉시 렌더링!
@@ -483,7 +494,7 @@ if __name__ == "__main__":
     } finally {
       setIsLoadingSession(false);
     }
-  }, []);
+  }, [syncCurrentSessionId]);
 
   // 세션 삭제
   const handleDeleteSession = async (id: string, e: React.MouseEvent) => {
@@ -492,12 +503,14 @@ if __name__ == "__main__":
     try {
       const res = await fetch(`/api/sessions/${id}`, { method: "DELETE" });
       if (res.ok) {
-        if (currentSessionId === id) {
+        sessionCacheRef.current.delete(id);
+        if (currentSessionIdRef.current === id || currentSessionId === id) {
           setMessages([]);
-          setCurrentSessionId(null);
+          syncCurrentSessionId(null);
           busRef.current?.postMessage({
             type: "SYNC_CHAT_LOG",
             messages: [],
+            sessionId: null,
           } as ZenaBusEvent);
         }
         await fetchSessions();
@@ -528,15 +541,14 @@ if __name__ == "__main__":
 
     // 1. 화면 즉시 0ms 초기화 (사용자 체감 지연 0)
     setMessages([]);
-    setCurrentSessionId(null);
-    currentSessionIdRef.current = null;
+    syncCurrentSessionId(null);
     setStreamingText("");
     setActiveArtifact(null);
 
     busRef.current?.postMessage({
       type: "SYNC_CHAT_LOG",
       messages: [],
-      sessionId: undefined,
+      sessionId: null,
     } as ZenaBusEvent);
 
     // 2. 이전 대화가 있고 변경 사항이 있다면 백그라운드에서 비동기 저장
@@ -557,13 +569,14 @@ if __name__ == "__main__":
         .then(() => fetchSessions())
         .catch((e) => console.error("새 대화 백그라운드 세션 보관 실패:", e));
     }
-  }, [fetchSessions]);
+  }, [fetchSessions, syncCurrentSessionId]);
 
   // 워크플로우 론칭 (5090 Runner API 호출 및 실시간 도커 로그 캔버스 연동)
   const handleTriggerWorkflow = async (id: string) => {
     setWorkflows((prev) =>
       prev.map((w) => (w.id === id ? { ...w, status: "running" } : w))
     );
+    pushAvatarTaskNotice("running", "워크플로우 작업 실행 중…");
 
     try {
       const res = await fetch(`/api/workflows/${id}/launch`, { method: "POST" });
@@ -585,9 +598,13 @@ if __name__ == "__main__":
         };
         setArtifacts((prev) => [logArt, ...prev.filter((a) => a.id !== logArt.id)]);
         setActiveArtifact(logArt);
+        pushAvatarTaskNotice("done", "작업 로그를 캔버스에 열어뒀어!");
+      } else {
+        pushAvatarTaskNotice("error", "워크플로우 실행에 실패했어…");
       }
     } catch (e) {
       console.error("워크플로우 론칭 실패:", e);
+      pushAvatarTaskNotice("error", "워크플로우 실행에 실패했어…");
     }
   };
 
@@ -641,11 +658,7 @@ if __name__ == "__main__":
     const updatedMessages = [...messages, userMsg];
     setMessages(updatedMessages);
 
-    const activeSessionId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
-    if (!currentSessionIdRef.current) {
-      setCurrentSessionId(activeSessionId);
-      currentSessionIdRef.current = activeSessionId;
-    }
+    const activeSessionId = ensureSessionId();
 
     // 2. 미들웨어: 노드 구조 최적화 프롬프트 생성
     const optimized = optimizePrompt(cleanPrompt, taskType);
@@ -666,6 +679,10 @@ if __name__ == "__main__":
     const statusMsg: Message = { role: "assistant", content: statusMsgContent };
     setMessages([...updatedMessages, statusMsg]);
     setIsStreaming(false);
+    pushAvatarTaskNotice(
+      "running",
+      isVideo ? "영상과 오디오를 렌더링 중이야…" : "고화질 이미지를 그리는 중이야…"
+    );
 
     try {
       const resp = await fetch("/api/generate/direct", {
@@ -703,13 +720,13 @@ if __name__ == "__main__":
       const finalAssistantMsg: Message = { role: "assistant", content: completedMsgContent };
       const allMessages = [...updatedMessages, finalAssistantMsg];
       setMessages(allMessages);
+      pushAvatarTaskNotice(
+        "done",
+        isVideo ? "영상 완성! 우측 캔버스에서 확인해 봐." : "이미지 완성! 우측 캔버스에 띄워뒀어."
+      );
 
       // 세션 DB 저장
-      const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
-      if (!currentSessionIdRef.current) {
-        setCurrentSessionId(sessId);
-        currentSessionIdRef.current = sessId;
-      }
+      const sessId = ensureSessionId();
       await fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -735,6 +752,10 @@ if __name__ == "__main__":
       }, 500);
     } catch (err: any) {
       console.error("[Fast-Path] 직접 생성 실패:", err);
+      pushAvatarTaskNotice(
+        "error",
+        isVideo ? "영상 렌더링 중에 오류가 났어…" : "이미지 생성 중에 오류가 났어…"
+      );
       const errorMsg: Message = {
         role: "assistant",
         content: `❌ **[렌더링 실패]** B-Node 5090 처리 중 문제가 발생했어: ${err.message}\n(ComfyUI 상태나 B컴 네트워크 연결을 확인해 봐)`,
@@ -775,6 +796,7 @@ if __name__ == "__main__":
       return;
     }
 
+    cancelGuardUntilRef.current = 0;
     const userMsg: Message = { role: "user", content: text };
     const updatedMessages = [...messages, userMsg];
     setMessages(updatedMessages);
@@ -783,11 +805,7 @@ if __name__ == "__main__":
     setCurrentTps(null);
 
     // [핵심] 첫 메시지 전송 시점에 세션 ID를 즉시 확정하여 이후 모든 턴에서 100% 동일 세션으로 누적 유지!
-    const activeSessionId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
-    if (!currentSessionIdRef.current) {
-      setCurrentSessionId(activeSessionId);
-      currentSessionIdRef.current = activeSessionId;
-    }
+    const activeSessionId = ensureSessionId();
 
     // 1. 만약 3D 위젯이 연결되어 있다면 BroadcastChannel로 리더에게 위임
     if (isBodySynced && busRef.current) {
@@ -819,10 +837,12 @@ if __name__ == "__main__":
       );
 
       const reader = stream.getReader();
+      activeReaderRef.current = reader;
 
       while (true) {
+        if (controller.signal.aborted) break;
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || controller.signal.aborted) break;
         if (value) {
           fullText += value;
           setStreamingText(fullText);
@@ -868,11 +888,7 @@ if __name__ == "__main__":
 
 
       // 세션 DB 저장
-      const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
-      if (!currentSessionIdRef.current) {
-        setCurrentSessionId(sessId);
-        currentSessionIdRef.current = sessId;
-      }
+      const sessId = ensureSessionId();
       const existingSession = sessionsRef.current.find((s) => s.id === sessId);
       const title = existingSession?.title;
 
@@ -900,6 +916,10 @@ if __name__ == "__main__":
         };
         setArtifacts((prev) => [newArt, ...prev]);
         setActiveArtifact(newArt);
+        pushAvatarTaskNotice(
+          "done",
+          `${match[1] ? match[1].toUpperCase() + " " : ""}아티팩트 준비 완료!`
+        );
       }
     } catch (err: any) {
       if (err.name === "AbortError") {
@@ -908,7 +928,7 @@ if __name__ == "__main__":
           const finalMessages = [...updatedMessages, assistantMsg];
           setMessages(finalMessages);
 
-          const sessId = currentSessionIdRef.current || currentSessionId || `session_${Date.now()}`;
+          const sessId = ensureSessionId();
           const existingSession = sessionsRef.current.find((s) => s.id === sessId);
           const title = existingSession?.title;
 
@@ -932,20 +952,29 @@ if __name__ == "__main__":
         ]);
       }
     } finally {
+      activeReaderRef.current = null;
       setIsStreaming(false);
       setStreamingText("");
       abortControllerRef.current = null;
     }
   };
 
-  // 스트리밍 및 TTS 중단
+  // 스트리밍 및 TTS 즉시 중단 (추론/토큰 소비 중단)
   const handleStopStreaming = () => {
+    cancelGuardUntilRef.current = Date.now() + 2500;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    if (activeReaderRef.current) {
+      activeReaderRef.current.cancel().catch(() => {});
+      activeReaderRef.current = null;
     }
     // 3D 아바타 창으로도 중단 이벤트 전달하여 음성 및 애니메이션 즉시 정지
     busRef.current?.postMessage({ type: "CANCEL_STREAM" } as ZenaBusEvent);
     setIsStreaming(false);
+    setStreamingText("");
+    setAvatarTaskNotice(null);
   };
 
 
@@ -1033,8 +1062,8 @@ if __name__ == "__main__":
               if (data.payload.messages?.length) {
                 setMessages(data.payload.messages);
               }
-              if (data.payload.sessionId) {
-                setCurrentSessionId(data.payload.sessionId);
+              if (data.payload.sessionId !== undefined) {
+                syncCurrentSessionId(data.payload.sessionId ?? null);
               }
               if (data.payload.selectedModel) {
                 setSelectedModel(data.payload.selectedModel);
@@ -1071,18 +1100,19 @@ if __name__ == "__main__":
             case "SYNC_CHAT_LOG":
               setMessages(data.messages);
               if (data.sessionId !== undefined) {
-                setCurrentSessionId(data.sessionId);
-                currentSessionIdRef.current = data.sessionId;
+                syncCurrentSessionId(data.sessionId ?? null);
               }
               break;
 
             case "STREAM_START":
+              if (Date.now() < cancelGuardUntilRef.current) break;
               setIsStreaming(true);
               setStreamingText("");
               setCurrentTps(null);
               break;
 
             case "STREAM_DELTA":
+              if (Date.now() < cancelGuardUntilRef.current) break;
               setIsStreaming(true);
               setStreamingText((prev) => prev + data.delta);
               break;
@@ -1090,42 +1120,24 @@ if __name__ == "__main__":
             case "STREAM_END":
               setIsStreaming(false);
               setStreamingText("");
+              if (Date.now() < cancelGuardUntilRef.current) break;
+              if (data.sessionId) {
+                syncCurrentSessionId(data.sessionId);
+              }
               if (data.fullText) {
                 const finalFullText = data.fullText;
-                let finalUpdated: Message[] = [];
                 setMessages((prev) => {
                   const last = prev[prev.length - 1];
                   if (last && last.role === "assistant" && last.content === finalFullText) {
-                    finalUpdated = prev;
                     return prev;
                   }
-                  finalUpdated = [...prev, { role: "assistant", content: finalFullText }];
-                  return finalUpdated;
+                  return [...prev, { role: "assistant", content: finalFullText }];
                 });
-
-                // 이전 대화 세션에 이어서 DB 자동 저장 (setMessages 콜백 밖에서 단 1회 안전하게 실행)
-                const curSessId = currentSessionIdRef.current || `session_${Date.now()}`;
-                if (!currentSessionIdRef.current) {
-                  setCurrentSessionId(curSessId);
-                  currentSessionIdRef.current = curSessId;
-                }
-                const existingSession = sessionsRef.current.find((s) => s.id === curSessId);
-                const title = existingSession?.title;
-
-                const msgsToSave = finalUpdated.length > 0 ? finalUpdated : messagesRef.current;
-
-                fetch("/api/sessions", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    id: curSessId,
-                    title: title,
-                    messages: msgsToSave,
-                  }),
-                })
-                  .then(() => fetchSessions())
-                  .catch((err) => console.error("세션 DB 자동 저장 실패:", err));
               }
+              break;
+
+            case "SESSION_SAVED":
+              fetchSessions();
               break;
 
             case "ARTIFACT_OPEN":
@@ -1134,6 +1146,7 @@ if __name__ == "__main__":
               setIsCanvasOpen(true);
               setIsCanvasOnly(false);
               fetchMediaArtifacts();
+              pushAvatarTaskNotice("done", "새 아티팩트를 캔버스에 띄웠어!");
               break;
 
             case "ARTIFACT_CLOSE":
@@ -1165,7 +1178,7 @@ if __name__ == "__main__":
         window.removeEventListener("focus", handleFocus);
         window.removeEventListener("storage", checkAutoOpenArtifact);
       };
-    }, [fetchSessions, fetchWorkflows, fetchMediaArtifacts, checkAutoOpenArtifact]);
+    }, [fetchSessions, fetchWorkflows, fetchMediaArtifacts, checkAutoOpenArtifact, pushAvatarTaskNotice, syncCurrentSessionId]);
 
     return (
       <>
@@ -1175,7 +1188,7 @@ if __name__ == "__main__":
           <link rel="icon" href="/favicon.ico" />
         </Head>
 
-        <div className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--dsh-page-bg,#121218)] text-[var(--dsh-text-primary,#fff)] font-sans antialiased transition-colors duration-200">
+        <div className="flex flex-col h-screen w-screen overflow-hidden dsh-page-surface text-[var(--dsh-text-primary,#fff)] font-sans antialiased transition-colors duration-200">
           {/* VS Code 스타일 상단 헤더 & 레이아웃 제어 버튼들 */}
           <TopNavbar
             isSidebarOpen={!isSidebarCollapsed}
@@ -1270,10 +1283,10 @@ if __name__ == "__main__":
                   <div
                     onMouseDown={() => setIsDraggingLeft(true)}
                     onDoubleClick={() => setSidebarWidth(320)}
-                    className="w-[5px] h-full cursor-col-resize hover:bg-[#FF617F] active:bg-[#FF617F] bg-transparent border-r border-white/5 transition-colors z-20 shrink-0 select-none group"
+                    className="w-[5px] h-full cursor-col-resize hover:bg-[#FF617F] active:bg-[#FF617F] bg-transparent border-r border-[var(--dsh-border-subtle)] transition-colors z-20 shrink-0 select-none group"
                     title="드래그하여 사이드바 너비 조절 (더블클릭 시 320px 복원)"
                   >
-                    <div className="w-[1px] h-full mx-auto bg-white/10 group-hover:bg-[#FF617F]" />
+                    <div className="w-[1px] h-full mx-auto bg-[var(--dsh-border-subtle)] group-hover:bg-[#FF617F]" />
                   </div>
                 )}
 
@@ -1333,17 +1346,16 @@ if __name__ == "__main__":
             )}
           </div>
 
-          {/* 3.5 DSH 스타일 대화창 우측 하단 상주 3D 제나 아바타 플러그인 */}
-          {!isCanvasOnly && currentTab === "chat" && (
-            <EmbeddedZenaAvatar
-              speechStyle={speechStyle}
-              isCanvasOpen={isCanvasOpen && (Boolean(activeArtifact) || artifacts.length > 0)}
-              canvasWidth={canvasWidth}
-              streamingText={streamingText}
-              isStreaming={isStreaming}
-              isVisible={isAvatarVisible}
-            />
-          )}
+          {/* 3.5 DSH 스타일 대화창 우측 하단 상주 3D 제나 아바타 플러그인 (워크룸·전체화면 캔버스에서만 숨김, 언마운트 방지) */}
+          <EmbeddedZenaAvatar
+            speechStyle={speechStyle}
+            isCanvasOpen={isCanvasOpen && (Boolean(activeArtifact) || artifacts.length > 0)}
+            canvasWidth={canvasWidth}
+            streamingText={streamingText}
+            isStreaming={isStreaming}
+            isVisible={isAvatarVisible && !isCanvasOnly && currentTab !== "workspace"}
+            taskNotice={avatarTaskNotice}
+          />
         </div>
 
         {/* 4. 글로벌 환경설정 모달 (아이덴티티 & 테마 컬러) */}
@@ -1353,6 +1365,8 @@ if __name__ == "__main__":
           onSettingsSaved={(newSettings) => {
             setAgentName(newSettings.agentName);
             setUserName(newSettings.userName);
+            setThemeMode(newSettings.themeMode);
+            setSpeechStyle(newSettings.speechStyle);
           }}
         />
 

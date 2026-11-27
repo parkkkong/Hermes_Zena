@@ -45,7 +45,7 @@ type Props = {
   selectedModel: string;
   onChangeSelectedModel: (model: string) => void;
   onSaveAndNewChat: () => Promise<void>;
-  onLoadSession: (messages: Message[]) => void;
+  onLoadSession: (messages: Message[], sessionId?: string) => void;
   onSaveCameraState?: () => void;
   is2dMode?: boolean;
   onToggle2dMode?: () => void;
@@ -304,8 +304,8 @@ export const Menu = ({
         <ChatLog 
           messages={chatLog} 
           onSaveAndNewChat={onSaveAndNewChat}
-          onLoadSession={(msgs) => {
-            onLoadSession(msgs);
+          onLoadSession={(msgs, sessionId) => {
+            onLoadSession(msgs, sessionId);
             setShowChatLog(false);
           }}
           onClose={() => setShowChatLog(false)}

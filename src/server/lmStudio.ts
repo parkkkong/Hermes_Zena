@@ -30,6 +30,137 @@ export function getHermesConfigPath(): string {
   return path.join(localAppData, "hermes", "config.yaml");
 }
 
+export type YamlAnchorTarget = {
+  model?: string;
+  provider?: string;
+};
+
+export const RESERVED_ALIAS_KEYS = new Set([
+  "model",
+  "provider",
+  "base_url",
+  "api_key",
+  "api_mode",
+  "context_length",
+  "default",
+  "extra",
+  "direct_model_requests",
+  "key",
+]);
+
+const YAML_OBJ_HEADER_RE = /^([a-zA-Z0-9_\-\.]+):\s*(?:&([a-zA-Z0-9_\-]+))?\s*(?:#.*)?$/;
+const YAML_SINGLE_ENTRY_RE = /^([a-zA-Z0-9_\-\.]+):\s*(.+)$/;
+
+export function cleanYamlScalar(raw: string): string {
+  return raw
+    .split(/\s+#/)[0]
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
+}
+
+export function extractYamlAnchors(yamlText: string): Record<string, YamlAnchorTarget> {
+  const lines = yamlText.split(/\r?\n/);
+  const anchors: Record<string, YamlAnchorTarget> = {};
+
+  let activeAnchor = "";
+  let activeAnchorIndent = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    const currentIndent = line.search(/\S/);
+
+    if (activeAnchor) {
+      if (currentIndent <= activeAnchorIndent) {
+        activeAnchor = "";
+        activeAnchorIndent = -1;
+      } else {
+        const modelMatch = trimmed.match(/^model:\s*(.+)$/);
+        if (modelMatch) {
+          const val = cleanYamlScalar(modelMatch[1]);
+          if (val && !val.startsWith("&") && !val.startsWith("*")) {
+            anchors[activeAnchor] = { ...anchors[activeAnchor], model: val };
+          }
+        }
+        const provMatch = trimmed.match(/^provider:\s*(.+)$/);
+        if (provMatch) {
+          const val = cleanYamlScalar(provMatch[1]);
+          if (val && !val.startsWith("&") && !val.startsWith("*")) {
+            anchors[activeAnchor] = { ...anchors[activeAnchor], provider: val };
+          }
+        }
+        continue;
+      }
+    }
+
+    const blockAnchorMatch = trimmed.match(
+      /^([a-zA-Z0-9_\-\.]+):\s*&([a-zA-Z0-9_\-]+)\s*(?:#.*)?$/
+    );
+    if (blockAnchorMatch) {
+      activeAnchor = blockAnchorMatch[2];
+      activeAnchorIndent = currentIndent;
+      if (!anchors[activeAnchor]) {
+        anchors[activeAnchor] = {};
+      }
+      continue;
+    }
+
+    const inlineAnchorMatch = trimmed.match(
+      /^[a-zA-Z0-9_\-\.]+:\s*&([a-zA-Z0-9_\-]+)\s+([^#\s].*)$/
+    );
+    if (inlineAnchorMatch) {
+      const val = cleanYamlScalar(inlineAnchorMatch[2]);
+      if (val && !val.endsWith(":") && !val.startsWith("&") && !val.startsWith("*")) {
+        anchors[inlineAnchorMatch[1]] = { model: val };
+      }
+    }
+  }
+
+  return anchors;
+}
+
+export function resolveAliasScalar(
+  rawVal: string,
+  anchors: Record<string, YamlAnchorTarget>
+): string | null {
+  const val = cleanYamlScalar(rawVal);
+  if (!val || val.endsWith(":")) {
+    return null;
+  }
+
+  const aliasRefMatch = val.match(/^\*([a-zA-Z0-9_\-]+)$/);
+  if (aliasRefMatch) {
+    return anchors[aliasRefMatch[1]]?.model || null;
+  }
+
+  const inlineAnchorMatch = val.match(/^&([a-zA-Z0-9_\-]+)\s+(.+)$/);
+  if (inlineAnchorMatch) {
+    const inner = cleanYamlScalar(inlineAnchorMatch[2]);
+    return inner && !inner.startsWith("&") && !inner.startsWith("*") ? inner : null;
+  }
+
+  if (val.startsWith("&") || val.startsWith("*")) {
+    return null;
+  }
+
+  return val;
+}
+
+function resolveAnchorTarget(
+  rawVal: string,
+  anchors: Record<string, YamlAnchorTarget>
+): YamlAnchorTarget | null {
+  const val = cleanYamlScalar(rawVal);
+  const aliasRefMatch = val.match(/^\*([a-zA-Z0-9_\-]+)$/);
+  if (aliasRefMatch) {
+    return anchors[aliasRefMatch[1]] || null;
+  }
+  return null;
+}
+
 // config.yaml에서 모델 경로 및 프로바이더 파싱 (루트 및 zena 프로필 모두 탐색)
 export function getModelTargetFromConfig(modelId: string): { target: string; provider?: string } {
   try {
@@ -42,21 +173,34 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
       return { target: modelId };
     }
 
+    const fileContents = candidateFiles.map((filePath) => fs.readFileSync(filePath, "utf-8"));
+    const sharedAnchors: Record<string, YamlAnchorTarget> = {};
+    // 루트 -> zena 순서로 앵커 병합
+    for (let idx = fileContents.length - 1; idx >= 0; idx--) {
+      Object.assign(sharedAnchors, extractYamlAnchors(fileContents[idx]));
+    }
+
     let aliasTarget = "";
     let provider = "";
     const lowerId = modelId.toLowerCase();
 
-    for (const filePath of candidateFiles) {
-      const content = fs.readFileSync(filePath, "utf-8");
+    for (const content of fileContents) {
       const lines = content.split(/\r?\n/);
 
       // 1. aliases 섹션 확인
       let inAliases = false;
       let aliasesIndent = 0;
+      let aliasEntryIndent = -1;
       let currentAliasObjKey = "";
-      let aliasObjIndent = 0;
+
       let inModelAliases = false;
+      let modelAliasEntryIndent = -1;
       let currentModelAliasKey = "";
+
+      let inModelRoutes = false;
+      let modelRoutesIndent = 0;
+      let routeEntryIndent = -1;
+      let currentRouteKey = "";
 
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
@@ -65,10 +209,12 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
         const currentIndent = line.search(/\S/);
 
         // A. model_aliases: (최상위)
-        if (/^model_aliases:\s*$/.test(trimmed) && currentIndent === 0) {
+        if (/^model_aliases:\s*(?:#.*)?$/.test(trimmed) && currentIndent === 0) {
           inModelAliases = true;
+          modelAliasEntryIndent = -1;
+          currentModelAliasKey = "";
           inAliases = false;
-          currentAliasObjKey = "";
+          inModelRoutes = false;
           continue;
         }
 
@@ -77,19 +223,47 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
             inModelAliases = false;
             currentModelAliasKey = "";
           } else {
-            const aliasHeaderMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
-            if (aliasHeaderMatch) {
-              currentModelAliasKey = aliasHeaderMatch[1].toLowerCase();
+            if (modelAliasEntryIndent === -1) {
+              modelAliasEntryIndent = currentIndent;
+            }
+            if (currentModelAliasKey && currentIndent > modelAliasEntryIndent) {
+              if (currentModelAliasKey === lowerId) {
+                const modelMatch = trimmed.match(/^model:\s*(.+)$/);
+                if (modelMatch && !aliasTarget) {
+                  const resolved = resolveAliasScalar(modelMatch[1], sharedAnchors);
+                  if (resolved) aliasTarget = resolved;
+                }
+                const provMatch = trimmed.match(/^provider:\s*(.+)$/);
+                if (provMatch && !provider) {
+                  const cleanProv = cleanYamlScalar(provMatch[1]);
+                  if (cleanProv && !cleanProv.startsWith("&") && !cleanProv.startsWith("*")) {
+                    provider = cleanProv;
+                  }
+                }
+              }
               continue;
             }
-            if (currentModelAliasKey === lowerId) {
-              const modelMatch = trimmed.match(/^model:\s*(.+)$/);
-              if (modelMatch && !aliasTarget) {
-                aliasTarget = modelMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+            if (currentIndent !== modelAliasEntryIndent) continue;
+            currentModelAliasKey = "";
+
+            const aliasHeaderMatch = trimmed.match(YAML_OBJ_HEADER_RE);
+            if (aliasHeaderMatch) {
+              const key = aliasHeaderMatch[1].toLowerCase();
+              if (!RESERVED_ALIAS_KEYS.has(key)) {
+                currentModelAliasKey = key;
               }
-              const provMatch = trimmed.match(/^provider:\s*(.+)$/);
-              if (provMatch && !provider) {
-                provider = provMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+              continue;
+            }
+
+            const singleMatch = trimmed.match(YAML_SINGLE_ENTRY_RE);
+            if (singleMatch && singleMatch[1].toLowerCase() === lowerId) {
+              const anchorObj = resolveAnchorTarget(singleMatch[2], sharedAnchors);
+              if (anchorObj) {
+                if (!aliasTarget && anchorObj.model) aliasTarget = anchorObj.model;
+                if (!provider && anchorObj.provider) provider = anchorObj.provider;
+              } else {
+                const resolved = resolveAliasScalar(singleMatch[2], sharedAnchors);
+                if (resolved && !aliasTarget) aliasTarget = resolved;
               }
             }
             continue;
@@ -97,10 +271,12 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
         }
 
         // B. aliases: (model.aliases 또는 최상위)
-        if (/^\s*aliases:\s*$/.test(line)) {
+        if (/^\s*aliases:\s*(?:#.*)?$/.test(line)) {
           inAliases = true;
           aliasesIndent = currentIndent;
+          aliasEntryIndent = -1;
           currentAliasObjKey = "";
+          inModelRoutes = false;
           continue;
         }
         if (inAliases) {
@@ -108,54 +284,107 @@ export function getModelTargetFromConfig(modelId: string): { target: string; pro
             inAliases = false;
             currentAliasObjKey = "";
           } else {
-            if (currentAliasObjKey && currentIndent > aliasObjIndent) {
+            if (aliasEntryIndent === -1) {
+              aliasEntryIndent = currentIndent;
+            }
+            if (currentAliasObjKey && currentIndent > aliasEntryIndent) {
               if (currentAliasObjKey === lowerId) {
                 const modelMatch = trimmed.match(/^model:\s*(.+)$/);
                 if (modelMatch && !aliasTarget) {
-                  aliasTarget = modelMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+                  const resolved = resolveAliasScalar(modelMatch[1], sharedAnchors);
+                  if (resolved) aliasTarget = resolved;
                 }
                 const provMatch = trimmed.match(/^provider:\s*(.+)$/);
                 if (provMatch && !provider) {
-                  provider = provMatch[1].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
+                  const cleanProv = cleanYamlScalar(provMatch[1]);
+                  if (cleanProv && !cleanProv.startsWith("&") && !cleanProv.startsWith("*")) {
+                    provider = cleanProv;
+                  }
                 }
               }
               continue;
             }
+            if (currentIndent !== aliasEntryIndent) continue;
             currentAliasObjKey = "";
 
-            const objHeaderMatch = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
+            const objHeaderMatch = trimmed.match(YAML_OBJ_HEADER_RE);
             if (objHeaderMatch) {
-              currentAliasObjKey = objHeaderMatch[1].toLowerCase();
-              aliasObjIndent = currentIndent;
+              const key = objHeaderMatch[1].toLowerCase();
+              if (!RESERVED_ALIAS_KEYS.has(key)) {
+                currentAliasObjKey = key;
+              }
               continue;
             }
 
-            const match = trimmed.match(/^([a-zA-Z0-9_\-\.]+):\s*(.+)$/);
-            if (match && match[1].toLowerCase() === lowerId && !aliasTarget) {
-              const val = match[2].replace(/^["']|["']$/g, "").split(/\s+#/)[0].trim();
-              if (val && !val.endsWith(":")) {
-                aliasTarget = val;
+            const match = trimmed.match(YAML_SINGLE_ENTRY_RE);
+            if (match && match[1].toLowerCase() === lowerId) {
+              const anchorObj = resolveAnchorTarget(match[2], sharedAnchors);
+              if (anchorObj) {
+                if (!aliasTarget && anchorObj.model) aliasTarget = anchorObj.model;
+                if (!provider && anchorObj.provider) provider = anchorObj.provider;
+              } else if (!aliasTarget) {
+                const resolved = resolveAliasScalar(match[2], sharedAnchors);
+                if (resolved) aliasTarget = resolved;
               }
             }
+            continue;
           }
         }
 
         // C. model_routes:
-        if (/model_routes:\s*$/.test(line)) {
-          for (let j = i + 1; j < Math.min(i + 50, lines.length); j++) {
-            const routeLine = lines[j];
-            const routeTrim = routeLine.trim();
-            if (/^\s{0,4}\S/.test(routeLine) && !routeTrim.startsWith("#") && !routeLine.includes("model_routes")) {
-              break;
+        if (/^model_routes:\s*(?:#.*)?$/.test(trimmed)) {
+          inModelRoutes = true;
+          modelRoutesIndent = currentIndent;
+          routeEntryIndent = -1;
+          currentRouteKey = "";
+          continue;
+        }
+        if (inModelRoutes) {
+          if (currentIndent <= modelRoutesIndent) {
+            inModelRoutes = false;
+            currentRouteKey = "";
+          } else {
+            if (routeEntryIndent === -1) {
+              routeEntryIndent = currentIndent;
             }
-            const rMatch = routeTrim.match(/^([a-zA-Z0-9_\-\.]+):\s*$/);
-            if (rMatch && rMatch[1].toLowerCase() === lowerId) {
-              for (let k = j + 1; k < Math.min(j + 8, lines.length); k++) {
-                const sub = lines[k].trim();
-                if (sub.startsWith("provider:") && !provider) {
-                  provider = sub.slice("provider:".length).trim().replace(/^["']|["']$/g, "").trim();
-                  break;
+            if (currentRouteKey && currentIndent > routeEntryIndent) {
+              if (currentRouteKey === lowerId) {
+                const modelMatch = trimmed.match(/^model:\s*(.+)$/);
+                if (modelMatch && !aliasTarget) {
+                  const resolved = resolveAliasScalar(modelMatch[1], sharedAnchors);
+                  if (resolved) aliasTarget = resolved;
                 }
+                const provMatch = trimmed.match(/^provider:\s*(.+)$/);
+                if (provMatch && !provider) {
+                  const cleanProv = cleanYamlScalar(provMatch[1]);
+                  if (cleanProv && !cleanProv.startsWith("&") && !cleanProv.startsWith("*")) {
+                    provider = cleanProv;
+                  }
+                }
+              }
+              continue;
+            }
+            if (currentIndent !== routeEntryIndent) continue;
+            currentRouteKey = "";
+
+            const rHeader = trimmed.match(YAML_OBJ_HEADER_RE);
+            if (rHeader) {
+              const key = rHeader[1].toLowerCase();
+              if (!RESERVED_ALIAS_KEYS.has(key)) {
+                currentRouteKey = key;
+              }
+              continue;
+            }
+
+            const rSingle = trimmed.match(YAML_SINGLE_ENTRY_RE);
+            if (rSingle && rSingle[1].toLowerCase() === lowerId) {
+              const anchorObj = resolveAnchorTarget(rSingle[2], sharedAnchors);
+              if (anchorObj) {
+                if (!aliasTarget && anchorObj.model) aliasTarget = anchorObj.model;
+                if (!provider && anchorObj.provider) provider = anchorObj.provider;
+              } else if (!aliasTarget) {
+                const resolved = resolveAliasScalar(rSingle[2], sharedAnchors);
+                if (resolved) aliasTarget = resolved;
               }
             }
           }
