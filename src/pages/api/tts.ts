@@ -43,7 +43,7 @@ function getGoogleTTSClient(): TextToSpeechClient | null {
 }
 
 // 1. Google Cloud Chirp 3 HD 기반 고품질 오디오 생성 (WAV LINEAR16, 24kHz)
-async function generateGoogleTTS(message: string): Promise<Buffer | null> {
+async function generateGoogleTTS(message: string, speakingRate: number = 1.0): Promise<Buffer | null> {
   const client = getGoogleTTSClient();
   if (!client) return null;
 
@@ -57,6 +57,7 @@ async function generateGoogleTTS(message: string): Promise<Buffer | null> {
       audioConfig: {
         audioEncoding: "LINEAR16",
         sampleRateHertz: 24000,
+        speakingRate: speakingRate,
       },
     });
 
@@ -119,7 +120,9 @@ export default async function handler(
     let isWavFormat = false;
 
     // 1단계: Google Cloud TTS (Chirp 3: HD) 우선 시도
-    sourceAudioBuffer = await generateGoogleTTS(message);
+    // rateVal(-50 ~ +50)을 Google TTS speakingRate(0.25 ~ 4.0, 기본 1.0)로 정규화 매핑
+    const speakingRate = Math.max(0.25, Math.min(4.0, 1.0 + rateVal / 100));
+    sourceAudioBuffer = await generateGoogleTTS(message, speakingRate);
     if (sourceAudioBuffer) {
       isWavFormat = true;
       console.log(`[TTS] Google Chirp 3 HD audio generated (${sourceAudioBuffer.length} bytes, 24kHz WAV)`);

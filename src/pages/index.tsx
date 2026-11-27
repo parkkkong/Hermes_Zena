@@ -1378,6 +1378,11 @@ export default function Home() {
       let emotionApplied = false;
       let currentEmotion = "neutral";
       const executedActions = new Set<string>();
+
+      // 선행 TTS 프리페치 파이프라인 변수: 첫 문장 완결 즉시 백그라운드 선행 합성
+      let earlyAudioPromise: Promise<ArrayBuffer | null> | null = null;
+      let earlyPrefetchSent = false;
+      let prefetchedSentence = "";
       
       // 아바타 말풍선 타이핑 효과 비동기 큐 러너 (네트워크 스트림 수신 블로킹 완전 방지)
       let targetText = "";
@@ -1458,6 +1463,43 @@ export default function Home() {
           // 2. 대화창 표시용 텍스트 정제
           const cleanText = cleanDisplayMessage(receivedMessage, true);
           targetText = cleanText;
+
+          // 2.5. 선행 TTS 프리페치 파이프라인: LLM이 첫 문장 종결(마침표/물음표/느낌표/줄바꿈)을 출력한 즉시 백그라운드 선행 합성 개시
+          if (
+            !earlyPrefetchSent &&
+            isTtsEnabledRef.current &&
+            viewer?.model &&
+            !abortController.signal.aborted
+          ) {
+            const rawTtsText = cleanTtsSpeech(cleanDisplayMessage(receivedMessage, false));
+            // 문장 종결 부호([.!?] 또는 줄바꿈)를 만났는지 검사
+            const sentenceMatch = rawTtsText.match(/^([^.!?\n]+[.!?]|\S[^\n]*\n)/);
+            if (sentenceMatch) {
+              const candidate = sentenceMatch[1].trim();
+              if (candidate.length >= 3) {
+                earlyPrefetchSent = true;
+                prefetchedSentence = candidate;
+                console.log(`[TTS Early Prefetch] 첫 문장 조기 합성 파이프라인 가동: "${candidate}"`);
+                earlyAudioPromise = fetchAudio(
+                  {
+                    message: candidate,
+                    speakerX: 0,
+                    speakerY: 0,
+                    style: "talk",
+                  },
+                  "",
+                  voicePitch,
+                  voiceRate,
+                  abortController.signal
+                ).catch((err) => {
+                  if (err?.name !== "AbortError") {
+                    console.warn("[TTS Early Prefetch] 조기 합성 실패 (fallback 예정):", err);
+                  }
+                  return null;
+                });
+              }
+            }
+          }
 
           // 3. 아바타 말풍선 타이핑 효과
           if (textSpeed === 0) {
@@ -1636,32 +1678,123 @@ export default function Home() {
         }
       }
 
-      // Edge-TTS 실제 음성 합성 및 립싱크 발화 (isTtsEnabled가 true이고 중단되지 않았을 때만 발화)
+      // TTS 음성 합성 및 립싱크 발화 (isTtsEnabled가 true이고 중단되지 않았을 때만 발화)
       if (summaryTts && viewer.model && isTtsEnabledRef.current && !abortController.signal.aborted) {
         setIsSpeaking(true);
         try {
-          const audioBuffer = await fetchAudio(
-            {
-              message: summaryTts,
-              speakerX: 0,
-              speakerY: 0,
-              style: "talk",
-            },
-            "",
-            voicePitch,
-            voiceRate,
-            abortController.signal
-          );
-          if (audioBuffer && !abortController.signal.aborted && viewer.model) {
-            await viewer.model.speak(audioBuffer, {
-              expression: (currentEmotion as any) || "neutral",
-              talk: {
+          // 1. 선행 프리페치된 첫 문장 오디오 활용
+          if (earlyAudioPromise && prefetchedSentence) {
+            if (summaryTts === prefetchedSentence || sentences.length <= 1) {
+              console.log("[TTS Early Prefetch] 선행 합성된 1문장 오디오 즉시 재생 (0.1초 딜레이 해소)");
+              const audioBuffer = await earlyAudioPromise;
+              if (audioBuffer && !abortController.signal.aborted && viewer.model) {
+                await viewer.model.speak(audioBuffer, {
+                  expression: (currentEmotion as any) || "neutral",
+                  talk: {
+                    message: summaryTts,
+                    speakerX: 0,
+                    speakerY: 0,
+                    style: "talk",
+                  },
+                });
+              }
+            } else if (sentences[0] === prefetchedSentence) {
+              // 복수 문장인 경우: 선행 합성된 첫 문장을 즉시 재생하면서, 잔여 문장(2~3문장)은 첫 문장 재생 중 백그라운드 합성
+              console.log("[TTS Early Prefetch] 첫 문장 즉시 재생 & 잔여 문장 백그라운드 파이프라인 가동");
+              const remainingText = sentences.slice(1, 3).join(" ");
+              const remainingPromise = remainingText
+                ? fetchAudio(
+                    {
+                      message: remainingText,
+                      speakerX: 0,
+                      speakerY: 0,
+                      style: "talk",
+                    },
+                    "",
+                    voicePitch,
+                    voiceRate,
+                    abortController.signal
+                  ).catch(() => null)
+                : null;
+
+              const firstAudioBuffer = await earlyAudioPromise;
+              if (firstAudioBuffer && !abortController.signal.aborted && viewer.model) {
+                await viewer.model.speak(firstAudioBuffer, {
+                  expression: (currentEmotion as any) || "neutral",
+                  talk: {
+                    message: prefetchedSentence,
+                    speakerX: 0,
+                    speakerY: 0,
+                    style: "talk",
+                  },
+                });
+
+                if (remainingPromise && !abortController.signal.aborted && viewer.model) {
+                  const remainingAudioBuffer = await remainingPromise;
+                  if (remainingAudioBuffer && !abortController.signal.aborted && viewer.model) {
+                    await viewer.model.speak(remainingAudioBuffer, {
+                      expression: (currentEmotion as any) || "neutral",
+                      talk: {
+                        message: remainingText,
+                        speakerX: 0,
+                        speakerY: 0,
+                        style: "talk",
+                      },
+                    });
+                  }
+                }
+              }
+            } else {
+              // 첫 문장이 달라진 경우 일반 합성
+              const audioBuffer = await fetchAudio(
+                {
+                  message: summaryTts,
+                  speakerX: 0,
+                  speakerY: 0,
+                  style: "talk",
+                },
+                "",
+                voicePitch,
+                voiceRate,
+                abortController.signal
+              );
+              if (audioBuffer && !abortController.signal.aborted && viewer.model) {
+                await viewer.model.speak(audioBuffer, {
+                  expression: (currentEmotion as any) || "neutral",
+                  talk: {
+                    message: summaryTts,
+                    speakerX: 0,
+                    speakerY: 0,
+                    style: "talk",
+                  },
+                });
+              }
+            }
+          } else {
+            // 선행 프리페치가 없었던 경우 일반 합성
+            const audioBuffer = await fetchAudio(
+              {
                 message: summaryTts,
                 speakerX: 0,
                 speakerY: 0,
                 style: "talk",
               },
-            });
+              "",
+              voicePitch,
+              voiceRate,
+              abortController.signal
+            );
+            if (audioBuffer && !abortController.signal.aborted && viewer.model) {
+              await viewer.model.speak(audioBuffer, {
+                expression: (currentEmotion as any) || "neutral",
+                talk: {
+                  message: summaryTts,
+                  speakerX: 0,
+                  speakerY: 0,
+                  style: "talk",
+                },
+              });
+            }
           }
         } catch (ttsErr: any) {
           if (ttsErr?.name !== "AbortError") {

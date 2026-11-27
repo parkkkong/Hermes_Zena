@@ -79,7 +79,13 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
       description: `OpenAI 플래그십 모델 (${target})`,
     };
   }
-  if (lAlias.includes("gemini") || lTarget.includes("gemini")) {
+  if (lAlias === "gemi3.8" || lTarget.includes("gemini-3.8") || lAlias.includes("gemi3.8")) {
+    return {
+      name: `⚡ ${alias} (Google Gemini 3.8 Flash)`,
+      description: `Google 차세대 초고속 플래시 모델 (${target})`,
+    };
+  }
+  if (lAlias.includes("gemini") || lTarget.includes("gemini") || lAlias.startsWith("gemi")) {
     return {
       name: `⚡ ${alias} (Google Gemini)`,
       description: `초고속 멀티모달 Gemini 모델 (${target})`,
