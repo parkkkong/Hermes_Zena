@@ -483,6 +483,15 @@ function scheduleSaveWorkspaceBounds() {
   }, 500);
 }
 
+function isWorkspaceActive() {
+  return Boolean(
+    workspaceWin &&
+      !workspaceWin.isDestroyed() &&
+      workspaceWin.isVisible() &&
+      !workspaceWin.isMinimized()
+  );
+}
+
 function openWorkspaceWindow(isPreload = false) {
   if (workspaceWin && !workspaceWin.isDestroyed()) {
     if (!isPreload) {
@@ -650,6 +659,10 @@ function createWindow() {
 
   win.once('ready-to-show', () => {
     win.setBounds({ x: posX, y: posY, width: winWidth, height: winHeight });
+    if (isWorkspaceActive()) {
+      if (win.isVisible()) win.hide();
+      return;
+    }
     win.show();
     win.focus();
     minimizeConsoleWindow();
@@ -659,6 +672,11 @@ function createWindow() {
     win.setBounds({ x: posX, y: posY, width: winWidth, height: winHeight });
     const { x, y, width: curW, height: curH } = win.getBounds();
     console.log(`[Main] 일렉트론 윈도우 배치 완료: (x=${x}, y=${y}, 크기: ${curW}x${curH})`);
+    if (isWorkspaceActive()) {
+      if (win.isVisible()) win.hide();
+      console.log('[Main] 워크스페이스 활성 상태 감지 -> 아바타 리로드 후 숨김 유지');
+      return;
+    }
     win.show();
     win.focus();
     minimizeConsoleWindow();
@@ -849,6 +867,8 @@ app.whenReady().then(async () => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
+    } else if (isWorkspaceActive()) {
+      workspaceWin.focus();
     } else {
       showAndFocusAvatar();
     }
