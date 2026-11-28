@@ -79,7 +79,14 @@ export function cleanDisplayMessage(text: string, isStreaming = false): string {
     (_, idx) => codeBlocks[Number(idx)]
   );
 
-  return isStreaming ? display.trimStart() : display.replace(/\s+/g, " ").trim();
+  const normalized = display
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n");
+
+  return isStreaming ? normalized.trimStart() : normalized.trim();
 }
 
 /**

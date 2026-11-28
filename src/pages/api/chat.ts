@@ -1,12 +1,10 @@
 import { Configuration, OpenAIApi } from "openai";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { getHermesProfileForModel, isFastLocalModel } from "@/features/chat/openAiChat";
 
 type Data = {
   message: string;
 };
-
-const LOCAL_LM_SERVER = "http://localhost:8643/p/zena/v1";
-const LOCAL_MODEL_NAME = "zena";
 
 export default async function handler(
   req: NextApiRequest,
@@ -25,7 +23,8 @@ export default async function handler(
   const isLmStudio = apiKey === "zena-local-api-key-2026" || apiKey === "zena-local-key" || apiKey === "lm-studio";
 
   const model = req.body.model || "solar";
-  const LOCAL_LM_SERVER = "http://localhost:8643/p/zena/v1";
+  const profile = getHermesProfileForModel(model);
+  const LOCAL_LM_SERVER = `http://localhost:8643/p/${profile}/v1`;
 
   const configuration = new Configuration({
     apiKey: apiKey,
@@ -39,6 +38,7 @@ export default async function handler(
     const { data } = await openai.createChatCompletion({
       model: isLmStudio ? model : "gpt-3.5-turbo",
       messages: req.body.messages,
+      temperature: isFastLocalModel(model) ? 0.25 : 0.4,
     });
 
     const [aiRes] = data.choices;

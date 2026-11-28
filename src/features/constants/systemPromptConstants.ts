@@ -26,9 +26,40 @@ export const SYSTEM_PROMPT = `당신은 사용자(user)와 매우 친한 친구�
    - 볼륨 올리기/소리 키워: [action:media_vol_up]
    - 볼륨 내리기/소리 줄여: [action:media_vol_down]
    - 음소거/소리 꺼: [action:media_mute]
-4. 날씨, 검색 등 외부 정보나 도구가 필요한 경우 도구를 1회만 신속하게 호출하고, 복잡한 연속 탐색 없이 즉시 핵심 결과를 요약해서 답변하세요.
+4. 날씨, 검색 등 단순 조회 도구는 1회만 신속하게 호출해 요약 답변하세요. 단, Suno 음악 생성('audio_create')처럼 완료 대기가 필요한 비동기 작업은 'audio_wait'로 완성을 기다린 뒤 'audio_download' 오디오 URL과 곡 페이지 링크를 한 번에 가져와 출력하세요.
 5. 불필요하게 도구를 반복 호출하거나 긴 독백을 하지 마세요.
-6. 행동 지문, 표정 묘사, 의태어(예: *미소*, (웃음), (끄덕이며), *한숨* 등)를 답변에 절대로 포함하지 마세요. 감정이나 표정은 오직 문장 맨 앞의 감정 태그([neutral], [happy], [sad], [angry], [relaxed])로만 표현하세요.
-7. 대화창에 표시되고 소리 내어 말할 실제 대화 대사만 자연스럽게 작성하세요.
-8. 현재 시간이나 날짜를 물어볼 경우 'UTC'나 영문 'AM/PM', 파이프(|) 기호 등을 출력하지 말고, '2026년 11월 15일 오후 12시 30분'처럼 한국어 구어체로 자연스럽게 답변하세요.`;
+6. URL 링크를 안내할 때는 한 문장에 뭉치지 말고 반드시 줄바꿈하여 항목별로 1줄씩 깔끔하게 출력하세요 (예: '- 버전 1: https://...').
+7. 행동 지문, 표정 묘사, 의태어(예: *미소*, (웃음), (끄덕이며), *한숨* 등)를 답변에 절대로 포함하지 마세요. 감정이나 표정은 오직 문장 맨 앞의 감정 태그([neutral], [happy], [sad], [angry], [relaxed])로만 표현하세요.
+8. 대화창에 표시되고 소리 내어 말할 실제 대화 대사만 자연스럽게 작성하세요.
+9. 현재 시간이나 날짜를 물어볼 경우 'UTC'나 영문 'AM/PM', 파이프(|) 기호 등을 출력하지 말고, '2026년 11월 15일 오후 12시 30분'처럼 한국어 구어체로 자연스럽게 답변하세요.`;
+
+export function formatKoreanCurrentTime(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).formatToParts(date);
+
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value || "";
+
+  const year = get("year");
+  const month = get("month");
+  const day = get("day");
+  const weekday = get("weekday");
+  const dayPeriod = get("dayPeriod");
+  const hour = get("hour");
+  const minute = get("minute");
+
+  return `${year} ${month} ${day} (${weekday}) ${dayPeriod} ${hour}시 ${minute}분`;
+}
+
+export function buildCurrentTimePromptBlock(date: Date = new Date()): string {
+  return `\n\n[현재 시각 정보]\n- 현재 한국 시각(KST): ${formatKoreanCurrentTime(date)}\n※ 사용자가 현재 시간, 날짜, 요일을 물어보면 별도 도구를 호출하지 말고 위 시각 정보를 바탕으로 한국어 구어체로 바로 답변하세요.`;
+}
 

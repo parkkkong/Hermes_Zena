@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import {
   Artifact,
   McpServer,
+  NewMcpServerInput,
   WorkspaceCategory,
   WorkspaceConfig,
   WorkspaceTab,
@@ -50,7 +51,15 @@ type Props = {
     vramUsage: string;
   }) => void;
   mcpServers: McpServer[];
-  onToggleMcpServer: (id: string) => void;
+  mcpLoading?: boolean;
+  mcpNeedsReload?: boolean;
+  mcpReloading?: boolean;
+  mcpBusyServerId?: string | null;
+  onToggleMcpProfile: (id: string, profile: "zena" | "zena-fast", enabled: boolean) => Promise<void> | void;
+  onAddMcpServer: (input: NewMcpServerInput) => Promise<void>;
+  onDeleteMcpServer: (id: string) => Promise<void> | void;
+  onRefreshMcpServers: () => Promise<void> | void;
+  onReloadMcpGateway: () => Promise<void> | void;
   artifacts: Artifact[];
   onSelectArtifact: (artifact: Artifact) => void;
   onRefreshArtifacts?: () => void;
@@ -91,7 +100,15 @@ export const SidebarRail = ({
   onViewLogs,
   onCreateWorkflow,
   mcpServers,
-  onToggleMcpServer,
+  mcpLoading,
+  mcpNeedsReload,
+  mcpReloading,
+  mcpBusyServerId,
+  onToggleMcpProfile,
+  onAddMcpServer,
+  onDeleteMcpServer,
+  onRefreshMcpServers,
+  onReloadMcpGateway,
   artifacts,
   onSelectArtifact,
   onRefreshArtifacts,
@@ -321,7 +338,15 @@ export const SidebarRail = ({
           {currentTab === "mcp" && (
             <McpPanel
               mcpServers={mcpServers}
-              onToggleMcpServer={onToggleMcpServer}
+              isLoading={mcpLoading}
+              needsReload={mcpNeedsReload}
+              isReloading={mcpReloading}
+              busyServerId={mcpBusyServerId}
+              onToggleMcpProfile={onToggleMcpProfile}
+              onAddMcpServer={onAddMcpServer}
+              onDeleteMcpServer={onDeleteMcpServer}
+              onRefreshMcpServers={onRefreshMcpServers}
+              onReloadGateway={onReloadMcpGateway}
             />
           )}
         </aside>

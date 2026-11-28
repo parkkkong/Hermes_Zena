@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import Head from "next/head";
 import { Message } from "@/features/messages/messages";
-import { WorkspaceTab, Artifact, McpServer, WorkstationWorkflow, ZenaBusEvent, WorkspaceCategory } from "@/types/workspace";
+import { WorkspaceTab, Artifact, McpServer, NewMcpServerInput, WorkstationWorkflow, ZenaBusEvent, WorkspaceCategory } from "@/types/workspace";
 import { SidebarRail, SIDEBAR_RAIL_WIDTH } from "@/components/workspace/SidebarRail";
 import { ChatTimeline } from "@/components/workspace/ChatTimeline";
 import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
@@ -13,6 +13,7 @@ import { WorkspaceBuilderModal } from "@/components/workspace/WorkspaceBuilderMo
 import { loadGlobalSettings, applyThemeColor, applyThemeMode, saveGlobalSettings, GlobalSettings, ThemeMode, SpeechStyle } from "@/utils/themeSettings";
 import { loadCustomWorkspacesFromStorage } from "@/utils/workspaceStorage";
 import { getChatResponseStream } from "@/features/chat/openAiChat";
+import { buildCurrentTimePromptBlock } from "@/features/constants/systemPromptConstants";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
@@ -268,74 +269,12 @@ export default function ChatWorkspacePage() {
   ]);
   const [nodeStatus, setNodeStatus] = useState<"online" | "offline">("offline");
 
-  // MCP 서버 허브 상태
-  const [mcpServers, setMcpServers] = useState<McpServer[]>([
-    {
-      id: "mcp-brave",
-      name: "Brave Search MCP",
-      description: "실시간 웹 검색 및 최신 금융/기술 뉴스 데이터 색인",
-      status: "connected",
-      type: "stdio",
-      toolsCount: 2,
-      tools: [
-        { name: "brave_web_search", description: "웹 키워드 검색" },
-        { name: "brave_local_search", description: "로컬 장소/뉴스 검색" },
-      ],
-    },
-    {
-      id: "mcp-fs",
-      name: "Local Filesystem MCP",
-      description: "로컬 프로젝트 및 워크스페이스 파일 탐색, 읽기, 쓰기",
-      status: "connected",
-      type: "stdio",
-      toolsCount: 4,
-      tools: [
-        { name: "read_file", description: "파일 내용 읽기" },
-        { name: "write_file", description: "파일 새로 작성" },
-        { name: "list_dir", description: "디렉토리 목록 조회" },
-      ],
-    },
-    {
-      id: "mcp-sqlite",
-      name: "SQLite Conversations MCP",
-      description: "장기 기억 저장소 및 과거 대화 내역 시맨틱 쿼리",
-      status: "connected",
-      type: "stdio",
-      toolsCount: 2,
-      tools: [
-        { name: "query_sessions", description: "대화 세션 SQL 쿼리" },
-        { name: "save_memory", description: "영구 기억 저장" },
-      ],
-    },
-    {
-      id: "mcp-python",
-      name: "Python 5090 Sandbox MCP",
-      description: "5090 파이썬 인터프리터에서 데이터 분석 및 차트 자동 생성",
-      status: "disconnected",
-      type: "stdio",
-      toolsCount: 3,
-      tools: [
-        { name: "run_python_code", description: "파이썬 격리 스크립트 실행" },
-        { name: "generate_chart", description: "Matplotlib 차트 생성" },
-      ],
-    },
-    {
-      id: "mcp-zenos-comfy",
-      name: "Zenos ComfyUI 5090 MCP",
-      description: "B-Node RTX 5090 미디어 렌더팜 (MiniMax H3 비디오/오디오/이미지/음악 생성)",
-      status: "connected",
-      type: "stdio",
-      toolsCount: 6,
-      tools: [
-        { name: "generate_video_minimax", description: "H3 1080p 비디오 및 스테레오 음향 동시 생성" },
-        { name: "generate_image_minimax", description: "H3 2K/4K 초고화질 이미지 생성" },
-        { name: "generate_music", description: "ACE-Step 고음질 음악/사운드트랙 생성" },
-        { name: "run_custom_workflow", description: "ComfyUI 커스텀 API 워크플로우 실행" },
-        { name: "manage_b_node_mode", description: "Basalt LLM ⇄ ComfyUI 모드 수동 전환" },
-        { name: "list_available_workflows_and_outputs", description: "가용 워크플로우 및 최근 출력물 조회" },
-      ],
-    },
-  ]);
+  // Hermes MCP 서버 허브 상태 (실제 Hermes config.yaml 연동)
+  const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
+  const [mcpLoading, setMcpLoading] = useState(false);
+  const [mcpNeedsReload, setMcpNeedsReload] = useState(false);
+  const [mcpReloading, setMcpReloading] = useState(false);
+  const [mcpBusyServerId, setMcpBusyServerId] = useState<string | null>(null);
 
   // 아티팩트 상태
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
@@ -638,17 +577,113 @@ export default function ChatWorkspacePage() {
     }
   };
 
-  // MCP 서버 연결 토글
-  const handleToggleMcpServer = (id: string) => {
-    setMcpServers((prev) =>
-      prev.map((s) => {
-        if (s.id === id) {
-          const nextStatus = s.status === "connected" ? "disconnected" : "connected";
-          return { ...s, status: nextStatus };
+  // Hermes MCP 서버 목록 로드
+  const fetchMcpServers = useCallback(async () => {
+    setMcpLoading(true);
+    try {
+      const res = await fetch("/api/mcp");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.servers)) {
+          setMcpServers(data.servers);
         }
-        return s;
-      })
-    );
+      }
+    } catch (e) {
+      console.error("MCP 목록 로드 실패:", e);
+    } finally {
+      setMcpLoading(false);
+    }
+  }, []);
+
+  // MCP 프로필별 연결 토글 (로컬 zena-fast / 외부 zena)
+  const handleToggleMcpProfile = async (
+    id: string,
+    profile: "zena" | "zena-fast",
+    enabled: boolean
+  ) => {
+    setMcpBusyServerId(id);
+    try {
+      const res = await fetch("/api/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "toggle", id, profile, enabled }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.servers)) {
+        setMcpServers(data.servers);
+        if (data.needsReload) setMcpNeedsReload(true);
+      } else {
+        console.error("MCP 프로필 토글 실패:", data?.error);
+      }
+    } catch (e) {
+      console.error("MCP 프로필 토글 실패:", e);
+    } finally {
+      setMcpBusyServerId(null);
+    }
+  };
+
+  // 새 MCP 서버 등록 (Suno 등)
+  const handleAddMcpServer = async (input: NewMcpServerInput) => {
+    const res = await fetch("/api/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "add", ...input }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || "MCP 서버 등록에 실패했습니다.");
+    }
+    if (Array.isArray(data.servers)) {
+      setMcpServers(data.servers);
+    }
+    if (data.needsReload) setMcpNeedsReload(true);
+  };
+
+  // MCP 서버 삭제
+  const handleDeleteMcpServer = async (id: string) => {
+    setMcpBusyServerId(id);
+    try {
+      const res = await fetch("/api/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.servers)) {
+        setMcpServers(data.servers);
+        if (data.needsReload) setMcpNeedsReload(true);
+      }
+    } catch (e) {
+      console.error("MCP 서버 삭제 실패:", e);
+    } finally {
+      setMcpBusyServerId(null);
+    }
+  };
+
+  // Hermes 게이트웨이 리로드 (MCP 변경사항 즉시 반영)
+  const handleReloadMcpGateway = async () => {
+    setMcpReloading(true);
+    pushAvatarTaskNotice("running", "Hermes MCP 게이트웨이 반영 중…");
+    try {
+      const res = await fetch("/api/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reload" }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (Array.isArray(data.servers)) setMcpServers(data.servers);
+        setMcpNeedsReload(false);
+        pushAvatarTaskNotice("done", "MCP 변경사항이 게이트웨이에 반영됐어!");
+      } else {
+        pushAvatarTaskNotice("error", data?.error || "게이트웨이 반영 실패");
+      }
+    } catch (e) {
+      console.error("Hermes 게이트웨이 리로드 실패:", e);
+      pushAvatarTaskNotice("error", "게이트웨이 리로드 요청 실패");
+    } finally {
+      setMcpReloading(false);
+    }
   };
 
   // [Fast-Path] 5090 B-Node 직통 미디어 렌더팜 실행 핸들러 (LLM 추론 바이패스)
@@ -825,8 +860,23 @@ export default function ChatWorkspacePage() {
     let fullText = "";
 
     try {
+      const timeBlock = buildCurrentTimePromptBlock();
+      const messagesWithTime: Message[] =
+        updatedMessages[0]?.role === "system"
+          ? [
+              {
+                ...updatedMessages[0],
+                content: `${updatedMessages[0].content}${timeBlock}`,
+              },
+              ...updatedMessages.slice(1),
+            ]
+          : [
+              { role: "system", content: timeBlock.trim() },
+              ...updatedMessages,
+            ];
+
       const stream = await getChatResponseStream(
-        updatedMessages,
+        messagesWithTime,
         "zena-local-api-key-2026",
         selectedModel,
         controller.signal,
@@ -1031,6 +1081,7 @@ export default function ChatWorkspacePage() {
   useEffect(() => {
     fetchSessions();
     fetchWorkflows();
+    fetchMcpServers();
     fetchMediaArtifacts();
     checkAutoOpenArtifact();
 
@@ -1178,7 +1229,7 @@ export default function ChatWorkspacePage() {
         window.removeEventListener("focus", handleFocus);
         window.removeEventListener("storage", checkAutoOpenArtifact);
       };
-    }, [fetchSessions, fetchWorkflows, fetchMediaArtifacts, checkAutoOpenArtifact, pushAvatarTaskNotice, syncCurrentSessionId]);
+    }, [fetchSessions, fetchWorkflows, fetchMcpServers, fetchMediaArtifacts, checkAutoOpenArtifact, pushAvatarTaskNotice, syncCurrentSessionId]);
 
     return (
       <>
@@ -1260,7 +1311,15 @@ export default function ChatWorkspacePage() {
                   onViewLogs={handleViewLogs}
                   onCreateWorkflow={handleCreateWorkflow}
                   mcpServers={mcpServers}
-                  onToggleMcpServer={handleToggleMcpServer}
+                  mcpLoading={mcpLoading}
+                  mcpNeedsReload={mcpNeedsReload}
+                  mcpReloading={mcpReloading}
+                  mcpBusyServerId={mcpBusyServerId}
+                  onToggleMcpProfile={handleToggleMcpProfile}
+                  onAddMcpServer={handleAddMcpServer}
+                  onDeleteMcpServer={handleDeleteMcpServer}
+                  onRefreshMcpServers={fetchMcpServers}
+                  onReloadMcpGateway={handleReloadMcpGateway}
                   artifacts={artifacts}
                   onSelectArtifact={handleSelectArtifact}
                   onRefreshArtifacts={fetchMediaArtifacts}

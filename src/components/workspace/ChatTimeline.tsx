@@ -35,8 +35,24 @@ function stripLeadingEmoji(text: string): string {
   return text.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\s]+/u, "").trim();
 }
 
+function extractAudioUrls(text: string): string[] {
+  const urls = new Set<string>();
+  const urlRegex = /https?:\/\/[^\s<>()\[\]"']+/g;
+  let match: RegExpExecArray | null;
+  while ((match = urlRegex.exec(text)) !== null) {
+    const cleanUrl = match[0].replace(/[.,!?;:]+$/, "");
+    if (
+      /\.(mp3|wav|ogg|m4a|flac|aac)(?:[?#]|$)/i.test(cleanUrl) ||
+      /audiopipe\.suno\.ai/i.test(cleanUrl)
+    ) {
+      urls.add(cleanUrl);
+    }
+  }
+  return Array.from(urls);
+}
+
 function renderInlineMarkdown(text: string): React.ReactNode[] {
-  const tokenRegex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const tokenRegex = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()\[\]"']+)/g;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -62,6 +78,42 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
           {token.slice(2, -2)}
         </strong>
       );
+    } else if (token.startsWith("[")) {
+      const mdLinkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+      if (mdLinkMatch) {
+        parts.push(
+          <a
+            key={`lk-${keyIdx++}`}
+            href={mdLinkMatch[2]}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 font-medium break-all hover:brightness-110 transition-all"
+            style={{ color: "var(--zena-pink, #ff5c8a)" }}
+          >
+            {mdLinkMatch[1]}
+          </a>
+        );
+      } else {
+        parts.push(token);
+      }
+    } else if (/^https?:\/\//i.test(token)) {
+      const cleanHref = token.replace(/[.,!?;:]+$/, "");
+      const trailingPunct = token.slice(cleanHref.length);
+      parts.push(
+        <a
+          key={`ul-${keyIdx++}`}
+          href={cleanHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-2 font-medium break-all hover:brightness-110 transition-all"
+          style={{ color: "var(--zena-pink, #ff5c8a)" }}
+        >
+          {cleanHref}
+        </a>
+      );
+      if (trailingPunct) {
+        parts.push(trailingPunct);
+      }
     }
     lastIndex = match.index + token.length;
   }
@@ -75,6 +127,8 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
 
 function RichTextBlock({ text }: { text: string }) {
   const lines = text.split("\n");
+  const audioUrls = extractAudioUrls(text);
+
   return (
     <div className="flex flex-col gap-[4px]">
       {lines.map((line, i) => {
@@ -116,6 +170,33 @@ function RichTextBlock({ text }: { text: string }) {
           </div>
         );
       })}
+
+      {audioUrls.length > 0 && (
+        <div className="mt-[8px] flex flex-col gap-[6px]">
+          {audioUrls.map((audioUrl, idx) => (
+            <div
+              key={`${audioUrl}-${idx}`}
+              className="p-[8px] rounded-[10px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] flex flex-col gap-[6px]"
+            >
+              <div className="flex items-center justify-between gap-[8px] px-[2px]">
+                <span className="text-[11px] font-semibold text-[var(--dsh-text-secondary)]">
+                  오디오 트랙 #{idx + 1}
+                </span>
+                <a
+                  href={audioUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-mono underline underline-offset-2 hover:brightness-110"
+                  style={{ color: "var(--zena-pink, #ff5c8a)" }}
+                >
+                  새 탭 / 다운로드 ↗
+                </a>
+              </div>
+              <audio controls preload="none" src={audioUrl} className="w-full h-[34px]" />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

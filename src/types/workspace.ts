@@ -158,11 +158,39 @@ export type McpServer = {
   status: "connected" | "disconnected" | "connecting";
   type: "stdio" | "sse";
   endpoint?: string;
+  command?: string | null;
+  args?: string[];
+  url?: string | null;
+  timeout?: number | null;
+  envKeys?: string[];
+  headerKeys?: string[];
+  auth?: string | null;
+  weight?: "light" | "heavy";
+  profiles?: {
+    zena: boolean;
+    zenaFast: boolean;
+  };
   toolsCount: number;
   tools: Array<{
     name: string;
     description: string;
   }>;
+};
+
+export type NewMcpServerInput = {
+  id: string;
+  name?: string;
+  description?: string;
+  type: "stdio" | "sse";
+  command?: string;
+  args?: string[];
+  url?: string;
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
+  auth?: "oauth";
+  timeout?: number;
+  enableZena: boolean;
+  enableZenaFast: boolean;
 };
 
 export type WorkstationWorkflow = {

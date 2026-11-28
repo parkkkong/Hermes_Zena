@@ -8,7 +8,7 @@ import {
 } from "@/features/messages/messages";
 import { speakCharacter, fetchAudio } from "@/features/messages/speakCharacter";
 import { MessageInputContainer } from "@/components/messageInputContainer";
-import { SYSTEM_PROMPT } from "@/features/constants/systemPromptConstants";
+import { SYSTEM_PROMPT, buildCurrentTimePromptBlock } from "@/features/constants/systemPromptConstants";
 import { KoeiroParam, DEFAULT_PARAM } from "@/features/constants/koeiroParam";
 import { getChatResponseStream } from "@/features/chat/openAiChat";
 import { Introduction } from "@/components/introduction";
@@ -520,6 +520,9 @@ export default function Home() {
       console.log(`[ZENA] ✨ [더하기] 사용자 지정 프롬프트가 기존 시스템 프롬프트 최상단에 합성됨:\n${trimmed.slice(0, 60)}...`);
       finalPrompt = `${trimmed}\n\n${systemPrompt}`;
     }
+
+    // 현재 한국 시각(KST) 자동 주입 (시간/날짜 질문 시 불필요한 툴콜 방지)
+    finalPrompt = `${finalPrompt}${buildCurrentTimePromptBlock()}`;
 
     // 실시간 날씨 및 IT 뉴스 컨텍스트 자동 주입 (자율 에이전트 질문 대응)
     const liveTopic = getCachedLiveTopic();

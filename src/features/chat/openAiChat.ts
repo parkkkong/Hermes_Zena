@@ -1,14 +1,29 @@
 import { Message } from "../messages/messages";
 import { buildUrl } from "../../utils/buildUrl";
 
-const HERMES_ZENA_URL = buildUrl("/hermes/zena/v1");
+const FAST_LOCAL_EXACT_MODELS = new Set(["gemma", "qwen", "coder", "qfn_dq8"]);
+const FAST_LOCAL_KEYWORDS = ["lmstudio/", "gemma-4", "qwen3", "basalt"];
+
+export function isFastLocalModel(model: string = ""): boolean {
+  const normalized = model.trim().toLowerCase();
+  if (!normalized) return false;
+  if (FAST_LOCAL_EXACT_MODELS.has(normalized)) return true;
+  return FAST_LOCAL_KEYWORDS.some((kw) => normalized.includes(kw));
+}
+
+export function getHermesProfileForModel(model: string = ""): "zena-fast" | "zena" {
+  return isFastLocalModel(model) ? "zena-fast" : "zena";
+}
 
 export async function getChatResponse(messages: Message[], apiKey: string, model: string = "solar") {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 60000);
+  const profile = getHermesProfileForModel(model);
+  const endpoint = buildUrl(`/hermes/${profile}/v1/chat/completions`);
+  const temperature = isFastLocalModel(model) ? 0.25 : 0.4;
 
   try {
-    const res = await fetch(`${HERMES_ZENA_URL}/chat/completions`, {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -18,6 +33,7 @@ export async function getChatResponse(messages: Message[], apiKey: string, model
         model: model,
         messages: messages,
         stream: false,
+        temperature,
         max_tokens: 1024,
       }),
       signal: controller.signal,
@@ -43,7 +59,10 @@ export async function getChatResponseStream(
   onTpsUpdate?: (tps: number) => void
 ) {
   const requestStartTime = performance.now();
-  const res = await fetch(`${HERMES_ZENA_URL}/chat/completions`, {
+  const profile = getHermesProfileForModel(model);
+  const endpoint = buildUrl(`/hermes/${profile}/v1/chat/completions`);
+  const temperature = isFastLocalModel(model) ? 0.25 : 0.4;
+  const res = await fetch(endpoint, {
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
@@ -54,6 +73,7 @@ export async function getChatResponseStream(
       messages: messages,
       stream: true,
       stream_options: { include_usage: true },
+      temperature,
       max_tokens: 1024,
     }),
     signal,
