@@ -13,6 +13,8 @@ export const config = {
 };
 
 type DirectGenerateRequest = {
+  workflowId?: string;
+  engine?: string;
   task?: {
     type: "video" | "image";
     visualPrompt: string;
@@ -22,6 +24,7 @@ type DirectGenerateRequest = {
     durationSec?: number;
     rawPrompt?: string;
     seed?: number;
+    engine?: string;
   };
   type?: "video" | "image";
   visualPrompt?: string;
@@ -46,7 +49,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const body: DirectGenerateRequest = req.body;
     const taskType = (body.task?.type || body.type || "video").toLowerCase();
-    
+    const workflowId =
+      body.workflowId ||
+      (taskType === "image" ? "5090-comfy-flux" : "5090-comfy-minimax");
+    const engine =
+      body.engine ||
+      body.task?.engine ||
+      (taskType === "image" ? "flux" : "minimax_h3");
+
     // 파라미터 매핑
     const visualPrompt = body.task?.visualPrompt || body.visualPrompt || body.prompt || "";
     const audioPrompt = body.task?.audioPrompt || body.audioPrompt || "";
@@ -68,6 +78,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       duration_sec: durationSec,
       turbo_mode: true,
       seed: seed,
+      engine: engine,
     };
 
     // 파이썬 및 direct_runner.py 경로 확인
@@ -95,6 +106,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           maxBuffer: 20 * 1024 * 1024,
           timeout: 240000,
           windowsHide: true,
+          env: {
+            ...process.env,
+            PYTHONIOENCODING: "utf-8",
+            PYTHONUTF8: "1",
+          },
         },
         (error, stdout, stderr) => {
           if (error) {
@@ -130,9 +146,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
+    if (parsed?.error) {
+      console.error(`[Fast-Path API] direct_runner returned error:`, parsed.error);
+      return res.status(500).json({
+        success: false,
+        error: String(parsed.error),
+        taskType,
+        data: parsed,
+      });
+    }
+
     return res.status(200).json({
       success: true,
       taskType,
+      workflowId,
+      engine,
       data: parsed,
     });
   } catch (error: any) {

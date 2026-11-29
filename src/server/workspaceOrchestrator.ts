@@ -286,8 +286,236 @@ function updateWorkflowNodesForAgent(
   }
 }
 
+function getRoundTableCoords(idx: number, total: number): [number, number] {
+  const angle = (2 * Math.PI * idx) / Math.max(1, total);
+  return [
+    Number((10 + Math.cos(angle) * 1.4).toFixed(2)),
+    Number((7 + Math.sin(angle) * 1.4).toFixed(2)),
+  ];
+}
+
+type AgentTaskSpec = {
+  agent: WorkspaceAgent;
+  route: WorkspaceAgentRoute;
+  thinkingMessage: string;
+  workingMessage: string;
+  doneMessagePrefix?: string;
+  doneCoords?: [number, number];
+  nodeRunningDesc?: string;
+  nodeDoneDesc?: string;
+  userPrompt: string;
+  thoughtDetail?: string;
+};
+
 /**
- * 워크스페이스 에이전트 팀 오케스트레이션 실행기 (Phase 3-A: hierarchical & sequential)
+ * 단일 에이전트 호출 및 상태/MCP/워크플로우 노드/로그/결과 이벤트를 일관되게 발행한다.
+ */
+async function executeAgentTask(params: {
+  workspace: WorkspaceConfig;
+  spec: AgentTaskSpec;
+  leaderModel: string;
+  apiKey: string;
+  emit: (ev: WorkspaceRunEvent) => void;
+  signal?: AbortSignal;
+  throwOnError?: boolean;
+}): Promise<WorkspaceAgentRunResult> {
+  const { workspace, spec, leaderModel, apiKey, emit, signal, throwOnError = false } = params;
+  const { agent, route } = spec;
+  throwIfAborted(signal);
+
+  const taskStart = Date.now();
+  emit({
+    type: "agent_state",
+    agent_id: agent.agent_id,
+    state: "THINKING",
+    status_message: spec.thinkingMessage,
+    profile: route.profile,
+    model: route.model,
+    target_coords: agent.coords,
+    timestamp: Date.now(),
+  });
+  updateWorkflowNodesForAgent(
+    workspace,
+    agent.agent_id,
+    "running",
+    spec.nodeRunningDesc || `${agent.name} 작업 수행 중`,
+    emit
+  );
+
+  emit(
+    makeLog(
+      agent.agent_id,
+      agent.name,
+      "thought",
+      `배정: [${route.profile}] ${route.model} — ${route.reason}`,
+      spec.thoughtDetail
+    )
+  );
+
+  if (agent.mcp_tools && agent.mcp_tools.length > 0) {
+    emit({
+      type: "agent_state",
+      agent_id: agent.agent_id,
+      state: "TOOL_CALL",
+      status_message: `도구 준비: ${agent.mcp_tools[0]}`,
+      profile: route.profile,
+      model: route.model,
+      timestamp: Date.now(),
+    });
+    emit(
+      makeLog(
+        agent.agent_id,
+        agent.name,
+        "tool",
+        `MCP 도구 연계: [${agent.mcp_tools.join(", ")}]`
+      )
+    );
+  }
+
+  emit({
+    type: "agent_state",
+    agent_id: agent.agent_id,
+    state: "WORKING",
+    status_message: spec.workingMessage,
+    profile: route.profile,
+    model: route.model,
+    timestamp: Date.now(),
+  });
+
+  try {
+    const { content, usedProfile, usedModel } = await callHermesAgent({
+      agent,
+      route,
+      leaderModel,
+      messages: [
+        { role: "system", content: buildAgentSystemPrompt(workspace, agent) },
+        { role: "user", content: spec.userPrompt },
+      ],
+      apiKey,
+      emit,
+      signal,
+    });
+
+    const durationMs = Date.now() - taskStart;
+    const result: WorkspaceAgentRunResult = {
+      agent_id: agent.agent_id,
+      agent_name: agent.name,
+      role: agent.role,
+      profile: usedProfile,
+      model: usedModel,
+      output: content,
+      durationMs,
+      status: "done",
+    };
+
+    emit({
+      type: "agent_state",
+      agent_id: agent.agent_id,
+      state: "DONE",
+      status_message: `${spec.doneMessagePrefix || "완료"} (${(durationMs / 1000).toFixed(1)}s)`,
+      profile: usedProfile,
+      model: usedModel,
+      ...(spec.doneCoords ? { target_coords: spec.doneCoords } : {}),
+      timestamp: Date.now(),
+    });
+    updateWorkflowNodesForAgent(
+      workspace,
+      agent.agent_id,
+      "completed",
+      spec.nodeDoneDesc || "작업 완료",
+      emit
+    );
+    emit({ type: "agent_output", result, timestamp: Date.now() });
+    emit(
+      makeLog(
+        agent.agent_id,
+        agent.name,
+        "info",
+        `${spec.doneMessagePrefix || "완료"} (${(durationMs / 1000).toFixed(1)}s, ${usedProfile}/${usedModel})`
+      )
+    );
+    return result;
+  } catch (err: any) {
+    if (isAbortError(err) || signal?.aborted) throw err;
+
+    const failResult: WorkspaceAgentRunResult = {
+      agent_id: agent.agent_id,
+      agent_name: agent.name,
+      role: agent.role,
+      profile: route.profile,
+      model: route.model,
+      output: "",
+      durationMs: Date.now() - taskStart,
+      status: "error",
+      error: err?.message || "작업 실패",
+    };
+
+    emit({
+      type: "agent_state",
+      agent_id: agent.agent_id,
+      state: "ERROR",
+      status_message: `오류: ${(err?.message || "실패").slice(0, 26)}`,
+      profile: route.profile,
+      model: route.model,
+      timestamp: Date.now(),
+    });
+    updateWorkflowNodesForAgent(workspace, agent.agent_id, "error", err?.message, emit);
+    emit({ type: "agent_output", result: failResult, timestamp: Date.now() });
+    emit(makeLog(agent.agent_id, agent.name, "error", `작업 실패: ${err?.message}`));
+
+    if (throwOnError) {
+      throw err;
+    }
+    return failResult;
+  }
+}
+
+/**
+ * zena-fast 로컬 모델은 순차 큐(단일 GPU 경합 방지), 외부 zena 모델은 병렬로 배치 실행한다.
+ */
+async function executeWithProfileQueue<T extends { agent: WorkspaceAgent; route: WorkspaceAgentRoute }>(
+  items: T[],
+  runner: (item: T, originalIndex: number) => Promise<WorkspaceAgentRunResult>,
+  signal?: AbortSignal
+): Promise<WorkspaceAgentRunResult[]> {
+  const indexed = items.map((item, idx) => ({ item, idx }));
+  const fastItems = indexed.filter((entry) => entry.item.route.profile === "zena-fast");
+  const fullItems = indexed.filter((entry) => entry.item.route.profile !== "zena-fast");
+
+  const resultsByIndex = new Array<WorkspaceAgentRunResult>(items.length);
+
+  const runFastQueue = async () => {
+    for (const entry of fastItems) {
+      throwIfAborted(signal);
+      resultsByIndex[entry.idx] = await runner(entry.item, entry.idx);
+    }
+  };
+
+  const runFullParallel = async () => {
+    await Promise.all(
+      fullItems.map(async (entry) => {
+        resultsByIndex[entry.idx] = await runner(entry.item, entry.idx);
+      })
+    );
+  };
+
+  await Promise.all([runFastQueue(), runFullParallel()]);
+  return resultsByIndex;
+}
+
+function formatResultsForPrompt(items: WorkspaceAgentRunResult[], emptyFallback: string): string {
+  if (items.length === 0) return emptyFallback;
+  return items
+    .map((r) =>
+      r.status === "done"
+        ? `### ${r.agent_name} (${r.role}) [${r.profile}/${r.model}]\n${r.output}`
+        : `### ${r.agent_name} (${r.role}) [ERROR]\n실패 사유: ${r.error}`
+    )
+    .join("\n\n---\n\n");
+}
+
+/**
+ * 워크스페이스 에이전트 팀 오케스트레이션 실행기 (Phase 3-B: 5종 토폴로지 전체 지원)
  */
 export async function runWorkspaceOrchestration(
   params: WorkspaceOrchestrationParams,
@@ -297,9 +525,7 @@ export async function runWorkspaceOrchestration(
   const startedAt = Date.now();
   const runId = `run_${startedAt}_${Math.random().toString(36).slice(2, 7)}`;
   const { workspace, task } = params;
-  const requestedTopology: MultiAgentTopology = params.topology || workspace.topology || "hierarchical";
-  const effectiveTopology: "hierarchical" | "sequential" =
-    requestedTopology === "sequential" ? "sequential" : "hierarchical";
+  const effectiveTopology: MultiAgentTopology = params.topology || workspace.topology || "hierarchical";
 
   const leaderModel = (params.leaderModel || "solar").trim() || "solar";
   const workerFastModel = (params.workerFastModel || "").trim();
@@ -310,27 +536,19 @@ export async function runWorkspaceOrchestration(
     type: "run_start",
     runId,
     workspaceId: workspace.workspace_id,
-    topology: requestedTopology,
+    topology: effectiveTopology,
     effectiveTopology,
     task,
     timestamp: startedAt,
   });
 
-  if (requestedTopology !== effectiveTopology) {
-    emit(
-      makeLog(
-        "orchestrator",
-        "팀 오케스트레이터",
-        "warn",
-        `토폴로지 "${requestedTopology}"는 Phase 3-B 확장 예정입니다. Phase 3-A에서는 "hierarchical" 모드로 실행합니다.`
-      )
-    );
-  }
-
   try {
     throwIfAborted(signal);
     const results: WorkspaceAgentRunResult[] = [];
 
+    // =========================================================================
+    // 1. [SEQUENTIAL] 순차 릴레이 파이프라인 (A -> B -> C -> 검수)
+    // =========================================================================
     if (effectiveTopology === "sequential") {
       emit(
         makeLog(
@@ -346,59 +564,6 @@ export async function runWorkspaceOrchestration(
         throwIfAborted(signal);
         const agent = agents[i];
         const route = resolveAgentRoute(agent, leaderModel, workerFastModel);
-        const stepStart = Date.now();
-
-        emit({
-          type: "agent_state",
-          agent_id: agent.agent_id,
-          state: "THINKING",
-          status_message: `[Step ${i + 1}/${agents.length}] 입력 검토 중...`,
-          profile: route.profile,
-          model: route.model,
-          target_coords: agent.coords,
-          timestamp: Date.now(),
-        });
-        updateWorkflowNodesForAgent(workspace, agent.agent_id, "running", `Step ${i + 1} 실행 중`, emit);
-
-        emit(
-          makeLog(
-            agent.agent_id,
-            agent.name,
-            "thought",
-            `배정: [${route.profile}] ${route.model} (${route.reason})`,
-            `Step ${i + 1}/${agents.length}`
-          )
-        );
-
-        if (agent.mcp_tools && agent.mcp_tools.length > 0) {
-          emit({
-            type: "agent_state",
-            agent_id: agent.agent_id,
-            state: "TOOL_CALL",
-            status_message: `도구 준비: ${agent.mcp_tools[0]}`,
-            profile: route.profile,
-            model: route.model,
-            timestamp: Date.now(),
-          });
-          emit(
-            makeLog(
-              agent.agent_id,
-              agent.name,
-              "tool",
-              `MCP 컨텍스트 바인딩: [${agent.mcp_tools.join(", ")}]`
-            )
-          );
-        }
-
-        emit({
-          type: "agent_state",
-          agent_id: agent.agent_id,
-          state: "WORKING",
-          status_message: `[Step ${i + 1}] 작업 수행 중 (${route.profile})`,
-          profile: route.profile,
-          model: route.model,
-          timestamp: Date.now(),
-        });
 
         const userPrompt = [
           `## 전체 팀 미션\n${task}`,
@@ -411,77 +576,29 @@ export async function runWorkspaceOrchestration(
         ].join("\n\n");
 
         try {
-          const { content, usedProfile, usedModel } = await callHermesAgent({
-            agent,
-            route,
+          const stepResult = await executeAgentTask({
+            workspace,
+            spec: {
+              agent,
+              route,
+              thinkingMessage: `[Step ${i + 1}/${agents.length}] 입력 검토 중...`,
+              workingMessage: `[Step ${i + 1}] 작업 수행 중 (${route.profile})`,
+              doneMessagePrefix: `Step ${i + 1} 완료`,
+              nodeRunningDesc: `Step ${i + 1} 실행 중`,
+              nodeDoneDesc: `Step ${i + 1} 완료`,
+              thoughtDetail: `Step ${i + 1}/${agents.length}`,
+              userPrompt,
+            },
             leaderModel,
-            messages: [
-              { role: "system", content: buildAgentSystemPrompt(workspace, agent) },
-              { role: "user", content: userPrompt },
-            ],
             apiKey,
             emit,
             signal,
+            throwOnError: true,
           });
-
-          prevOutput = content;
-          const result: WorkspaceAgentRunResult = {
-            agent_id: agent.agent_id,
-            agent_name: agent.name,
-            role: agent.role,
-            profile: usedProfile,
-            model: usedModel,
-            output: content,
-            durationMs: Date.now() - stepStart,
-            status: "done",
-          };
-          results.push(result);
-
-          emit({
-            type: "agent_state",
-            agent_id: agent.agent_id,
-            state: "DONE",
-            status_message: `Step ${i + 1} 완료 (${(result.durationMs / 1000).toFixed(1)}s)`,
-            profile: usedProfile,
-            model: usedModel,
-            timestamp: Date.now(),
-          });
-          updateWorkflowNodesForAgent(workspace, agent.agent_id, "completed", `Step ${i + 1} 완료`, emit);
-          emit({ type: "agent_output", result, timestamp: Date.now() });
-          emit(
-            makeLog(
-              agent.agent_id,
-              agent.name,
-              "info",
-              `Step ${i + 1} 완료 (${(result.durationMs / 1000).toFixed(1)}s, ${usedProfile}/${usedModel})`
-            )
-          );
+          prevOutput = stepResult.output;
+          results.push(stepResult);
         } catch (err: any) {
           if (isAbortError(err) || signal?.aborted) throw err;
-          const failResult: WorkspaceAgentRunResult = {
-            agent_id: agent.agent_id,
-            agent_name: agent.name,
-            role: agent.role,
-            profile: route.profile,
-            model: route.model,
-            output: "",
-            durationMs: Date.now() - stepStart,
-            status: "error",
-            error: err?.message || "실행 실패",
-          };
-          results.push(failResult);
-          emit({
-            type: "agent_state",
-            agent_id: agent.agent_id,
-            state: "ERROR",
-            status_message: `오류: ${(err?.message || "실패").slice(0, 28)}`,
-            profile: route.profile,
-            model: route.model,
-            timestamp: Date.now(),
-          });
-          updateWorkflowNodesForAgent(workspace, agent.agent_id, "error", err?.message, emit);
-          emit({ type: "agent_output", result: failResult, timestamp: Date.now() });
-          emit(makeLog(agent.agent_id, agent.name, "error", `Step ${i + 1} 실패: ${err?.message}`));
           throw new Error(`릴레이 ${i + 1}단계(${agent.name}) 실패: ${err?.message}`);
         }
       }
@@ -499,7 +616,536 @@ export async function runWorkspaceOrchestration(
     }
 
     // =========================================================================
-    // [HIERARCHICAL] 1단계 리더 지시 하달 -> 2단계 워커 병렬/큐 실행 -> 3단계 리더 종합
+    // 2. [CONSENSUS] 라운드 테이블 피어 토론 및 합의
+    // =========================================================================
+    if (effectiveTopology === "consensus") {
+      const chair = agents.find((a) => a.isLeader) || agents[0];
+      const chairRoute = resolveAgentRoute({ ...chair, isLeader: true }, leaderModel, workerFastModel);
+      const agentRoutes = agents.map((a) => ({
+        agent: a,
+        route: resolveAgentRoute(a, leaderModel, workerFastModel),
+      }));
+
+      emit(
+        makeLog(
+          "orchestrator",
+          "원탁 합의 관제",
+          "info",
+          `원탁 토론·합의 시작 (${agents.length}인 참여, 의장: ${chair.name}) — 미션: "${task}"`
+        )
+      );
+
+      // Round 1: 각 피어의 독립 초기 입장 제시 + 원형실 집결
+      const round1Results = await executeWithProfileQueue(
+        agentRoutes,
+        ({ agent, route }, idx) =>
+          executeAgentTask({
+            workspace,
+            spec: {
+              agent,
+              route,
+              thinkingMessage: `[1라운드] 초기 입장 정리 중...`,
+              workingMessage: `[1라운드] 전문 의견 발제 중 (${route.profile})`,
+              doneMessagePrefix: `1라운드 발제 완료`,
+              doneCoords: getRoundTableCoords(idx, agents.length),
+              nodeRunningDesc: `원탁 1라운드 발제 중`,
+              nodeDoneDesc: `1라운드 입장 제출 완료`,
+              thoughtDetail: `Round 1/2`,
+              userPrompt: [
+                `## 원탁 토론 미션\n${task}`,
+                `## 요청 (1라운드: 초기 입장 발제)\n"${agent.name} (${agent.role})"의 전문 시각에서 핵심 주장, 근거, 우려 리스크 및 제안안을 명확히 제시하세요.`,
+              ].join("\n\n"),
+            },
+            leaderModel,
+            apiKey,
+            emit,
+            signal,
+          }),
+        signal
+      );
+      results.push(...round1Results);
+      throwIfAborted(signal);
+
+      // Round 2: 2인 이상일 때 타 피어 요약을 읽고 교차 피드백
+      let round2Results: WorkspaceAgentRunResult[] = [];
+      if (agents.length >= 2) {
+        emit(
+          makeLog(
+            "orchestrator",
+            "원탁 합의 관제",
+            "info",
+            `[2라운드: 교차 토론] 1라운드 입장 ${round1Results.length}건 기반 상호 피드백 시작`
+          )
+        );
+
+        round2Results = await executeWithProfileQueue(
+          agentRoutes,
+          ({ agent, route }, idx) => {
+            const peerBriefs = round1Results
+              .filter((r) => r.agent_id !== agent.agent_id)
+              .map((r) =>
+                r.status === "done"
+                  ? `- **${r.agent_name} (${r.role})**: ${r.output.slice(0, 600)}`
+                  : `- **${r.agent_name}**: (오류: ${r.error})`
+              )
+              .join("\n\n");
+
+            const ownPrev = round1Results.find((r) => r.agent_id === agent.agent_id)?.output || "";
+
+            return executeAgentTask({
+              workspace,
+              spec: {
+                agent,
+                route,
+                thinkingMessage: `[2라운드] 타 피어 입장 검토 중...`,
+                workingMessage: `[2라운드] 교차 피드백·보완안 작성 중`,
+                doneMessagePrefix: `2라운드 교차 토론 완료`,
+                doneCoords: getRoundTableCoords(idx, agents.length),
+                nodeRunningDesc: `원탁 2라운드 교차 피드백 중`,
+                nodeDoneDesc: `2라운드 교차 피드백 완료`,
+                thoughtDetail: `Round 2/2`,
+                userPrompt: [
+                  `## 원탁 토론 미션\n${task}`,
+                  `## 나의 1라운드 발제 요약\n${ownPrev.slice(0, 600)}`,
+                  `## 다른 참여자들의 1라운드 의견\n${peerBriefs}`,
+                  `## 요청 (2라운드: 교차 피드백 및 합의 조율)\n다른 참여자들의 의견 중 동의하는 부분, 반론 또는 보완해야 할 리스크, 그리고 최종 합의를 위한 절충안을 제시하세요.`,
+                ].join("\n\n"),
+              },
+              leaderModel,
+              apiKey,
+              emit,
+              signal,
+            });
+          },
+          signal
+        );
+        results.push(...round2Results);
+        throwIfAborted(signal);
+      }
+
+      // 의장 최종 합의문 작성
+      const synthResult = await executeAgentTask({
+        workspace,
+        spec: {
+          agent: chair,
+          route: chairRoute,
+          thinkingMessage: `원탁 토론 전체 합의안 도출 중...`,
+          workingMessage: `최종 합의문 및 권고안 작성 중`,
+          doneMessagePrefix: `최종 합의 도출 완료`,
+          nodeRunningDesc: `의장 최종 합의문 종합 중`,
+          nodeDoneDesc: `최종 합의문 확정`,
+          thoughtDetail: `Chair Synthesis`,
+          userPrompt: [
+            `## 원래 미션\n${task}`,
+            `## 1라운드 초기 발제\n${formatResultsForPrompt(round1Results, "없음")}`,
+            round2Results.length > 0
+              ? `## 2라운드 교차 피드백\n${formatResultsForPrompt(round2Results, "없음")}`
+              : "",
+            `## 요청 (의장 최종 합의문)\n위 원탁 토론을 종합하여 다음 구조의 마크다운 최종 보고서를 작성하세요:\n1. **합의 사항** (참여자 간 공통 결론)\n2. **주요 쟁점 및 소수 의견** (트레이드오프와 보완 논점)\n3. **최종 실행 권고안** (우선순위 액션 플랜)`,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        },
+        leaderModel,
+        apiKey,
+        emit,
+        signal,
+        throwOnError: true,
+      });
+
+      results.unshift(synthResult);
+
+      emit({
+        type: "run_complete",
+        runId,
+        finalReport: synthResult.output,
+        results,
+        totalDurationMs: Date.now() - startedAt,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
+    // =========================================================================
+    // 3. [GENERATOR_CRITIC] 생성자 - 비평가 순환 피드백 루프 (최대 2라운드)
+    // =========================================================================
+    if (effectiveTopology === "generator_critic") {
+      emit(
+        makeLog(
+          "orchestrator",
+          "생성·비평 관제",
+          "info",
+          `생성자-비평가 피드백 루프 시작 (${agents.length}인) — 미션: "${task}"`
+        )
+      );
+
+      if (agents.length === 1) {
+        const solo = agents[0];
+        const soloRoute = resolveAgentRoute({ ...solo, isLeader: true }, leaderModel, workerFastModel);
+        const soloRes = await executeAgentTask({
+          workspace,
+          spec: {
+            agent: solo,
+            route: soloRoute,
+            thinkingMessage: `단독 생성·자가 검증 중...`,
+            workingMessage: `결과물 작성 중`,
+            doneMessagePrefix: `단독 생성 완료`,
+            userPrompt: `## 미션\n${task}\n\n## 요청\n요구사항을 충족하는 완성도 높은 마크다운 결과물을 작성하세요.`,
+          },
+          leaderModel,
+          apiKey,
+          emit,
+          signal,
+          throwOnError: true,
+        });
+        results.push(soloRes);
+        emit({
+          type: "run_complete",
+          runId,
+          finalReport: soloRes.output,
+          results,
+          totalDurationMs: Date.now() - startedAt,
+          timestamp: Date.now(),
+        });
+        return;
+      }
+
+      const criticRegex = /비평|검수|감사|리뷰|critic|review|audit/i;
+      const critic =
+        agents.find((a) => criticRegex.test(`${a.name} ${a.role}`)) ||
+        agents.find((a) => a.isLeader) ||
+        agents[agents.length - 1];
+      const generator = agents.find((a) => a.agent_id !== critic.agent_id) || agents[0];
+      const supporters = agents.filter(
+        (a) => a.agent_id !== critic.agent_id && a.agent_id !== generator.agent_id
+      );
+
+      const generatorRoute = resolveAgentRoute(generator, leaderModel, workerFastModel);
+      const criticRoute = resolveAgentRoute({ ...critic, isLeader: true }, leaderModel, workerFastModel);
+
+      // 보조 워커가 있으면 먼저 참고 자료/사전 분석 1회 수집
+      let supportNotes = "";
+      if (supporters.length > 0) {
+        emit(
+          makeLog(
+            "orchestrator",
+            "생성·비평 관제",
+            "info",
+            `보조 워커 ${supporters.length}인 사전 자료 수집 진행`
+          )
+        );
+        const supporterResults = await executeWithProfileQueue(
+          supporters.map((s) => ({
+            agent: s,
+            route: resolveAgentRoute(s, leaderModel, workerFastModel),
+          })),
+          ({ agent, route }, idx) =>
+            executeAgentTask({
+              workspace,
+              spec: {
+                agent,
+                route,
+                thinkingMessage: `생성자 지원 자료 수집 중...`,
+                workingMessage: `사전 분석 및 근거 자료 정리 중`,
+                doneMessagePrefix: `지원 자료 수집 완료`,
+                doneCoords: getRoundTableCoords(idx, supporters.length),
+                userPrompt: `## 미션\n${task}\n\n## 요청\n생성자(${generator.name})가 초안을 작성할 때 참고할 핵심 사실, 제약사항, 체크포인트를 간결히 정리하세요.`,
+              },
+              leaderModel,
+              apiKey,
+              emit,
+              signal,
+            }),
+          signal
+        );
+        results.push(...supporterResults);
+        supportNotes = formatResultsForPrompt(supporterResults, "");
+        throwIfAborted(signal);
+      }
+
+      let latestDraft = "";
+      let latestCritique = "";
+      const MAX_ROUNDS = 2;
+
+      for (let round = 1; round <= MAX_ROUNDS; round++) {
+        throwIfAborted(signal);
+        const genPrompt =
+          round === 1
+            ? [
+                `## 미션\n${task}`,
+                supportNotes ? `## 팀 사전 참고 자료\n${supportNotes}` : "",
+                `## 요청 (Round 1 초안 생성)\n비평가(${critic.name})의 검수를 통과할 수 있도록 구체적이고 완성도 높은 초안을 마크다운으로 작성하세요.`,
+              ]
+                .filter(Boolean)
+                .join("\n\n")
+            : [
+                `## 미션\n${task}`,
+                `## 이전 초안\n${latestDraft}`,
+                `## 비평가(${critic.name})의 반려 피드백\n${latestCritique}`,
+                `## 요청 (Round ${round} 수정본 생성)\n비평가의 지적 사항을 모두 반영하여 개선된 최종본을 작성하세요.`,
+              ].join("\n\n");
+
+        const genRes = await executeAgentTask({
+          workspace,
+          spec: {
+            agent: generator,
+            route: generatorRoute,
+            thinkingMessage: `[Round ${round}/${MAX_ROUNDS}] ${round === 1 ? "초안 설계" : "피드백 반영 수정"} 중...`,
+            workingMessage: `[Round ${round}/${MAX_ROUNDS}] 결과물 생성 중`,
+            doneMessagePrefix: `Round ${round} 생성 완료`,
+            nodeRunningDesc: `Round ${round} 생성 중`,
+            nodeDoneDesc: `Round ${round} 생성 완료`,
+            thoughtDetail: `Generator Round ${round}`,
+            userPrompt: genPrompt,
+          },
+          leaderModel,
+          apiKey,
+          emit,
+          signal,
+          throwOnError: true,
+        });
+        latestDraft = genRes.output;
+        results.push(genRes);
+
+        throwIfAborted(signal);
+
+        const criticPrompt = [
+          `## 원래 미션\n${task}`,
+          `## 생성자(${generator.name})의 Round ${round} 산출물\n${latestDraft}`,
+          `## 검수 지침 (필수 형식)\n응답의 **첫 번째 줄**에 반드시 \`[APPROVED]\` 또는 \`[REVISE]\` 태그 중 하나를 단독으로 표기한 뒤, 그 아래에 검수 근거·강점·보완 요구사항을 구체적으로 작성하세요.`,
+          round === MAX_ROUNDS
+            ? `참고: 이번이 최종 ${MAX_ROUNDS}라운드 검수입니다. 치명적 결함이 없다면 승인 여부와 최종 보완 포인트를 명확히 정리하세요.`
+            : `완성도가 충분하면 \`[APPROVED]\`, 수정이 필요하면 \`[REVISE]\`를 선택하세요.`,
+        ].join("\n\n");
+
+        const criticRes = await executeAgentTask({
+          workspace,
+          spec: {
+            agent: critic,
+            route: criticRoute,
+            thinkingMessage: `[Round ${round}/${MAX_ROUNDS}] 산출물 비평·검수 중...`,
+            workingMessage: `[Round ${round}/${MAX_ROUNDS}] 품질 기준 대조 및 피드백 작성 중`,
+            doneMessagePrefix: `Round ${round} 검수 완료`,
+            doneCoords: getRoundTableCoords(0, 2),
+            nodeRunningDesc: `Round ${round} 검수 중`,
+            nodeDoneDesc: `Round ${round} 검수 완료`,
+            thoughtDetail: `Critic Round ${round}`,
+            userPrompt: criticPrompt,
+          },
+          leaderModel,
+          apiKey,
+          emit,
+          signal,
+          throwOnError: true,
+        });
+        latestCritique = criticRes.output;
+        results.push(criticRes);
+
+        const isApproved = /\[APPROVED\]/i.test(latestCritique);
+        emit(
+          makeLog(
+            critic.agent_id,
+            critic.name,
+            isApproved ? "info" : "warn",
+            isApproved
+              ? `[Round ${round}] [APPROVED] 검수 승인 — 루프를 종료합니다.`
+              : `[Round ${round}] [REVISE] 수정 요청 — ${round < MAX_ROUNDS ? "재생성 라운드로 전환합니다." : "최종 라운드 완료"}`
+          )
+        );
+
+        if (isApproved) break;
+      }
+
+      const finalReport = [
+        `# 🎯 생성·비평 최종 결과서`,
+        `## 최종 생성 산출물 (${generator.name})`,
+        latestDraft,
+        `---`,
+        `## 최종 검수 의견 (${critic.name})`,
+        latestCritique,
+      ].join("\n\n");
+
+      emit({
+        type: "run_complete",
+        runId,
+        finalReport,
+        results,
+        totalDurationMs: Date.now() - startedAt,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
+    // =========================================================================
+    // 4. [FAN_OUT_IN] 1 디스패처 -> N 병렬 수집 -> 1 애그리게이터 종합 (Map-Reduce)
+    // =========================================================================
+    if (effectiveTopology === "fan_out_in") {
+      const aggregator = agents.find((a) => a.isLeader) || agents[agents.length - 1];
+      const dispatcherRegex = /디스패처|배분|분배|dispatch|planner|기획/i;
+      const separateDispatcher =
+        agents.length >= 3
+          ? agents.find(
+              (a) => a.agent_id !== aggregator.agent_id && dispatcherRegex.test(`${a.name} ${a.role}`)
+            )
+          : undefined;
+      const dispatcher = separateDispatcher || aggregator;
+      const collectors = agents.filter(
+        (a) => a.agent_id !== aggregator.agent_id && a.agent_id !== dispatcher.agent_id
+      );
+
+      const dispatcherRoute = resolveAgentRoute({ ...dispatcher, isLeader: true }, leaderModel, workerFastModel);
+      const aggregatorRoute = resolveAgentRoute({ ...aggregator, isLeader: true }, leaderModel, workerFastModel);
+
+      emit(
+        makeLog(
+          "orchestrator",
+          "병렬 수집·종합 관제",
+          "info",
+          `Fan-Out/Fan-In 시작 — 디스패처: ${dispatcher.name}, 수집기: ${collectors.length}인, 애그리게이터: ${aggregator.name}`
+        )
+      );
+
+      if (collectors.length === 0) {
+        const soloRes = await executeAgentTask({
+          workspace,
+          spec: {
+            agent: aggregator,
+            route: aggregatorRoute,
+            thinkingMessage: `단독 수집 및 종합 중...`,
+            workingMessage: `최종 리포트 생성 중`,
+            doneMessagePrefix: `종합 완료`,
+            userPrompt: `## 미션\n${task}\n\n## 요청\n단독 모드입니다. 다각도 자료를 정리하여 최종 마크다운 리포트를 작성하세요.`,
+          },
+          leaderModel,
+          apiKey,
+          emit,
+          signal,
+          throwOnError: true,
+        });
+        results.push(soloRes);
+        emit({
+          type: "run_complete",
+          runId,
+          finalReport: soloRes.output,
+          results,
+          totalDurationMs: Date.now() - startedAt,
+          timestamp: Date.now(),
+        });
+        return;
+      }
+
+      // Phase 1: Fan-Out 작업 분해
+      const collectorRoster = collectors
+        .map((c, idx) => `${idx + 1}. ${c.name} (${c.role}) — 도구: ${(c.mcp_tools || []).join(", ") || "기본"}`)
+        .join("\n");
+
+      const dispatchRes = await executeAgentTask({
+        workspace,
+        spec: {
+          agent: dispatcher,
+          route: dispatcherRoute,
+          thinkingMessage: `[Fan-Out] 병렬 수집 과제 분해 중...`,
+          workingMessage: `[Fan-Out] ${collectors.length}개 수집기 작업 배분 중`,
+          doneMessagePrefix: `Fan-Out 배분 완료`,
+          nodeRunningDesc: `Fan-Out 작업 분배 중`,
+          nodeDoneDesc: `Fan-Out 배분 완료`,
+          thoughtDetail: `Phase 1: Fan-Out`,
+          userPrompt: [
+            `## 전체 미션\n${task}`,
+            `## 병렬 수집 워커 목록\n${collectorRoster}`,
+            `## 요청 (Fan-Out)\n각 수집 워커가 중복 없이 독립적으로 조사·수집해야 할 세부 과제와 출력 형식을 항목별로 명확히 분배하세요.`,
+          ].join("\n\n"),
+        },
+        leaderModel,
+        apiKey,
+        emit,
+        signal,
+        throwOnError: true,
+      });
+      if (dispatcher.agent_id !== aggregator.agent_id) {
+        results.push(dispatchRes);
+      }
+
+      throwIfAborted(signal);
+
+      // Phase 2: Parallel Map 수집 실행
+      const collectorRoutes = collectors.map((c) => ({
+        agent: c,
+        route: resolveAgentRoute(c, leaderModel, workerFastModel),
+      }));
+
+      const mapResults = await executeWithProfileQueue(
+        collectorRoutes,
+        ({ agent, route }, idx) =>
+          executeAgentTask({
+            workspace,
+            spec: {
+              agent,
+              route,
+              thinkingMessage: `[Map] 배정 과제 확인 중...`,
+              workingMessage: `[Map] 병렬 수집·분석 수행 중 (${route.profile})`,
+              doneMessagePrefix: `수집 보고 완료`,
+              doneCoords: getRoundTableCoords(idx, collectors.length),
+              nodeRunningDesc: `병렬 수집 실행 중`,
+              nodeDoneDesc: `수집 데이터 제출 완료`,
+              thoughtDetail: `Phase 2: Map (${idx + 1}/${collectors.length})`,
+              userPrompt: [
+                `## 전체 미션\n${task}`,
+                `## 디스패처(${dispatcher.name}) 배분 지침\n${dispatchRes.output}`,
+                `## 요청 (Map 수집)\n"${agent.name} (${agent.role})"에게 배정된 범위의 핵심 데이터, 근거, 인사이트를 빠짐없이 구조화해 제출하세요.`,
+              ].join("\n\n"),
+            },
+            leaderModel,
+            apiKey,
+            emit,
+            signal,
+          }),
+        signal
+      );
+      results.push(...mapResults);
+      throwIfAborted(signal);
+
+      // Phase 3: Fan-In Reduce 종합
+      const reduceRes = await executeAgentTask({
+        workspace,
+        spec: {
+          agent: aggregator,
+          route: aggregatorRoute,
+          thinkingMessage: `[Fan-In] 수집 결과 ${mapResults.length}건 병합·검증 중...`,
+          workingMessage: `[Fan-In] 최종 마스터 리포트 종합 중`,
+          doneMessagePrefix: `Fan-In 최종 종합 완료`,
+          nodeRunningDesc: `Fan-In 종합 중`,
+          nodeDoneDesc: `Fan-In 종합 완료`,
+          thoughtDetail: `Phase 3: Fan-In Reduce`,
+          userPrompt: [
+            `## 원래 미션\n${task}`,
+            `## 초기 배분 계획\n${dispatchRes.output}`,
+            `## 병렬 수집 결과 (${mapResults.length}건)\n${formatResultsForPrompt(mapResults, "수집 결과 없음")}`,
+            `## 요청 (Fan-In Reduce)\n모든 수집 결과를 중복 제거·교차 검증하고 일관된 구조의 최종 종합 리포트(마크다운)를 완성하세요.`,
+          ].join("\n\n"),
+        },
+        leaderModel,
+        apiKey,
+        emit,
+        signal,
+        throwOnError: true,
+      });
+
+      results.unshift(reduceRes);
+
+      emit({
+        type: "run_complete",
+        runId,
+        finalReport: reduceRes.output,
+        results,
+        totalDurationMs: Date.now() - startedAt,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
+    // =========================================================================
+    // 5. [HIERARCHICAL] 1단계 리더 지시 하달 -> 2단계 워커 병렬/큐 실행 -> 3단계 리더 종합
     // =========================================================================
     const leader = agents.find((a) => a.isLeader) || agents[0];
     const workers = agents.filter((a) => a.agent_id !== leader.agent_id);
@@ -514,11 +1160,11 @@ export async function runWorkspaceOrchestration(
       )
     );
 
-    // 워커 초기 라우팅 로그 & 상태 미리 표기
-    const workerRoutes = new Map<string, WorkspaceAgentRoute>();
-    for (const w of workers) {
-      const r = resolveAgentRoute(w, leaderModel, workerFastModel);
-      workerRoutes.set(w.agent_id, r);
+    const workerRoutes = workers.map((w) => ({
+      agent: w,
+      route: resolveAgentRoute(w, leaderModel, workerFastModel),
+    }));
+    for (const { agent: w, route: r } of workerRoutes) {
       emit({
         type: "agent_state",
         agent_id: w.agent_id,
@@ -566,11 +1212,11 @@ export async function runWorkspaceOrchestration(
         timestamp: Date.now(),
       });
 
-      const workerRoster = workers
-        .map((w, idx) => {
-          const r = workerRoutes.get(w.agent_id)!;
-          return `${idx + 1}. ${w.name} (${w.role}) — 프로필: ${r.profile}, 도구: ${(w.mcp_tools || []).join(", ") || "기본"}`;
-        })
+      const workerRoster = workerRoutes
+        .map(
+          ({ agent: w, route: r }, idx) =>
+            `${idx + 1}. ${w.name} (${w.role}) — 프로필: ${r.profile}, 도구: ${(w.mcp_tools || []).join(", ") || "기본"}`
+        )
         .join("\n");
 
       const dispatchRes = await callHermesAgent({
@@ -606,278 +1252,69 @@ export async function runWorkspaceOrchestration(
     }
 
     // [2단계] 분과 워커 실행 (로컬 zena-fast는 순차 큐, 외부 zena는 병렬 실행)
-    const runSingleWorker = async (worker: WorkspaceAgent, idx: number): Promise<WorkspaceAgentRunResult> => {
-      throwIfAborted(signal);
-      const route = workerRoutes.get(worker.agent_id) || resolveAgentRoute(worker, leaderModel, workerFastModel);
-      const wStart = Date.now();
-
-      emit({
-        type: "agent_state",
-        agent_id: worker.agent_id,
-        state: "THINKING",
-        status_message: `지시 수신 (${route.profile})`,
-        profile: route.profile,
-        model: route.model,
-        target_coords: worker.coords,
-        timestamp: Date.now(),
-      });
-      updateWorkflowNodesForAgent(workspace, worker.agent_id, "running", `${worker.name} 작업 수행 중`, emit);
-
-      emit(
-        makeLog(
-          worker.agent_id,
-          worker.name,
-          "thought",
-          `배정: [${route.profile}] ${route.model} — ${route.reason}`
-        )
-      );
-
-      if (worker.mcp_tools && worker.mcp_tools.length > 0) {
-        emit({
-          type: "agent_state",
-          agent_id: worker.agent_id,
-          state: "TOOL_CALL",
-          status_message: `${worker.mcp_tools[0]} 호출 준비`,
-          profile: route.profile,
-          model: route.model,
-          timestamp: Date.now(),
-        });
-        emit(
-          makeLog(
-            worker.agent_id,
-            worker.name,
-            "tool",
-            `MCP 도구 연계: [${worker.mcp_tools.join(", ")}]`
-          )
-        );
-      }
-
-      emit({
-        type: "agent_state",
-        agent_id: worker.agent_id,
-        state: "WORKING",
-        status_message: `분과 보고서 작성 중 (${route.model})`,
-        profile: route.profile,
-        model: route.model,
-        timestamp: Date.now(),
-      });
-
-      try {
-        const { content, usedProfile, usedModel } = await callHermesAgent({
-          agent: worker,
-          route,
+    const workerResults = await executeWithProfileQueue(
+      workerRoutes,
+      ({ agent: worker, route }, idx) =>
+        executeAgentTask({
+          workspace,
+          spec: {
+            agent: worker,
+            route,
+            thinkingMessage: `지시 수신 (${route.profile})`,
+            workingMessage: `분과 보고서 작성 중 (${route.model})`,
+            doneMessagePrefix: `원형실 보고 완료`,
+            doneCoords: getRoundTableCoords(idx, workers.length),
+            nodeRunningDesc: `${worker.name} 작업 수행 중`,
+            nodeDoneDesc: `분과 보고 제출 완료`,
+            userPrompt: [
+              `## 전체 미션\n${task}`,
+              `## 총괄 리더(${leader.name}) 지시사항\n${dispatchBrief}`,
+              `## 요청\n"${worker.name} (${worker.role})" 관점에서 전문 분석 및 실행 결과를 리더에게 보고할 분량으로 작성하세요.`,
+            ].join("\n\n"),
+          },
           leaderModel,
-          messages: [
-            { role: "system", content: buildAgentSystemPrompt(workspace, worker) },
-            {
-              role: "user",
-              content: [
-                `## 전체 미션\n${task}`,
-                `## 총괄 리더(${leader.name}) 지시사항\n${dispatchBrief}`,
-                `## 요청\n"${worker.name} (${worker.role})" 관점에서 전문 분석 및 실행 결과를 리더에게 보고할 분량으로 작성하세요.`,
-              ].join("\n\n"),
-            },
-          ],
           apiKey,
           emit,
           signal,
-        });
+        }),
+      signal
+    );
 
-        const angle = (2 * Math.PI * idx) / Math.max(1, workers.length);
-        const reportCoords: [number, number] = [
-          Number((10 + Math.cos(angle) * 1.4).toFixed(2)),
-          Number((7 + Math.sin(angle) * 1.4).toFixed(2)),
-        ];
-
-        const result: WorkspaceAgentRunResult = {
-          agent_id: worker.agent_id,
-          agent_name: worker.name,
-          role: worker.role,
-          profile: usedProfile,
-          model: usedModel,
-          output: content,
-          durationMs: Date.now() - wStart,
-          status: "done",
-        };
-
-        emit({
-          type: "agent_state",
-          agent_id: worker.agent_id,
-          state: "DONE",
-          status_message: `원형실 보고 완료 (${(result.durationMs / 1000).toFixed(1)}s)`,
-          profile: usedProfile,
-          model: usedModel,
-          target_coords: reportCoords,
-          timestamp: Date.now(),
-        });
-        updateWorkflowNodesForAgent(workspace, worker.agent_id, "completed", "분과 보고 제출 완료", emit);
-        emit({ type: "agent_output", result, timestamp: Date.now() });
-        emit(
-          makeLog(
-            worker.agent_id,
-            worker.name,
-            "info",
-            `보고 완료 (${(result.durationMs / 1000).toFixed(1)}s, ${usedProfile}/${usedModel})`
-          )
-        );
-        return result;
-      } catch (err: any) {
-        if (isAbortError(err) || signal?.aborted) throw err;
-        const failResult: WorkspaceAgentRunResult = {
-          agent_id: worker.agent_id,
-          agent_name: worker.name,
-          role: worker.role,
-          profile: route.profile,
-          model: route.model,
-          output: "",
-          durationMs: Date.now() - wStart,
-          status: "error",
-          error: err?.message || "작업 실패",
-        };
-        emit({
-          type: "agent_state",
-          agent_id: worker.agent_id,
-          state: "ERROR",
-          status_message: `오류: ${(err?.message || "실패").slice(0, 26)}`,
-          profile: route.profile,
-          model: route.model,
-          timestamp: Date.now(),
-        });
-        updateWorkflowNodesForAgent(workspace, worker.agent_id, "error", err?.message, emit);
-        emit({ type: "agent_output", result: failResult, timestamp: Date.now() });
-        emit(makeLog(worker.agent_id, worker.name, "error", `작업 실패: ${err?.message}`));
-        return failResult;
-      }
-    };
-
-    const fastWorkers: Array<{ worker: WorkspaceAgent; idx: number }> = [];
-    const fullWorkers: Array<{ worker: WorkspaceAgent; idx: number }> = [];
-    workers.forEach((w, idx) => {
-      const r = workerRoutes.get(w.agent_id)!;
-      if (r.profile === "zena-fast") {
-        fastWorkers.push({ worker: w, idx });
-      } else {
-        fullWorkers.push({ worker: w, idx });
-      }
-    });
-
-    const runFastQueue = async (): Promise<WorkspaceAgentRunResult[]> => {
-      const fastResults: WorkspaceAgentRunResult[] = [];
-      for (const item of fastWorkers) {
-        throwIfAborted(signal);
-        fastResults.push(await runSingleWorker(item.worker, item.idx));
-      }
-      return fastResults;
-    };
-
-    const [fastQueueResults, fullParallelResults] = await Promise.all([
-      runFastQueue(),
-      Promise.all(fullWorkers.map((item) => runSingleWorker(item.worker, item.idx))),
-    ]);
-
-    const workerResults = [...fastQueueResults, ...fullParallelResults];
     results.push(...workerResults);
-
     throwIfAborted(signal);
 
     // [3단계] 리더 최종 종합 리포트 생성
-    const synthStart = Date.now();
-    emit({
-      type: "agent_state",
-      agent_id: leader.agent_id,
-      state: "THINKING",
-      status_message: "분과 보고 취합 및 최종 검증 중...",
-      profile: leaderRoute.profile,
-      model: leaderRoute.model,
-      target_coords: leader.coords,
-      timestamp: Date.now(),
-    });
-    emit(
-      makeLog(
-        leader.agent_id,
-        leader.name,
-        "thought",
-        `[3단계: 최종 종합] 분과 보고 ${workerResults.length}건 취합 중`
-      )
-    );
-    emit({
-      type: "agent_state",
-      agent_id: leader.agent_id,
-      state: "WORKING",
-      status_message: "최종 팀 종합 리포트 작성 중...",
-      profile: leaderRoute.profile,
-      model: leaderRoute.model,
-      timestamp: Date.now(),
-    });
-
-    const reportsSection =
-      workerResults.length > 0
-        ? workerResults
-            .map((r) =>
-              r.status === "done"
-                ? `### ${r.agent_name} (${r.role}) [${r.profile}/${r.model}]\n${r.output}`
-                : `### ${r.agent_name} (${r.role}) [ERROR]\n실패 사유: ${r.error}`
-            )
-            .join("\n\n---\n\n")
-        : "단독 리더 모드입니다.";
-
-    const finalRes = await callHermesAgent({
-      agent: leader,
-      route: leaderRoute,
+    const reportsSection = formatResultsForPrompt(workerResults, "단독 리더 모드입니다.");
+    const leaderResult = await executeAgentTask({
+      workspace,
+      spec: {
+        agent: leader,
+        route: leaderRoute,
+        thinkingMessage: "분과 보고 취합 및 최종 검증 중...",
+        workingMessage: "최종 팀 종합 리포트 작성 중...",
+        doneMessagePrefix: "최종 종합 완료",
+        nodeRunningDesc: "최종 종합 및 검증 중",
+        nodeDoneDesc: "최종 종합 승인 완료",
+        thoughtDetail: `[3단계: 최종 종합] 분과 보고 ${workerResults.length}건 취합`,
+        userPrompt: [
+          `## 원래 미션\n${task}`,
+          `## 초기 지시사항\n${dispatchBrief}`,
+          `## 각 분과 워커 보고서\n${reportsSection}`,
+          `## 요청\n위 분과 보고서들을 종합하여 핵심 결론, 실행 계획, 주의사항이 담긴 최종 팀 리포트(마크다운)를 작성하세요.`,
+        ].join("\n\n"),
+      },
       leaderModel,
-      messages: [
-        { role: "system", content: buildAgentSystemPrompt(workspace, leader) },
-        {
-          role: "user",
-          content: [
-            `## 원래 미션\n${task}`,
-            `## 초기 지시사항\n${dispatchBrief}`,
-            `## 각 분과 워커 보고서\n${reportsSection}`,
-            `## 요청\n위 분과 보고서들을 종합하여 핵심 결론, 실행 계획, 주의사항이 담긴 최종 팀 리포트(마크다운)를 작성하세요.`,
-          ].join("\n\n"),
-        },
-      ],
       apiKey,
       emit,
       signal,
+      throwOnError: true,
     });
-
-    const leaderResult: WorkspaceAgentRunResult = {
-      agent_id: leader.agent_id,
-      agent_name: leader.name,
-      role: leader.role,
-      profile: finalRes.usedProfile,
-      model: finalRes.usedModel,
-      output: finalRes.content,
-      durationMs: Date.now() - synthStart,
-      status: "done",
-    };
     results.unshift(leaderResult);
-
-    emit({
-      type: "agent_state",
-      agent_id: leader.agent_id,
-      state: "DONE",
-      status_message: `최종 종합 완료 (${(leaderResult.durationMs / 1000).toFixed(1)}s)`,
-      profile: finalRes.usedProfile,
-      model: finalRes.usedModel,
-      timestamp: Date.now(),
-    });
-    updateWorkflowNodesForAgent(workspace, leader.agent_id, "completed", "최종 종합 승인 완료", emit);
-    emit({ type: "agent_output", result: leaderResult, timestamp: Date.now() });
-    emit(
-      makeLog(
-        leader.agent_id,
-        leader.name,
-        "info",
-        `최종 팀 리포트 생성 완료 (총 ${((Date.now() - startedAt) / 1000).toFixed(1)}s)`
-      )
-    );
 
     emit({
       type: "run_complete",
       runId,
-      finalReport: finalRes.content,
+      finalReport: leaderResult.output,
       results,
       totalDurationMs: Date.now() - startedAt,
       timestamp: Date.now(),

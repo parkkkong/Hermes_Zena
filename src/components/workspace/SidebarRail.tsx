@@ -5,6 +5,7 @@ import {
   HermesProfilesMap,
   McpServer,
   NewMcpServerInput,
+  WorkflowNodeTelemetry,
   WorkspaceCategory,
   WorkspaceConfig,
   WorkspaceTab,
@@ -48,13 +49,19 @@ type Props = {
   workflows: WorkstationWorkflow[];
   onTriggerWorkflow: (id: string) => void;
   nodeStatus?: "online" | "offline";
+  nodeTelemetry?: WorkflowNodeTelemetry | null;
+  runnerUrl?: string;
+  onRefreshWorkflows?: () => void;
   onViewLogs?: (wf: WorkstationWorkflow) => void;
   onCreateWorkflow?: (data: {
     name: string;
     description: string;
     dockerImage: string;
+    targetGpu: string;
     vramUsage: string;
   }) => void;
+  onDeleteWorkflow?: (id: string) => void;
+  onResetWorkflowStatus?: (id: string) => void;
   mcpServers: McpServer[];
   mcpLoading?: boolean;
   mcpNeedsReload?: boolean;
@@ -105,8 +112,13 @@ export const SidebarRail = ({
   workflows,
   onTriggerWorkflow,
   nodeStatus = "offline",
+  nodeTelemetry = null,
+  runnerUrl,
+  onRefreshWorkflows,
   onViewLogs,
   onCreateWorkflow,
+  onDeleteWorkflow,
+  onResetWorkflowStatus,
   mcpServers,
   mcpLoading,
   mcpNeedsReload,
@@ -152,7 +164,7 @@ export const SidebarRail = ({
     { id: "models", label: "LLM 모델", count: models.length, icon: <IconModels size={18} /> },
     {
       id: "workflow",
-      label: "5090 워크플로우",
+      label: "워크플로우",
       count: workflows.length,
       icon: <IconWorkflow size={18} />,
       livePulse: hasLiveRunningWorkflow,
@@ -260,7 +272,7 @@ export const SidebarRail = ({
           {/* 그룹 구분선 */}
           <div className="w-[22px] h-[1px] bg-[var(--dsh-border-subtle)] my-[4px]" />
 
-          {/* 그룹 2: 시스템 제어 탭 (모델 · 5090 · MCP) */}
+          {/* 그룹 2: 시스템 제어 탭 (모델 · 워크플로우 · MCP) */}
           <div className="flex flex-col items-center gap-[6px]">
             {systemTabs.map(renderRailButton)}
           </div>
@@ -342,9 +354,14 @@ export const SidebarRail = ({
             <WorkflowsPanel
               workflows={workflows}
               nodeStatus={nodeStatus}
+              nodeTelemetry={nodeTelemetry}
+              runnerUrl={runnerUrl}
+              onRefreshWorkflows={onRefreshWorkflows}
               onTriggerWorkflow={onTriggerWorkflow}
               onViewLogs={onViewLogs}
               onCreateWorkflow={onCreateWorkflow}
+              onDeleteWorkflow={onDeleteWorkflow}
+              onResetWorkflowStatus={onResetWorkflowStatus}
             />
           )}
 

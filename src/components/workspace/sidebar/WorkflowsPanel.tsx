@@ -1,62 +1,124 @@
 import React, { useState } from "react";
-import { WorkstationWorkflow } from "@/types/workspace";
-import { IconCpu, IconPlay, IconPlus, IconTerminal, IconX } from "./SidebarIcons";
+import { WorkflowNodeTelemetry, WorkstationWorkflow } from "@/types/workspace";
+import {
+  IconCpu,
+  IconPlay,
+  IconPlus,
+  IconRefresh,
+  IconRotateCcw,
+  IconTerminal,
+  IconTrash,
+  IconX,
+} from "./SidebarIcons";
 import { PreviewBanner, SidebarEmptyState, SidebarPanelHeader } from "./SidebarPrimitives";
+
+const TARGET_GPU_PRESETS = [
+  "5090-Comfy-Flux",
+  "5090-Comfy-MiniMax",
+  "3090ti-Comfy",
+  "M5U-VectorDB",
+];
 
 type Props = {
   workflows: WorkstationWorkflow[];
   nodeStatus?: "online" | "offline";
+  nodeTelemetry?: WorkflowNodeTelemetry | null;
+  runnerUrl?: string;
+  onRefreshWorkflows?: () => void;
   onTriggerWorkflow: (id: string) => void;
   onViewLogs?: (wf: WorkstationWorkflow) => void;
   onCreateWorkflow?: (data: {
     name: string;
     description: string;
     dockerImage: string;
+    targetGpu: string;
     vramUsage: string;
   }) => void;
+  onDeleteWorkflow?: (id: string) => void;
+  onResetWorkflowStatus?: (id: string) => void;
 };
 
 export const WorkflowsPanel = ({
   workflows,
   nodeStatus = "offline",
+  nodeTelemetry = null,
+  runnerUrl,
+  onRefreshWorkflows,
   onTriggerWorkflow,
   onViewLogs,
   onCreateWorkflow,
+  onDeleteWorkflow,
+  onResetWorkflowStatus,
 }: Props) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newWfName, setNewWfName] = useState("");
   const [newWfDesc, setNewWfDesc] = useState("");
   const [newWfImage, setNewWfImage] = useState("");
+  const [newWfTargetGpu, setNewWfTargetGpu] = useState("5090-Comfy-Flux");
   const [newWfVram, setNewWfVram] = useState("~16GB");
 
   const isOnline = nodeStatus === "online";
+  const subtitleText =
+    isOnline && nodeTelemetry?.gpu_name
+      ? `${nodeTelemetry.gpu_name} · Docker 작업 제어`
+      : "멀티 GPU · 노드 Docker 작업 제어";
+
+  const vramUsedGb =
+    typeof nodeTelemetry?.vram_used_mb === "number"
+      ? (nodeTelemetry.vram_used_mb / 1024).toFixed(1)
+      : null;
+  const vramTotalGb =
+    typeof nodeTelemetry?.vram_total_mb === "number" && nodeTelemetry.vram_total_mb > 0
+      ? (nodeTelemetry.vram_total_mb / 1024).toFixed(0)
+      : null;
 
   return (
     <div className="flex flex-col h-full bg-transparent relative">
       <SidebarPanelHeader
-        title="5090 워크플로우"
-        subtitle="RTX 5090 32GB · Docker 작업 제어"
+        title="컴퓨트 워크플로우"
+        subtitle={subtitleText}
         action={
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-[6px]">
             <span
-              className={`px-[6px] py-[2px] border text-[9.5px] font-mono font-semibold rounded-[6px] flex items-center gap-[4px] ${
+              className="px-[7px] py-[2px] border text-[9.5px] font-mono font-semibold rounded-[6px] flex items-center gap-[4px]"
+              style={
                 isOnline
-                  ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
-                  : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border-[var(--dsh-border-subtle)]"
-              }`}
+                  ? {
+                      backgroundColor: "rgba(16, 185, 129, 0.12)",
+                      borderColor: "rgba(52, 211, 153, 0.35)",
+                      color: "#34d399",
+                    }
+                  : {
+                      backgroundColor: "var(--dsh-surface-subtle)",
+                      borderColor: "var(--dsh-border-subtle)",
+                      color: "var(--dsh-text-muted)",
+                    }
+              }
+              title={runnerUrl ? `Runner: ${runnerUrl}` : undefined}
             >
               <span
-                className={`w-[5px] h-[5px] rounded-full ${
-                  isOnline ? "bg-emerald-400 animate-pulse" : "bg-[var(--dsh-text-muted)]"
-                }`}
+                className={`w-[5px] h-[5px] rounded-[9999px] ${isOnline ? "animate-pulse" : ""}`}
+                style={{
+                  backgroundColor: isOnline ? "#34d399" : "var(--dsh-text-muted)",
+                }}
               />
-              {isOnline ? "ONLINE" : "PREVIEW"}
+              {isOnline ? "ONLINE" : "STANDALONE"}
             </span>
+            {onRefreshWorkflows && (
+              <button
+                type="button"
+                onClick={onRefreshWorkflows}
+                className="w-[26px] h-[26px] rounded-[7px] flex items-center justify-center border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] transition-colors cursor-pointer"
+                title="워크플로우 및 노드 상태 새로고침"
+              >
+                <IconRefresh size={12} />
+              </button>
+            )}
             {onCreateWorkflow && (
               <button
                 type="button"
                 onClick={() => setIsModalOpen(true)}
-                className="h-[26px] px-[8px] rounded-[7px] text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer hover:brightness-110"
+                className="h-[26px] px-[8px] rounded-[7px] text-[11px] font-semibold flex items-center gap-[4px] transition-all active:scale-95 cursor-pointer hover:brightness-110"
                 style={{
                   border: "1px solid var(--zena-pink-border, rgba(255,92,138,0.45))",
                   backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
@@ -71,8 +133,21 @@ export const WorkflowsPanel = ({
         }
       />
 
-      {!isOnline && (
-        <PreviewBanner text="5090 Runner 미연결 상태 · 프리뷰(시뮬레이션) 모드로 표시됩니다." />
+      {isOnline && nodeTelemetry ? (
+        <div className="mx-[10px] mt-[8px] px-[10px] py-[7px] rounded-[9px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[10.5px] font-mono text-[var(--dsh-text-secondary)] flex items-center justify-between gap-[8px]">
+          <span className="truncate font-semibold" style={{ color: "#34d399" }}>
+            {nodeTelemetry.gpu_name || "Compute Node Online"}
+          </span>
+          <span className="shrink-0 text-[var(--dsh-text-muted)]">
+            {vramUsedGb && vramTotalGb ? `${vramUsedGb}/${vramTotalGb}GB` : ""}
+            {typeof nodeTelemetry.gpu_temp_c === "number" ? ` · ${nodeTelemetry.gpu_temp_c}°C` : ""}
+            {typeof nodeTelemetry.gpu_util_percent === "number"
+              ? ` · ${nodeTelemetry.gpu_util_percent}%`
+              : ""}
+          </span>
+        </div>
+      ) : (
+        <PreviewBanner text="워크플로우 Runner 미연결 · 스탠드얼론 모드로 표시됩니다." />
       )}
 
       <div
@@ -83,30 +158,52 @@ export const WorkflowsPanel = ({
           <SidebarEmptyState
             icon={<IconCpu size={18} />}
             title="등록된 워크플로우가 없습니다"
-            description="우측 상단 등록 버튼으로 새 5090 도커 작업을 추가할 수 있습니다."
+            description="우측 상단 등록 버튼으로 새 GPU/노드 도커 작업을 추가할 수 있습니다."
           />
         ) : (
           workflows.map((wf) => {
             const isRunning = wf.status === "running";
             const isCompleted = wf.status === "completed";
+            const isFailed = wf.status === "failed";
+
+            const badgeStyle = isRunning
+              ? {
+                  backgroundColor: "rgba(245, 158, 11, 0.12)",
+                  borderColor: "rgba(251, 191, 36, 0.35)",
+                  color: "#fbbf24",
+                }
+              : isCompleted
+              ? {
+                  backgroundColor: "rgba(16, 185, 129, 0.12)",
+                  borderColor: "rgba(52, 211, 153, 0.3)",
+                  color: "#34d399",
+                }
+              : isFailed
+              ? {
+                  backgroundColor: "rgba(239, 68, 68, 0.12)",
+                  borderColor: "rgba(248, 113, 113, 0.35)",
+                  color: "#f87171",
+                }
+              : {
+                  backgroundColor: "var(--dsh-surface-subtle)",
+                  borderColor: "var(--dsh-border-subtle)",
+                  color: "var(--dsh-text-muted)",
+                };
 
             return (
               <div
                 key={wf.id}
                 className="p-[12px] rounded-[12px] bg-[var(--dsh-card-bg)] border border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)] transition-all flex flex-col gap-[8px]"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start justify-between gap-[8px]">
                   <span className="font-semibold text-[13px] text-[var(--dsh-text-primary)] leading-snug">
                     {wf.name}
                   </span>
                   <span
-                    className={`font-mono text-[9.5px] px-[7px] py-[2px] rounded-full font-semibold border shrink-0 ${
-                      isRunning
-                        ? "bg-amber-500/10 text-amber-400 border-amber-500/30 animate-pulse"
-                        : isCompleted
-                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
-                        : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border-[var(--dsh-border-subtle)]"
+                    className={`font-mono text-[9.5px] px-[7px] py-[2px] rounded-[9999px] font-semibold border shrink-0 ${
+                      isRunning ? "animate-pulse" : ""
                     }`}
+                    style={badgeStyle}
                   >
                     {wf.status.toUpperCase()}
                   </span>
@@ -116,37 +213,103 @@ export const WorkflowsPanel = ({
                   {wf.description}
                 </p>
 
+                {wf.triggerCommands && wf.triggerCommands.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-[4px]">
+                    {wf.triggerCommands.map((cmd) => (
+                      <span
+                        key={cmd}
+                        className="px-[6px] py-[2px] rounded-[5px] text-[10px] font-mono font-semibold border"
+                        style={{
+                          backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.1))",
+                          borderColor: "var(--zena-pink-border, rgba(255,92,138,0.35))",
+                          color: "var(--zena-pink, #ff5c8a)",
+                        }}
+                      >
+                        {cmd}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <div className="p-[8px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[10.5px] font-mono text-[var(--dsh-text-secondary)] flex flex-col gap-[3px]">
                   <div className="truncate">Image: {wf.dockerImage}</div>
-                  <div className="flex items-center gap-1.5 truncate">
+                  <div className="flex items-center gap-[6px] truncate">
                     <IconCpu size={11} className="shrink-0 text-[var(--dsh-text-muted)]" />
                     <span className="truncate">
                       {wf.targetGpu} {wf.vramUsage ? `(${wf.vramUsage})` : ""}
                     </span>
                   </div>
+                  {wf.mcpTool && (
+                    <div className="truncate text-[var(--dsh-text-muted)]">
+                      MCP: {wf.mcpTool}
+                    </div>
+                  )}
+                  {wf.agentModel && (
+                    <div className="truncate text-[var(--dsh-text-muted)]">
+                      Agent: {wf.agentModel} ({wf.agentProfile || "zena"})
+                    </div>
+                  )}
                   {wf.containerId && (
                     <div className="truncate text-[var(--dsh-text-muted)]">
                       CID: {wf.containerId}
                     </div>
                   )}
+                  {wf.lastRun && (
+                    <div className="truncate text-[var(--dsh-text-muted)]">
+                      Last: {wf.lastRun}
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex items-center justify-between pt-[6px] border-t border-[var(--dsh-border-subtle)]">
-                  <button
-                    type="button"
-                    onClick={() => onViewLogs?.(wf)}
-                    className="h-[28px] px-[8px] rounded-[7px] text-[11px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-1.5 transition-colors cursor-pointer"
-                    title="우측 캔버스에서 도커 실행 로그 보기"
-                  >
-                    <IconTerminal size={12} />
-                    <span>로그 보기</span>
-                  </button>
+                <div className="flex items-center justify-between pt-[6px] border-t border-[var(--dsh-border-subtle)] gap-[6px]">
+                  <div className="flex items-center gap-[4px]">
+                    <button
+                      type="button"
+                      onClick={() => onViewLogs?.(wf)}
+                      className="h-[28px] px-[8px] rounded-[7px] text-[11px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-[5px] transition-colors cursor-pointer"
+                      title="우측 캔버스에서 도커 실행 로그 보기"
+                    >
+                      <IconTerminal size={12} />
+                      <span>로그</span>
+                    </button>
+
+                    {isRunning && onResetWorkflowStatus && (
+                      <button
+                        type="button"
+                        onClick={() => onResetWorkflowStatus(wf.id)}
+                        className="h-[28px] px-[7px] rounded-[7px] text-[11px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-[4px] transition-colors cursor-pointer"
+                        title={
+                          wf.id.startsWith("5090-comfy")
+                            ? "ComfyUI 도커 종료 및 Basalt(QFN_DQ8) 복원"
+                            : "상태를 IDLE로 초기화"
+                        }
+                      >
+                        <IconRotateCcw size={11} />
+                        <span>{wf.id.startsWith("5090-comfy") ? "QFN 복원" : "리셋"}</span>
+                      </button>
+                    )}
+
+                    {onDeleteWorkflow && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`"${wf.name}" 워크플로우를 삭제하시겠습니까?`)) {
+                            onDeleteWorkflow(wf.id);
+                          }
+                        }}
+                        className="h-[28px] w-[28px] rounded-[7px] text-[var(--dsh-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
+                        title="워크플로우 삭제"
+                      >
+                        <IconTrash size={12} />
+                      </button>
+                    )}
+                  </div>
 
                   <button
                     type="button"
                     onClick={() => onTriggerWorkflow(wf.id)}
                     disabled={isRunning}
-                    className={`h-[28px] px-[10px] rounded-[7px] text-[11px] font-semibold flex items-center gap-1.5 transition-all ${
+                    className={`h-[28px] px-[10px] rounded-[7px] text-[11px] font-semibold flex items-center gap-[5px] transition-all shrink-0 ${
                       isRunning
                         ? "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border border-[var(--dsh-border-subtle)] cursor-not-allowed"
                         : "cursor-pointer active:scale-95 hover:brightness-110"
@@ -173,10 +336,10 @@ export const WorkflowsPanel = ({
 
       {isModalOpen && (
         <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-30 p-[14px] flex flex-col justify-center">
-          <div className="bg-[var(--dsh-sidebar-bg)] border border-[var(--dsh-border)] rounded-[14px] p-[16px] flex flex-col gap-[10px] shadow-2xl">
+          <div className="bg-[var(--dsh-sidebar-bg)] border border-[var(--dsh-border)] rounded-[14px] p-[16px] flex flex-col gap-[10px] shadow-2xl max-h-full overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--dsh-border-subtle)] pb-[8px]">
               <span className="font-bold text-[13px] text-[var(--dsh-text-primary)]">
-                새 5090 도커 작업 등록
+                새 워크플로우 작업 등록
               </span>
               <button
                 type="button"
@@ -228,7 +391,48 @@ export const WorkflowsPanel = ({
 
             <div className="flex flex-col gap-[4px]">
               <label className="text-[10.5px] font-medium text-[var(--dsh-text-secondary)]">
-                예상 VRAM 점유량
+                대상 노드 / GPU
+              </label>
+              <input
+                type="text"
+                placeholder="예: 5090-Comfy, 3090ti-Comfy, M5U-VectorDB"
+                value={newWfTargetGpu}
+                onChange={(e) => setNewWfTargetGpu(e.target.value)}
+                className="px-[10px] py-[7px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] rounded-[8px] text-[12px] text-[var(--dsh-text-primary)] placeholder-[var(--dsh-text-muted)] focus:outline-none focus:border-[var(--zena-pink-border)]"
+              />
+              <div className="flex flex-wrap gap-[4px] pt-[2px]">
+                {TARGET_GPU_PRESETS.map((preset) => {
+                  const isSelected = newWfTargetGpu === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setNewWfTargetGpu(preset)}
+                      className="px-[7px] py-[3px] rounded-[6px] text-[10px] font-mono border transition-colors cursor-pointer"
+                      style={
+                        isSelected
+                          ? {
+                              backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.14))",
+                              borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                              color: "var(--zena-pink, #ff5c8a)",
+                            }
+                          : {
+                              backgroundColor: "var(--dsh-surface-subtle)",
+                              borderColor: "var(--dsh-border-subtle)",
+                              color: "var(--dsh-text-secondary)",
+                            }
+                      }
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-[4px]">
+              <label className="text-[10.5px] font-medium text-[var(--dsh-text-secondary)]">
+                예상 메모리/VRAM 점유량
               </label>
               <input
                 type="text"
@@ -258,6 +462,7 @@ export const WorkflowsPanel = ({
                     name: newWfName.trim(),
                     description: newWfDesc.trim(),
                     dockerImage: newWfImage.trim(),
+                    targetGpu: newWfTargetGpu.trim() || "5090-Comfy",
                     vramUsage: newWfVram.trim(),
                   });
                   setIsModalOpen(false);

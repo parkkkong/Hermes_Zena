@@ -195,6 +195,17 @@ export type NewMcpServerInput = {
   enableZenaFast: boolean;
 };
 
+export type WorkflowNodeTelemetry = {
+  gpu_name?: string;
+  driver_version?: string;
+  vram_used_mb?: number;
+  vram_total_mb?: number;
+  gpu_temp_c?: number;
+  gpu_util_percent?: number;
+  is_real_hardware?: boolean;
+  status?: "online" | "offline";
+};
+
 export type WorkstationWorkflow = {
   id: string;
   name: string;
@@ -208,6 +219,13 @@ export type WorkstationWorkflow = {
   containerId?: string;
   port?: string;
   logs?: string;
+  agentModel?: string;
+  agentProfile?: HermesProfileId;
+  moduleType?: "comfy_flux" | "comfy_minimax" | "docker_generic" | "vectordb";
+  triggerCommands?: string[];
+  engine?: string;
+  mcpTool?: string;
+  promptGuide?: string;
 };
 
 export type HermesProfileId = "zena" | "zena-fast";
@@ -293,7 +311,7 @@ export type WorkspaceRunEvent =
       runId: string;
       workspaceId: string;
       topology: MultiAgentTopology;
-      effectiveTopology: "hierarchical" | "sequential";
+      effectiveTopology: MultiAgentTopology;
       task: string;
       timestamp: number;
     }

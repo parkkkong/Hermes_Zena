@@ -1,34 +1,50 @@
 [
   {
-    "id": "wf-finbert",
-    "name": "FinBERT 주가 감성분석 & 틱 백테스팅",
-    "description": "KRX 틱데이터와 증권사 리포트/뉴스 결합, 5090 고속 NLP 감성 스코어링 및 백테스트 실행",
-    "dockerImage": "trading/finbert-worker:latest",
-    "targetGpu": "RTX 5090 (Device 0)",
-    "vramUsage": "~12GB",
+    "id": "5090-comfy-flux",
+    "name": "5090-Comfy-Flux",
+    "description": "이미지 생성(/이미지) 전담 추상 모듈입니다. 5090 Basalt(QFN_DQ8) 언로드 → ComfyUI FLUX.1-dev 기동(:8188) → 이미지 프롬프트 최적화 에이전트를 자동 세팅합니다.",
+    "dockerImage": "/opt/comfyui/docker-compose.yml (FLUX.1-dev FP8)",
+    "targetGpu": "5090-Comfy-Flux",
+    "vramUsage": "32GB (Basalt↔Comfy 상호배타)",
     "status": "running",
-    "lastRun": "방금 전 (오후 12:37:14)",
-    "containerId": "zena-5090-finbert-4885",
-    "logs": "[오후 12:37:14] [5090 Node STANDALONE MODE] (Runner Offline: http://127.0.0.1:8001)\n[오후 12:37:14] Virtual Container initialized: zena-5090-finbert-4885\n[오후 12:37:14] Ready to connect via 'python scripts/zena_5090_runner.py'\n[오후 12:37:14] Task running in Control Plane background queue.\n"
+    "lastRun": "방금 전 (오후 2:46:12)",
+    "port": "8188",
+    "agentModel": "solar",
+    "agentProfile": "zena",
+    "moduleType": "comfy_flux",
+    "triggerCommands": [
+      "/이미지",
+      "/사진",
+      "/image"
+    ],
+    "engine": "flux",
+    "mcpTool": "mcp__zenos-comfy__generate_image_flux",
+    "promptGuide": "35mm 실사·조명·구도·피사체 디테일 중심의 영문 이미지 프롬프트 생성",
+    "containerId": "5090-comfy-docker",
+    "logs": "[14:46:13] [5090-Comfy] 초기 상태 - Basalt 로드: False, ComfyUI 활성: True, VRAM: 17383 MiB\n[14:46:13] [5090-Comfy] 기동 완료 (status=already_active, ComfyUI=True, VRAM=17383 MiB)\n[오후 2:46:12] [Module] engine=flux, mcp=mcp__zenos-comfy__generate_image_flux\n[오후 2:46:12] [Agent Setup] 대화 에이전트: solar (zena) 준비 완료"
   },
   {
-    "id": "wf-comfyui",
-    "name": "ComfyUI 3D/SDXL 모션 제네레이터",
-    "description": "제나(ZENA) 3D 아바타 모션 캡처 및 SDXL 기반 캐릭터 표정/배경 고해상도 생성 파이프라인",
-    "dockerImage": "comfyanonymous/comfyui:cu124",
-    "targetGpu": "RTX 5090 (Device 0)",
-    "vramUsage": "~24GB",
-    "status": "idle",
-    "lastRun": null
-  },
-  {
-    "id": "wf-lora",
-    "name": "ZENA 페르소나 LoRA 지속 파인튜닝",
-    "description": "대화 기록과 개발 지식 베이스를 바탕으로 Unsloth QLoRA 5090 야간 지속 튜닝",
-    "dockerImage": "unsloth/ai-lora-trainer:v2",
-    "targetGpu": "RTX 5090 (Device 0)",
-    "vramUsage": "~28GB",
-    "status": "idle",
-    "lastRun": null
+    "id": "5090-comfy-minimax",
+    "name": "5090-Comfy-MiniMax",
+    "description": "동영상·오디오 생성(/동영상) 전담 추상 모듈입니다. 5090 Basalt(QFN_DQ8) 언로드 → ComfyUI MiniMax-H3 기동(:8188) → 비디오/오디오 프롬프트 최적화 에이전트를 자동 세팅합니다.",
+    "dockerImage": "/opt/comfyui/docker-compose.yml (MiniMax-H3 Video+Audio)",
+    "targetGpu": "5090-Comfy-MiniMax",
+    "vramUsage": "32GB (Basalt↔Comfy 상호배타)",
+    "status": "running",
+    "lastRun": "방금 전 (오후 2:46:13)",
+    "port": "8188",
+    "agentModel": "solar",
+    "agentProfile": "zena",
+    "moduleType": "comfy_minimax",
+    "triggerCommands": [
+      "/동영상",
+      "/영상",
+      "/video"
+    ],
+    "engine": "minimax_h3",
+    "mcpTool": "mcp__zenos-comfy__generate_video_minimax",
+    "promptGuide": "카메라 무빙·씬 전개(visual_prompt)와 환경음/사운드트랙(audio_prompt) 분리 구성",
+    "containerId": "5090-comfy-docker",
+    "logs": "[14:46:14] [5090-Comfy] 초기 상태 - Basalt 로드: False, ComfyUI 활성: True, VRAM: 17383 MiB\n[14:46:14] [5090-Comfy] 기동 완료 (status=already_active, ComfyUI=True, VRAM=17383 MiB)\n[오후 2:46:13] [Module] engine=minimax_h3, mcp=mcp__zenos-comfy__generate_video_minimax\n[오후 2:46:13] [Agent Setup] 대화 에이전트: solar (zena) 준비 완료"
   }
 ]

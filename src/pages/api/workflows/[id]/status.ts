@@ -4,7 +4,8 @@ import path from "path";
 import { WorkstationWorkflow } from "@/types/workspace";
 
 const WORKFLOWS_FILE = path.join(process.cwd(), "data", "workflows.json");
-const RUNNER_URL = process.env.RUNNER_5090_URL || "http://127.0.0.1:8001";
+const RUNNER_URL =
+  process.env.WORKFLOW_RUNNER_URL || process.env.RUNNER_5090_URL || "http://127.0.0.1:8001";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const { id } = req.query;
@@ -26,14 +27,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(404).json({ error: "Workflow not found" });
   }
 
-  // 5090 러너에 상태 조회 요청
+  // 컴퓨트 러너에 상태 조회 요청 후 변경분 저장
   try {
-    const runnerRes = await fetch(`${RUNNER_URL}/workflows/${id}/status`);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 1500);
+    const runnerRes = await fetch(`${RUNNER_URL}/workflows/${id}/status`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
     if (runnerRes.ok) {
       const runnerData = await runnerRes.json();
-      target.status = runnerData.status || target.status;
-      if (runnerData.logs) {
+      let dirty = false;
+      if (runnerData.status && runnerData.status !== target.status) {
+        target.status = runnerData.status;
+        dirty = true;
+      }
+      if (runnerData.logs && runnerData.logs !== target.logs) {
         target.logs = runnerData.logs;
+        dirty = true;
+      }
+      if (dirty) {
+        fs.writeFileSync(WORKFLOWS_FILE, JSON.stringify(workflows, null, 2), "utf-8");
       }
     }
   } catch {

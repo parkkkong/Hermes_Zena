@@ -8,6 +8,7 @@ import {
   WorkspaceAgentRunResult,
   WorkspaceRunEvent,
   WorkspaceRunStatus,
+  MultiAgentTopology,
   Artifact,
 } from "@/types/workspace";
 import { WORKSPACES_CONFIG } from "@/constants/workspacesData";
@@ -75,8 +76,8 @@ export const WorkspaceContainer = ({
 
   // 에이전트 팀 실전 오케스트레이션 런타임 상태
   const [taskInput, setTaskInput] = useState("");
-  const [topologyOverride, setTopologyOverride] = useState<"hierarchical" | "sequential">(
-    currentConfig.topology === "sequential" ? "sequential" : "hierarchical"
+  const [topologyOverride, setTopologyOverride] = useState<MultiAgentTopology>(
+    currentConfig.topology || "hierarchical"
   );
   const [runStatus, setRunStatus] = useState<WorkspaceRunStatus>("idle");
   const [agentOverrides, setAgentOverrides] = useState<Record<string, Partial<WorkspaceAgent>>>({});
@@ -105,7 +106,7 @@ export const WorkspaceContainer = ({
     setFinalReport(null);
     setRunError(null);
     setRunDurationMs(null);
-    setTopologyOverride(currentConfig.topology === "sequential" ? "sequential" : "hierarchical");
+    setTopologyOverride(currentConfig.topology || "hierarchical");
     if (currentConfig.agents && currentConfig.agents.length > 0) {
       setSelectedAgentId(currentConfig.agents[0].agent_id);
     }
@@ -545,36 +546,66 @@ export const WorkspaceContainer = ({
             className="flex-1 h-[32px] px-[12px] rounded-[8px] bg-[#1a1a28] border border-white/10 text-[12px] text-white placeholder:text-white/35 focus:outline-none focus:border-[#ff5c8a] disabled:opacity-60"
           />
 
-          {/* 토폴로지 2단 선택 */}
-          <div className="flex items-center rounded-[8px] bg-[#1a1a28] border border-white/10 p-[2px] shrink-0">
-            <button
-              type="button"
-              disabled={runStatus === "running"}
-              onClick={() => setTopologyOverride("hierarchical")}
-              className="h-[26px] px-[9px] rounded-[6px] text-[11px] font-bold transition-colors disabled:opacity-50"
-              style={
-                topologyOverride === "hierarchical"
-                  ? { backgroundColor: "rgba(255, 92, 138, 0.22)", color: "#ffa3c0" }
-                  : { color: "rgba(255, 255, 255, 0.55)" }
-              }
-              title="총괄 리더 지시 하달 → 분과 워커 실행 → 리더 종합"
-            >
-              👑 계층형
-            </button>
-            <button
-              type="button"
-              disabled={runStatus === "running"}
-              onClick={() => setTopologyOverride("sequential")}
-              className="h-[26px] px-[9px] rounded-[6px] text-[11px] font-bold transition-colors disabled:opacity-50"
-              style={
-                topologyOverride === "sequential"
-                  ? { backgroundColor: "rgba(56, 189, 248, 0.22)", color: "#7dd3fc" }
-                  : { color: "rgba(255, 255, 255, 0.55)" }
-              }
-              title="1단계부터 순서대로 산출물을 인계하는 릴레이 파이프라인"
-            >
-              ⛓️ 릴레이
-            </button>
+          {/* 토폴로지 5종 선택 */}
+          <div className="flex items-center rounded-[8px] bg-[#1a1a28] border border-white/10 p-[2px] shrink-0 overflow-x-auto no-scrollbar">
+            {(
+              [
+                {
+                  id: "hierarchical" as MultiAgentTopology,
+                  label: "👑 계층형",
+                  bg: "rgba(255, 92, 138, 0.22)",
+                  color: "#ffa3c0",
+                  title: "총괄 리더 지시 하달 → 분과 워커 실행 → 리더 종합",
+                },
+                {
+                  id: "sequential" as MultiAgentTopology,
+                  label: "⛓️ 릴레이",
+                  bg: "rgba(56, 189, 248, 0.22)",
+                  color: "#7dd3fc",
+                  title: "1단계부터 순서대로 산출물을 인계하는 릴레이 파이프라인",
+                },
+                {
+                  id: "consensus" as MultiAgentTopology,
+                  label: "🏛️ 원탁합의",
+                  bg: "rgba(245, 158, 11, 0.22)",
+                  color: "#fcd34d",
+                  title: "1라운드 발제 → 2라운드 교차 토론 → 의장 최종 합의",
+                },
+                {
+                  id: "generator_critic" as MultiAgentTopology,
+                  label: "🎯 생성·비평",
+                  bg: "rgba(139, 92, 246, 0.22)",
+                  color: "#c4b5fd",
+                  title: "생성자 초안 ↔ 비평가 검수·반려 피드백 루프",
+                },
+                {
+                  id: "fan_out_in" as MultiAgentTopology,
+                  label: "🌐 병렬종합",
+                  bg: "rgba(16, 185, 129, 0.22)",
+                  color: "#6ee7b7",
+                  title: "디스패처 분배 → 병렬 수집(Map) → 애그리게이터 종합(Reduce)",
+                },
+              ]
+            ).map((item) => {
+              const active = topologyOverride === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={runStatus === "running"}
+                  onClick={() => setTopologyOverride(item.id)}
+                  className="h-[26px] px-[8px] rounded-[6px] text-[11px] font-bold transition-colors disabled:opacity-50 whitespace-nowrap"
+                  style={
+                    active
+                      ? { backgroundColor: item.bg, color: item.color }
+                      : { color: "rgba(255, 255, 255, 0.55)" }
+                  }
+                  title={item.title}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 

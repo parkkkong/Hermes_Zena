@@ -1,10 +1,18 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import fs from "fs";
 import path from "path";
-import { WorkstationWorkflow } from "@/types/workspace";
+import { HermesProfileId, WorkflowNodeTelemetry, WorkstationWorkflow } from "@/types/workspace";
+import {
+  BASALT_5090_URL,
+  COMFY_5090_URL,
+  isComfy5090WorkflowId,
+  MONITOR_5090_URL,
+  runComfySetupScript,
+} from "@/server/workflowComfyBridge";
 
 const WORKFLOWS_FILE = path.join(process.cwd(), "data", "workflows.json");
-const RUNNER_URL = process.env.RUNNER_5090_URL || "http://127.0.0.1:8001";
+const RUNNER_URL =
+  process.env.WORKFLOW_RUNNER_URL || process.env.RUNNER_5090_URL || "http://127.0.0.1:8001";
 
 function readWorkflows(): WorkstationWorkflow[] {
   try {
@@ -25,44 +33,130 @@ function saveWorkflows(list: WorkstationWorkflow[]) {
   fs.writeFileSync(WORKFLOWS_FILE, JSON.stringify(list, null, 2), "utf-8");
 }
 
+async function fetchJsonWithTimeout(url: string, timeoutMs = 1500): Promise<any | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "GET") {
     const workflows = readWorkflows();
 
-    // 5090 Python Runner 헬스체크 핑
+    // 1. 5090 실물 노드(:9100 모니터, :8188 ComfyUI, :8080 Basalt) 병렬 상태 조회
+    const [monitorData, comfyStats, basaltHealth] = await Promise.all([
+      fetchJsonWithTimeout(`${MONITOR_5090_URL}/metrics.json`, 1500),
+      fetchJsonWithTimeout(`${COMFY_5090_URL}/system_stats`, 1500),
+      fetchJsonWithTimeout(`${BASALT_5090_URL}/health`, 1500),
+    ]);
+
     let nodeStatus: "online" | "offline" = "offline";
-    let telemetry: any = null;
+    let telemetry: WorkflowNodeTelemetry | null = null;
+    const comfyAlive = comfyStats !== null;
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1200);
-      const runnerRes = await fetch(`${RUNNER_URL}/health`, { signal: controller.signal });
-      clearTimeout(timeoutId);
-
-      if (runnerRes.ok) {
-        const json = await runnerRes.json();
+    if (monitorData?.gpu) {
+      const g = monitorData.gpu;
+      nodeStatus = "online";
+      telemetry = {
+        gpu_name: g.name || "NVIDIA GeForce RTX 5090",
+        vram_used_mb:
+          typeof g.vram_used_mib === "number"
+            ? g.vram_used_mib
+            : typeof g.mem_used_mib === "number"
+            ? g.mem_used_mib
+            : undefined,
+        vram_total_mb:
+          typeof g.vram_total_mib === "number"
+            ? g.vram_total_mib
+            : typeof g.mem_total_mib === "number"
+            ? g.mem_total_mib
+            : 32768,
+        gpu_temp_c: typeof g.temp_c === "number" ? g.temp_c : undefined,
+        gpu_util_percent:
+          typeof g.util_pct === "number"
+            ? g.util_pct
+            : typeof g.util_gpu_pct === "number"
+            ? g.util_gpu_pct
+            : undefined,
+        is_real_hardware: Boolean(g.ok ?? true),
+        status: "online",
+      };
+    } else if (comfyAlive || basaltHealth) {
+      nodeStatus = "online";
+      telemetry = {
+        gpu_name: "NVIDIA GeForce RTX 5090",
+        is_real_hardware: true,
+        status: "online",
+      };
+    } else {
+      // 5090 모니터가 꺼져 있으면 범용 Workflow Runner 헬스체크 폴백
+      const runnerData = await fetchJsonWithTimeout(`${RUNNER_URL}/health`, 1200);
+      if (runnerData) {
         nodeStatus = "online";
-        telemetry = json.telemetry;
+        telemetry = runnerData.telemetry
+          ? { ...runnerData.telemetry, status: "online" }
+          : { status: "online" };
       }
-    } catch {
-      nodeStatus = "offline";
+    }
+
+    // 2. 5090-Comfy 계열 모듈 실상태 동기화 (ComfyUI :8188 응답 여부에 맞춰 running <-> idle 반영)
+    let dirty = false;
+    for (const wf of workflows) {
+      if (!isComfy5090WorkflowId(wf.id)) continue;
+      const nextStatus: WorkstationWorkflow["status"] = comfyAlive ? "running" : "idle";
+      if (wf.status !== nextStatus && wf.status !== "failed") {
+        wf.status = nextStatus;
+        if (comfyAlive && !wf.containerId) {
+          wf.containerId = "5090-comfy-docker";
+        }
+        dirty = true;
+      }
+    }
+
+    // 3. 범용 Runner 온라인 시 running 상태인 타 워크플로우 동기화
+    if (nodeStatus === "online") {
+      await Promise.all(
+        workflows.map(async (wf) => {
+          if (isComfy5090WorkflowId(wf.id) || wf.status !== "running") return;
+          const stData = await fetchJsonWithTimeout(`${RUNNER_URL}/workflows/${wf.id}/status`, 1200);
+          if (stData) {
+            if (stData.status && stData.status !== wf.status) {
+              wf.status = stData.status;
+              dirty = true;
+            }
+            if (stData.logs && stData.logs !== wf.logs) {
+              wf.logs = stData.logs;
+              dirty = true;
+            }
+          }
+        })
+      );
+    }
+
+    if (dirty) {
+      saveWorkflows(workflows);
     }
 
     return res.status(200).json({
       workflows,
       nodeStatus,
       runnerUrl: RUNNER_URL,
-      telemetry: telemetry || {
-        gpu_name: "NVIDIA GeForce RTX 5090 32GB",
-        vram_used_mb: 0,
-        vram_total_mb: 32768,
-        status: nodeStatus
-      }
+      telemetry,
+      liveServices: {
+        comfyAlive,
+        basaltLoaded: Boolean(basaltHealth?.loaded),
+        basaltModel: basaltHealth?.model || null,
+      },
     });
   }
 
   if (req.method === "POST") {
-    const { name, description, dockerImage, targetGpu, vramUsage } = req.body;
+    const { name, description, dockerImage, targetGpu, vramUsage, agentModel, agentProfile } =
+      req.body || {};
     if (!name || !dockerImage) {
       return res.status(400).json({ error: "name과 dockerImage는 필수 입력값입니다." });
     }
@@ -70,19 +164,109 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const workflows = readWorkflows();
     const newWorkflow: WorkstationWorkflow = {
       id: `wf-${Date.now()}`,
-      name,
-      description: description || "사용자 정의 5090 도커 워크플로우",
-      dockerImage,
-      targetGpu: targetGpu || "RTX 5090 (Device 0)",
-      vramUsage: vramUsage || "~16GB",
+      name: String(name).trim(),
+      description: description ? String(description).trim() : "사용자 정의 컴퓨트 도커 워크플로우",
+      dockerImage: String(dockerImage).trim(),
+      targetGpu: targetGpu ? String(targetGpu).trim() : "5090-Comfy",
+      vramUsage: vramUsage ? String(vramUsage).trim() : "~16GB",
       status: "idle",
       lastRun: null,
+      ...(agentModel ? { agentModel: String(agentModel).trim() } : {}),
+      ...(agentProfile === "zena" || agentProfile === "zena-fast"
+        ? { agentProfile: agentProfile as HermesProfileId }
+        : {}),
     };
 
     workflows.unshift(newWorkflow);
     saveWorkflows(workflows);
 
     return res.status(201).json({ success: true, workflow: newWorkflow });
+  }
+
+  if (req.method === "PATCH") {
+    const { id, status, action } = req.body || {};
+    if (!id || typeof id !== "string") {
+      return res.status(400).json({ error: "유효한 워크플로우 ID가 필요합니다." });
+    }
+
+    const workflows = readWorkflows();
+    const target = workflows.find((w) => w.id === id);
+    if (!target) {
+      return res.status(404).json({ error: "워크플로우를 찾을 수 없습니다." });
+    }
+
+    // 5090-Comfy 계열 중지 & Basalt(QFN_DQ8) 복원 실실행 (공유 GPU상 모든 5090-comfy-* 상태 일괄 idle 동기화)
+    if (isComfy5090WorkflowId(id) && action === "stop") {
+      try {
+        const stopRes = await runComfySetupScript("stop", 65000);
+        if (!stopRes.success) {
+          return res.status(409).json({
+            success: false,
+            error: stopRes.error || "ComfyUI 중지 및 QFN_DQ8 복원에 실패했습니다.",
+            logs: stopRes.logs,
+          });
+        }
+        for (const wf of workflows) {
+          if (!isComfy5090WorkflowId(wf.id)) continue;
+          wf.status = "idle";
+          if (wf.id === id && stopRes.logs) {
+            wf.logs = stopRes.logs;
+          }
+        }
+        saveWorkflows(workflows);
+        return res.status(200).json({
+          success: true,
+          workflow: target,
+          workflows,
+          basaltLoaded: stopRes.basaltLoaded,
+          message: "5090-Comfy 도커를 종료하고 Basalt(QFN_DQ8)를 복원했습니다.",
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          success: false,
+          error: err?.message || "5090-Comfy 복원 스크립트 실행 중 오류가 발생했습니다.",
+        });
+      }
+    }
+
+    const allowedStatuses: Array<WorkstationWorkflow["status"]> = [
+      "idle",
+      "running",
+      "completed",
+      "failed",
+    ];
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ error: "유효하지 않은 status 값입니다." });
+    }
+
+    target.status = status;
+    if (status === "idle") {
+      target.logs = `${target.logs || ""}\n[${new Date().toLocaleTimeString()}] [Control Plane] 상태가 IDLE로 초기화되었습니다.\n`.trimStart();
+    }
+    saveWorkflows(workflows);
+
+    return res.status(200).json({ success: true, workflow: target });
+  }
+
+  if (req.method === "DELETE") {
+    const targetId =
+      typeof req.query.id === "string"
+        ? req.query.id
+        : typeof req.body?.id === "string"
+        ? req.body.id
+        : "";
+    if (!targetId) {
+      return res.status(400).json({ error: "삭제할 워크플로우 ID가 필요합니다." });
+    }
+
+    const workflows = readWorkflows();
+    const next = workflows.filter((w) => w.id !== targetId);
+    if (next.length === workflows.length) {
+      return res.status(404).json({ error: "삭제할 워크플로우를 찾을 수 없습니다." });
+    }
+
+    saveWorkflows(next);
+    return res.status(200).json({ success: true, deletedId: targetId });
   }
 
   return res.status(405).json({ error: "Method not allowed" });

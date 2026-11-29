@@ -6,6 +6,7 @@ import {
   Artifact,
   McpServer,
   NewMcpServerInput,
+  WorkflowNodeTelemetry,
   WorkstationWorkflow,
   ZenaBusEvent,
   WorkspaceCategory,
@@ -269,39 +270,11 @@ export default function ChatWorkspacePage() {
     });
   };
 
-  // 5090 워크스테이션 워크플로우 상태
-  const [workflows, setWorkflows] = useState<WorkstationWorkflow[]>([
-    {
-      id: "wf-finbert",
-      name: "FinBERT 주가 감성분석 & 백테스팅",
-      description: "TradingDataServer 틱데이터와 뉴스 데이터를 결합하여 실시간 매매 시그널 백테스팅을 수행합니다.",
-      dockerImage: "ghcr.io/zenabyss/finbert-backtest:latest",
-      targetGpu: "RTX 5090 (Device 0)",
-      vramUsage: "18.4GB / 32GB",
-      status: "idle",
-      lastRun: "2026-09-26 23:40",
-    },
-    {
-      id: "wf-comfyui",
-      name: "ComfyUI 3D/SDXL 모션 제네레이터",
-      description: "고해상도 캐릭터 일러스트 및 3D 텍스처 맵을 5090 텐서코어로 초고속 배치 렌더링합니다.",
-      dockerImage: "comfyanonymous/comfyui:cu128-5090",
-      targetGpu: "RTX 5090 (Device 0)",
-      vramUsage: "24.1GB / 32GB",
-      status: "idle",
-      lastRun: "2026-09-27 02:15",
-    },
-    {
-      id: "wf-lora",
-      name: "ZENA 페르소나 LoRA 지속 학습",
-      description: "최근 대화 로그와 SQLite 데이터를 기반으로 공대언니 말투 및 지식 베이스를 미세조정합니다.",
-      dockerImage: "unsloth/lora-trainer:5090-opt",
-      targetGpu: "RTX 5090 (Device 0)",
-      status: "idle",
-      lastRun: "2026-09-25 18:00",
-    },
-  ]);
+  // 컴퓨트 노드 워크플로우 실데이터 상태 (/api/workflows 연동)
+  const [workflows, setWorkflows] = useState<WorkstationWorkflow[]>([]);
   const [nodeStatus, setNodeStatus] = useState<"online" | "offline">("offline");
+  const [nodeTelemetry, setNodeTelemetry] = useState<WorkflowNodeTelemetry | null>(null);
+  const [workflowRunnerUrl, setWorkflowRunnerUrl] = useState<string | undefined>(undefined);
 
   // Hermes MCP 서버 허브 상태 (실제 Hermes config.yaml 연동)
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
@@ -503,14 +476,16 @@ export default function ChatWorkspacePage() {
     }
   };
 
-  // 5090 워크플로우 목록 로드
+  // 워크플로우 목록 로드
   const fetchWorkflows = useCallback(async () => {
     try {
       const res = await fetch("/api/workflows");
       if (res.ok) {
         const data = await res.json();
-        if (data.workflows) setWorkflows(data.workflows);
+        if (Array.isArray(data.workflows)) setWorkflows(data.workflows);
         if (data.nodeStatus) setNodeStatus(data.nodeStatus);
+        setNodeTelemetry(data.telemetry || null);
+        if (data.runnerUrl) setWorkflowRunnerUrl(data.runnerUrl);
       }
     } catch (e) {
       console.error("워크플로우 목록 로드 실패:", e);
@@ -555,39 +530,105 @@ export default function ChatWorkspacePage() {
     }
   }, [fetchSessions, syncCurrentSessionId, handleChangeProfileOverride]);
 
-  // 워크플로우 론칭 (5090 Runner API 호출 및 실시간 도커 로그 캔버스 연동)
+  // 워크플로우 론칭 (5090-Comfy-Flux / 5090-Comfy-MiniMax 실전 세팅 & 도커 로그 캔버스·채팅 알림 연동)
   const handleTriggerWorkflow = async (id: string) => {
+    const targetWf = workflows.find((w) => w.id === id);
+    const is5090Comfy = id === "5090-comfy" || id.startsWith("5090-comfy-");
+    const wfLabel = targetWf?.name || "5090-Comfy";
+
     setWorkflows((prev) =>
       prev.map((w) => (w.id === id ? { ...w, status: "running" } : w))
     );
-    pushAvatarTaskNotice("running", "워크플로우 작업 실행 중…");
+    pushAvatarTaskNotice(
+      "running",
+      is5090Comfy
+        ? `${wfLabel} 세팅 중… (QFN 언로드 & ComfyUI 기동)`
+        : `${wfLabel} 실행 중…`
+    );
 
     try {
       const res = await fetch(`/api/workflows/${id}/launch`, { method: "POST" });
-      if (res.ok) {
-        const data = await res.json();
-        const updatedWf: WorkstationWorkflow = data.workflow;
-        setWorkflows((prev) =>
-          prev.map((w) => (w.id === id ? updatedWf : w))
-        );
+      const data = await res.json().catch(() => ({}));
 
-        // 론칭 시 도커 실행 콘솔을 우측 아티팩트 캔버스에 즉시 라이브 렌더링!
+      if (res.ok && data.workflow) {
+        const updatedWf: WorkstationWorkflow = data.workflow;
+        if (Array.isArray(data.workflows)) {
+          setWorkflows(data.workflows);
+        } else {
+          setWorkflows((prev) =>
+            prev.map((w) => (w.id === id ? updatedWf : w))
+          );
+        }
+
+        // 1. 워크플로우에 지정된 LLM 에이전트 모델·프로필 자동 세팅 (5090 VRAM 충돌 방지)
+        if (data.recommendedModel && (selectedModel === "QFN_DQ8" || is5090Comfy)) {
+          handleSelectModel(data.recommendedModel);
+        }
+        if (data.recommendedProfile) {
+          handleChangeProfileOverride(data.recommendedProfile);
+        }
+
+        // 2. 도커/세팅 콘솔을 우측 아티팩트 캔버스에 라이브 렌더링
         const logArt: Artifact = {
           id: `art-log-${id}`,
-          title: `[5090 Console] ${updatedWf.name}`,
+          title: `[Workflow Console] ${updatedWf.name}`,
           type: "code",
           language: "bash",
-          content: updatedWf.logs || "[5090 Node] Task running in background...",
+          content: updatedWf.logs || "[Compute Node] Task running in background...",
           createdAt: new Date().toISOString(),
         };
         setArtifacts((prev) => [logArt, ...prev.filter((a) => a.id !== logArt.id)]);
         setActiveArtifact(logArt);
-        pushAvatarTaskNotice("done", "작업 로그를 캔버스에 열어뒀어!");
+        setIsCanvasOpen(true);
+
+        // 3. 채팅창에 준비 완료 안내 메시지 자동 띄우기 + 아바타 창 동기화
+        if (data.readyMessage) {
+          const readyMsg: Message = {
+            role: "assistant",
+            content: data.readyMessage,
+          };
+          const nextMessages = [...messagesRef.current, readyMsg];
+          setMessages(nextMessages);
+          busRef.current?.postMessage({
+            type: "SYNC_CHAT_LOG",
+            messages: nextMessages,
+            sessionId: currentSessionIdRef.current,
+          } as ZenaBusEvent);
+          pushAvatarTaskNotice("done", `${updatedWf.name} 준비 완료! 이제 채팅창에서 바로 작업해 봐.`);
+        } else {
+          pushAvatarTaskNotice("done", "작업 로그를 캔버스에 열어뒀어!");
+        }
       } else {
-        pushAvatarTaskNotice("error", "워크플로우 실행에 실패했어…");
+        if (data.workflow) {
+          setWorkflows((prev) =>
+            prev.map((w) => (w.id === id ? data.workflow : w))
+          );
+        } else {
+          setWorkflows((prev) =>
+            prev.map((w) => (w.id === id ? { ...w, status: "failed" } : w))
+          );
+        }
+        const errMsg = data?.error || "워크플로우 실행에 실패했어…";
+        if (is5090Comfy) {
+          const failChatMsg: Message = {
+            role: "assistant",
+            content: `❌ **${wfLabel} 세팅 실패:** ${errMsg}`,
+          };
+          const nextMessages = [...messagesRef.current, failChatMsg];
+          setMessages(nextMessages);
+          busRef.current?.postMessage({
+            type: "SYNC_CHAT_LOG",
+            messages: nextMessages,
+            sessionId: currentSessionIdRef.current,
+          } as ZenaBusEvent);
+        }
+        pushAvatarTaskNotice("error", errMsg);
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error("워크플로우 론칭 실패:", e);
+      setWorkflows((prev) =>
+        prev.map((w) => (w.id === id ? { ...w, status: "failed" } : w))
+      );
       pushAvatarTaskNotice("error", "워크플로우 실행에 실패했어…");
     }
   };
@@ -596,18 +637,25 @@ export default function ChatWorkspacePage() {
   const handleViewLogs = (wf: WorkstationWorkflow) => {
     const logArt: Artifact = {
       id: `art-log-${wf.id}`,
-      title: `[5090 Console] ${wf.name}`,
+      title: `[Workflow Console] ${wf.name}`,
       type: "code",
       language: "bash",
-      content: wf.logs || `[${new Date().toLocaleTimeString()}] No active logs for ${wf.name}\nDocker Image: ${wf.dockerImage}\nTarget GPU: ${wf.targetGpu}`,
+      content: wf.logs || `[${new Date().toLocaleTimeString()}] No active logs for ${wf.name}\nDocker Image: ${wf.dockerImage}\nTarget GPU/Node: ${wf.targetGpu}`,
       createdAt: new Date().toISOString(),
     };
     setArtifacts((prev) => [logArt, ...prev.filter((a) => a.id !== logArt.id)]);
     setActiveArtifact(logArt);
+    setIsCanvasOpen(true);
   };
 
   // 새 워크플로우 등록
-  const handleCreateWorkflow = async (data: { name: string; description: string; dockerImage: string; vramUsage: string }) => {
+  const handleCreateWorkflow = async (data: {
+    name: string;
+    description: string;
+    dockerImage: string;
+    targetGpu: string;
+    vramUsage: string;
+  }) => {
     try {
       const res = await fetch("/api/workflows", {
         method: "POST",
@@ -619,6 +667,67 @@ export default function ChatWorkspacePage() {
       }
     } catch (e) {
       console.error("워크플로우 등록 실패:", e);
+    }
+  };
+
+  // 워크플로우 삭제
+  const handleDeleteWorkflow = async (id: string) => {
+    try {
+      const res = await fetch(`/api/workflows?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setWorkflows((prev) => prev.filter((w) => w.id !== id));
+      }
+    } catch (e) {
+      console.error("워크플로우 삭제 실패:", e);
+    }
+  };
+
+  // 워크플로우 상태 초기화 (5090-Comfy 계열은 ComfyUI 종료 및 Basalt QFN_DQ8 복원)
+  const handleResetWorkflowStatus = async (id: string) => {
+    const is5090Comfy = id === "5090-comfy" || id.startsWith("5090-comfy-");
+    if (is5090Comfy) {
+      pushAvatarTaskNotice("running", "5090-Comfy 종료 및 QFN_DQ8 복원 중…");
+    }
+    try {
+      const res = await fetch("/api/workflows", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          is5090Comfy ? { id, status: "idle", action: "stop" } : { id, status: "idle" }
+        ),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (Array.isArray(data.workflows)) {
+          setWorkflows(data.workflows);
+        } else if (data.workflow) {
+          setWorkflows((prev) => prev.map((w) => (w.id === id ? data.workflow : w)));
+        }
+        if (is5090Comfy) {
+          const restoreMsg: Message = {
+            role: "assistant",
+            content:
+              "🔄 **5090-Comfy 도커를 종료하고 5090 Basalt(`QFN_DQ8`) 엔진을 다시 복원했어!**",
+          };
+          const nextMessages = [...messagesRef.current, restoreMsg];
+          setMessages(nextMessages);
+          busRef.current?.postMessage({
+            type: "SYNC_CHAT_LOG",
+            messages: nextMessages,
+            sessionId: currentSessionIdRef.current,
+          } as ZenaBusEvent);
+          pushAvatarTaskNotice("done", "5090 Basalt(QFN_DQ8) 복원 완료!");
+        }
+      } else if (is5090Comfy) {
+        pushAvatarTaskNotice("error", data?.error || "QFN_DQ8 복원에 실패했어…");
+      }
+    } catch (e) {
+      console.error("워크플로우 상태 초기화 실패:", e);
+      if (is5090Comfy) {
+        pushAvatarTaskNotice("error", "QFN_DQ8 복원 요청 중 오류가 발생했어…");
+      }
     }
   };
 
@@ -749,62 +858,96 @@ export default function ChatWorkspacePage() {
 
     const activeSessionId = ensureSessionId();
 
-    // 2. 미들웨어: 노드 구조 최적화 프롬프트 생성
+    // 2. 미들웨어: 추상 워크플로우 모듈 배당 & 노드 구조 최적화 프롬프트 생성
     const optimized = optimizePrompt(cleanPrompt, taskType);
     const isVideo = taskType === "video";
+    const assignedWorkflowId = isVideo ? "5090-comfy-minimax" : "5090-comfy-flux";
+    const assignedWorkflowName = isVideo ? "5090-Comfy-MiniMax" : "5090-Comfy-Flux";
+    const assignedEngine = isVideo ? "minimax_h3" : "flux";
 
     // 3. 접수 알림 메시지 즉각 출력
     const statusMsgContent = isVideo
-      ? `🎬 **[B-Node RTX 5090 직통 렌더팜 가동]**\n자연어 프롬프트를 MiniMax H3 비디오/오디오 노드 구조에 최적화해서 B컴 5090으로 직통 전송했어. 느려터진 LLM 추론은 건너뛰었으니까 잠깐만 기다려봐.\n\n` +
+      ? `🎬 **[${assignedWorkflowName} 직통 모듈 가동]**\n자연어 프롬프트를 MiniMax H3 비디오/오디오 노드 구조에 최적화해서 \`${assignedWorkflowName}\`로 전송했어.\n\n` +
         `* **비주얼 프롬프트**: \`${optimized.visualPrompt}\`\n` +
         `* **오디오 프롬프트**: \`${optimized.audioPrompt}\`\n` +
         `* **규격**: \`${optimized.resolution} (${optimized.aspectRatio}), 약 ${optimized.durationSec}초\`\n\n` +
         `⏳ *5090 텐서코어 렌더링 진행 중... (예상 소요시간: 약 85~95초)*`
-      : `🖼️ **[B-Node RTX 5090 직통 렌더팜 가동]**\n자연어 프롬프트를 MiniMax H3 이미지 노드에 최적화해서 B컴 5090으로 직통 전송했어!\n\n` +
+      : `🖼️ **[${assignedWorkflowName} 직통 모듈 가동]**\n자연어 프롬프트를 FLUX.1-dev 이미지 노드 구조에 최적화해서 \`${assignedWorkflowName}\`로 전송했어!\n\n` +
         `* **프롬프트**: \`${optimized.visualPrompt}\`\n` +
-        `* **해상도/비율**: \`${optimized.resolution} (${optimized.aspectRatio})\`\n\n` +
-        `⏳ *고화질 이미지 렌더링 진행 중... (약 15~20초)*`;
+        `* **비율**: \`${optimized.aspectRatio}\`\n\n` +
+        `⏳ *고화질 이미지 렌더링 진행 중... (약 15~25초)*`;
 
     const statusMsg: Message = { role: "assistant", content: statusMsgContent };
     setMessages([...updatedMessages, statusMsg]);
     setIsStreaming(false);
     pushAvatarTaskNotice(
       "running",
-      isVideo ? "영상과 오디오를 렌더링 중이야…" : "고화질 이미지를 그리는 중이야…"
+      isVideo ? `${assignedWorkflowName}로 영상을 렌더링 중이야…` : `${assignedWorkflowName}로 이미지를 그리는 중이야…`
     );
 
     try {
       const resp = await fetch("/api/generate/direct", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task: optimized }),
+        body: JSON.stringify({
+          workflowId: assignedWorkflowId,
+          engine: assignedEngine,
+          task: optimized,
+        }),
       });
 
       const resData = await resp.json();
 
-      if (!resp.ok || !resData.success) {
-        throw new Error(resData.error || "렌더팜 처리 중 알 수 없는 오류 발생");
+      if (!resp.ok || !resData.success || resData.data?.error) {
+        throw new Error(resData.error || resData.data?.error || "렌더팜 처리 중 알 수 없는 오류 발생");
       }
 
       // 렌더링 완료! 아티팩트 목록 즉시 동기화
       await fetchMediaArtifacts();
 
       const innerData = resData.data || {};
-      const mediaList = innerData.media || [];
+      const mediaList = Array.isArray(innerData.media) ? innerData.media : [];
+      const firstMedia = mediaList[0];
+      const rawElapsed = innerData.elapsed_seconds ?? innerData.execution_time_seconds;
+      const elapsed = typeof rawElapsed === "number" ? `${rawElapsed.toFixed(1)}초` : "완료";
       const promptId = innerData.prompt_id || "N/A";
-      const elapsed = innerData.execution_time_seconds ? `${innerData.execution_time_seconds.toFixed(1)}초` : "완료";
-      const latestFile = mediaList.length > 0 ? mediaList[0].filename : "";
+      const latestFile = firstMedia?.filename || "";
+      const previewUrl = firstMedia?.preview_url || "";
+
+      // Z:\ SMB 마운트 여부와 무관하게 ComfyUI HTTP view URL로 즉시 아티팩트 생성·오픈
+      if (previewUrl) {
+        const directArtifact: Artifact = {
+          id: `media-direct-${promptId}-${latestFile || Date.now()}`,
+          title: latestFile || `${assignedWorkflowName} Output`,
+          type: isVideo ? "video" : "image",
+          category: isVideo ? "video" : "image",
+          content: previewUrl,
+          createdAt: new Date().toISOString(),
+          metadata: {
+            filename: latestFile,
+            comfyViewUrl: previewUrl,
+            smbPath: firstMedia?.local_windows_path,
+            modelUsed: isVideo ? "MiniMax-H3" : "FLUX.1-dev",
+            workflowModule: assignedWorkflowName,
+            prompt: optimized.visualPrompt,
+          },
+        };
+        setArtifacts((prev) => [directArtifact, ...prev.filter((a) => a.id !== directArtifact.id)]);
+        setActiveArtifact(directArtifact);
+        setIsCanvasOpen(true);
+      }
 
       const completedMsgContent = isVideo
-        ? `✨ **[RTX 5090 영상 생성 완료!]**\n기다리느라 수고했어. 최적화된 비주얼과 오디오가 합성된 비디오가 완성됐어!\n\n` +
+        ? `✨ **[${assignedWorkflowName} 영상 생성 완료!]**\n기다리느라 수고했어. 최적화된 비주얼과 오디오가 합성된 비디오가 완성됐어!\n\n` +
           `* **파일명**: \`${latestFile || "H3_video.mp4"}\`\n` +
           `* **소요 시간**: \`${elapsed}\`\n` +
           `* **Prompt ID**: \`${promptId}\`\n\n` +
-          `👉 *우측 아티팩트 캔버스에서 재생하거나 [📂 Z: 열기]로 원본을 확인할 수 있어.*`
-        : `✨ **[RTX 5090 이미지 생성 완료!]**\n요청한 이미지 렌더링이 완료됐어. 우측 아티팩트 캔버스를 확인해 봐!\n\n` +
-          `* **파일명**: \`${latestFile || "H3_image.png"}\`\n` +
-          `* **소요 시간**: \`${elapsed}\`\n\n` +
-          `👉 *우측 캔버스에서 고화질로 확인할 수 있어.*`;
+          (previewUrl ? `👉 [🎬 영상 바로 보기](${previewUrl}) · 우측 아티팩트 캔버스에서도 재생할 수 있어.` : `👉 *우측 아티팩트 캔버스에서 재생할 수 있어.*`)
+        : `✨ **[${assignedWorkflowName} 이미지 생성 완료!]**\n요청한 이미지 렌더링이 완료됐어. 우측 아티팩트 캔버스를 확인해 봐!\n\n` +
+          (previewUrl ? `![${latestFile || "생성 이미지"}](${previewUrl})\n\n` : "") +
+          `* **파일명**: \`${latestFile || "FLUX_image.png"}\`\n` +
+          `* **소요 시간**: \`${elapsed}\`\n` +
+          `* **Prompt ID**: \`${promptId}\``;
 
       const finalAssistantMsg: Message = { role: "assistant", content: completedMsgContent };
       const allMessages = [...updatedMessages, finalAssistantMsg];
@@ -826,19 +969,21 @@ export default function ChatWorkspacePage() {
       });
       fetchSessions();
 
-      // 우측 아티팩트 캔버스 자동 오픈 및 방금 생성된 아티팩트 선택
+      // 우측 아티팩트 캔버스 자동 오픈 (previewUrl 직접 아티팩트가 없을 때만 Z:\ 미디어 첫 항목으로 폴백)
       setIsCanvasOpen(true);
-      setTimeout(async () => {
-        try {
-          const mResp = await fetch("/api/artifacts/media");
-          if (mResp.ok) {
-            const mData = await mResp.json();
-            if (mData.artifacts && mData.artifacts.length > 0) {
-              setActiveArtifact(mData.artifacts[0]);
+      if (!previewUrl) {
+        setTimeout(async () => {
+          try {
+            const mResp = await fetch("/api/artifacts/media");
+            if (mResp.ok) {
+              const mData = await mResp.json();
+              if (mData.artifacts && mData.artifacts.length > 0) {
+                setActiveArtifact(mData.artifacts[0]);
+              }
             }
-          }
-        } catch (_) {}
-      }, 500);
+          } catch (_) {}
+        }, 500);
+      }
     } catch (err: any) {
       console.error("[Fast-Path] 직접 생성 실패:", err);
       pushAvatarTaskNotice(
@@ -847,7 +992,7 @@ export default function ChatWorkspacePage() {
       );
       const errorMsg: Message = {
         role: "assistant",
-        content: `❌ **[렌더링 실패]** B-Node 5090 처리 중 문제가 발생했어: ${err.message}\n(ComfyUI 상태나 B컴 네트워크 연결을 확인해 봐)`,
+        content: `❌ **[렌더링 실패]** 5090-Comfy 처리 중 문제가 발생했어: ${err.message}\n(ComfyUI 상태나 네트워크 연결을 확인해 봐)`,
       };
       setMessages([...updatedMessages, errorMsg]);
     }
@@ -1373,7 +1518,7 @@ export default function ChatWorkspacePage() {
             {/* 아티팩트 전용 모드가 아닐 때만 좌측 메뉴와 대화창/워크스페이스 렌더링 */}
             {!isCanvasOnly && (
               <>
-                {/* 1. 좌측 사이드바 레일 & 6대 탭 (대화기록, LLM모델, 5090워크플로우, MCP서버, 아티팩트, 워크스페이스) */}
+                {/* 1. 좌측 사이드바 레일 & 6대 탭 (대화기록, LLM모델, 워크플로우, MCP서버, 아티팩트, 워크스페이스) */}
                 <SidebarRail
                   currentTab={currentTab}
                   onChangeTab={setCurrentTab}
@@ -1392,8 +1537,13 @@ export default function ChatWorkspacePage() {
                   workflows={workflows}
                   onTriggerWorkflow={handleTriggerWorkflow}
                   nodeStatus={nodeStatus}
+                  nodeTelemetry={nodeTelemetry}
+                  runnerUrl={workflowRunnerUrl}
+                  onRefreshWorkflows={fetchWorkflows}
                   onViewLogs={handleViewLogs}
                   onCreateWorkflow={handleCreateWorkflow}
+                  onDeleteWorkflow={handleDeleteWorkflow}
+                  onResetWorkflowStatus={handleResetWorkflowStatus}
                   mcpServers={mcpServers}
                   mcpLoading={mcpLoading}
                   mcpNeedsReload={mcpNeedsReload}
