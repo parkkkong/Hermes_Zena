@@ -1,5 +1,8 @@
 import { Message } from "../messages/messages";
 import { buildUrl } from "../../utils/buildUrl";
+import { HermesProfileId, HermesProfileOverride } from "@/types/workspace";
+
+export type { HermesProfileId, HermesProfileOverride };
 
 const FAST_LOCAL_EXACT_MODELS = new Set(["gemma", "qwen", "coder", "qfn_dq8"]);
 const FAST_LOCAL_KEYWORDS = ["lmstudio/", "gemma-4", "qwen3", "basalt"];
@@ -11,14 +14,25 @@ export function isFastLocalModel(model: string = ""): boolean {
   return FAST_LOCAL_KEYWORDS.some((kw) => normalized.includes(kw));
 }
 
-export function getHermesProfileForModel(model: string = ""): "zena-fast" | "zena" {
+export function getHermesProfileForModel(
+  model: string = "",
+  override: HermesProfileOverride = "auto"
+): HermesProfileId {
+  if (override === "zena" || override === "zena-fast") {
+    return override;
+  }
   return isFastLocalModel(model) ? "zena-fast" : "zena";
 }
 
-export async function getChatResponse(messages: Message[], apiKey: string, model: string = "solar") {
+export async function getChatResponse(
+  messages: Message[],
+  apiKey: string,
+  model: string = "solar",
+  profileOverride: HermesProfileOverride = "auto"
+) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 60000);
-  const profile = getHermesProfileForModel(model);
+  const profile = getHermesProfileForModel(model, profileOverride);
   const endpoint = buildUrl(`/hermes/${profile}/v1/chat/completions`);
   const temperature = isFastLocalModel(model) ? 0.25 : 0.4;
 
@@ -56,10 +70,11 @@ export async function getChatResponseStream(
   model: string = "solar",
   signal?: AbortSignal,
   onMeta?: (meta: { usage?: any; stats?: any; timings?: any }) => void,
-  onTpsUpdate?: (tps: number) => void
+  onTpsUpdate?: (tps: number) => void,
+  profileOverride: HermesProfileOverride = "auto"
 ) {
   const requestStartTime = performance.now();
-  const profile = getHermesProfileForModel(model);
+  const profile = getHermesProfileForModel(model, profileOverride);
   const endpoint = buildUrl(`/hermes/${profile}/v1/chat/completions`);
   const temperature = isFastLocalModel(model) ? 0.25 : 0.4;
   const res = await fetch(endpoint, {

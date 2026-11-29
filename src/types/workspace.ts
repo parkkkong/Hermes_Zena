@@ -208,6 +208,21 @@ export type WorkstationWorkflow = {
   logs?: string;
 };
 
+export type HermesProfileId = "zena" | "zena-fast";
+export type HermesProfileOverride = "auto" | HermesProfileId;
+
+export type HermesProfileSummary = {
+  id: HermesProfileId;
+  label: string;
+  toolsets: string[];
+  memoryEnabled: boolean;
+  maxTurns: number;
+  reasoningEffort: string;
+  mcpIds: string[];
+};
+
+export type HermesProfilesMap = Record<HermesProfileId, HermesProfileSummary>;
+
 export type ZenaBusEvent =
   | { type: "REQ_SNAPSHOT" }
   | { 
@@ -216,6 +231,7 @@ export type ZenaBusEvent =
         sessionId?: string | null; 
         messages: Message[]; 
         selectedModel: string;
+        profileOverride?: HermesProfileOverride;
         currentArtifact?: Artifact;
         isTtsEnabled?: boolean;
         tps?: number | null;
@@ -225,6 +241,7 @@ export type ZenaBusEvent =
       type: "USER_SEND_MESSAGE"; 
       text: string; 
       model?: string; 
+      profileOverride?: HermesProfileOverride;
       messages?: Message[];
       sessionId?: string | null;
     }
@@ -242,6 +259,8 @@ export type ZenaBusEvent =
   | { type: "ARTIFACT_OPEN"; payload: Artifact }
   | { type: "ARTIFACT_CLOSE" }
   | { type: "MODEL_CHANGED"; model: string }
+  | { type: "PROFILE_OVERRIDE_CHANGED"; override: HermesProfileOverride }
   | { type: "TPS_UPDATE"; tps: number | null }
   | { type: "SPEECH_STYLE_CHANGED"; speechStyle: "tsundere" | "cute" | "queen" }
-  | { type: "THEME_MODE_CHANGED"; themeMode: string };
+  | { type: "THEME_MODE_CHANGED"; themeMode: string }
+  | { type: "VRM_UPDATED"; updatedAt: number };

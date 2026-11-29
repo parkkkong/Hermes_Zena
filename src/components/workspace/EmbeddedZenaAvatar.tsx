@@ -6,6 +6,55 @@ import { SpeechStyle } from "@/utils/themeSettings";
 
 // 모듈 레벨 메모리 캐시 URL (탭 간 이동 시 24MB 재로딩 0초 단축)
 let cachedVrmUrl: string | null = null;
+let cachedVrmIsObjectUrl = false;
+
+function invalidateCachedVrmUrl() {
+  if (cachedVrmIsObjectUrl && cachedVrmUrl) {
+    try {
+      window.URL.revokeObjectURL(cachedVrmUrl);
+    } catch (_) {}
+  }
+  cachedVrmUrl = null;
+  cachedVrmIsObjectUrl = false;
+}
+
+async function loadCurrentVrm(
+  runtime: DshAvatarRuntime,
+  forceReload = false,
+  isCancelled?: () => boolean
+) {
+  if (!forceReload && cachedVrmUrl) {
+    await runtime.loadVrm(cachedVrmUrl);
+    return;
+  }
+
+  try {
+    const savedVrm = await VrmDb.loadVrm();
+    if (isCancelled?.()) return;
+
+    if (savedVrm && savedVrm.size > 0) {
+      invalidateCachedVrmUrl();
+      const url = window.URL.createObjectURL(savedVrm);
+      cachedVrmUrl = url;
+      cachedVrmIsObjectUrl = true;
+      await runtime.loadVrm(url);
+      return;
+    }
+  } catch (e) {
+    console.warn("[DshAvatar] IndexedDB VRM 로드 실패, custom.vrm 시도:", e);
+  }
+
+  if (isCancelled?.()) return;
+  invalidateCachedVrmUrl();
+  const defaultUrl = buildUrl("/custom.vrm");
+  cachedVrmUrl = defaultUrl;
+  cachedVrmIsObjectUrl = false;
+  try {
+    await runtime.loadVrm(defaultUrl);
+  } catch (e) {
+    console.warn("[DshAvatar] custom.vrm 로드 실패:", e);
+  }
+}
 
 export type AvatarTaskNotice = {
   id: number;
@@ -50,36 +99,7 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
 
     (async () => {
       try {
-        if (cachedVrmUrl) {
-          await runtime.loadVrm(cachedVrmUrl);
-          if (!cancelled) setIsLoaded(true);
-          return;
-        }
-
-        // IndexedDB 조회가 350ms 내에 안 끝나면 즉시 custom.vrm으로 직행 (15초 프리징 방지)
-        const savedVrm = await Promise.race([
-          VrmDb.loadVrm(),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 350)),
-        ]);
-
-        if (cancelled) return;
-
-        if (savedVrm && savedVrm.size > 0) {
-          const url = window.URL.createObjectURL(savedVrm);
-          cachedVrmUrl = url;
-          await runtime.loadVrm(url);
-        } else {
-          const defaultUrl = buildUrl("/custom.vrm");
-          cachedVrmUrl = defaultUrl;
-          await runtime.loadVrm(defaultUrl);
-        }
-      } catch (e) {
-        console.warn("[DshAvatar] Custom VRM 로드 실패, custom.vrm 시도:", e);
-        if (!cancelled) {
-          const fallbackUrl = buildUrl("/custom.vrm");
-          cachedVrmUrl = fallbackUrl;
-          await runtime.loadVrm(fallbackUrl);
-        }
+        await loadCurrentVrm(runtime, false, () => cancelled);
       } finally {
         if (!cancelled) setIsLoaded(true);
       }
@@ -160,6 +180,10 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
         const interval =
           localStorage.getItem("zena_smalltalk_interval") === "rare" ? "rare" : "frequent";
         runtimeRef.current?.configureSmalltalk(enabled, interval);
+      } else if (e.key === "zena_vrm_updated_at" && runtimeRef.current) {
+        invalidateCachedVrmUrl();
+        setIsLoaded(false);
+        loadCurrentVrm(runtimeRef.current, true).finally(() => setIsLoaded(true));
       }
     };
     window.addEventListener("storage", handleStorage);
@@ -171,6 +195,10 @@ export const EmbeddedZenaAvatar: React.FC<Props> = ({
         const data = event.data;
         if (data?.type === "SET_SMALLTALK") {
           runtimeRef.current?.configureSmalltalk(data.enabled, data.interval);
+        } else if (data?.type === "VRM_UPDATED" && runtimeRef.current) {
+          invalidateCachedVrmUrl();
+          setIsLoaded(false);
+          loadCurrentVrm(runtimeRef.current, true).finally(() => setIsLoaded(true));
         }
       };
     }

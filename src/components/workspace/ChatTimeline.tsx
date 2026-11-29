@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Message } from "@/features/messages/messages";
-import { Artifact } from "@/types/workspace";
+import { Artifact, HermesProfileId } from "@/types/workspace";
 import { cleanDisplayMessage } from "@/utils/textSanitizer";
 import {
   IconArrowUp,
@@ -364,6 +364,8 @@ type Props = {
   models?: Array<{ id: string; name: string; root?: string; description?: string }>;
   selectedModel?: string;
   onSelectModel?: (modelId: string) => void;
+  activeProfile?: HermesProfileId;
+  isProfileOverridden?: boolean;
 };
 
 export const ChatTimeline = ({
@@ -381,6 +383,8 @@ export const ChatTimeline = ({
   models = [],
   selectedModel = "solar",
   onSelectModel,
+  activeProfile,
+  isProfileOverridden = false,
 }: Props) => {
   const [inputText, setInputText] = useState("");
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
@@ -724,9 +728,42 @@ export const ChatTimeline = ({
               <span>{tps.toFixed(1)} tok/s</span>
             </span>
           )}
-          <span className="inline-flex items-center gap-[5px] h-[26px] px-[10px] rounded-[9999px] border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[11px] font-mono text-[var(--dsh-text-muted)]">
+          <span
+            className="inline-flex items-center gap-[5px] h-[26px] px-[10px] rounded-[9999px] border text-[11px] font-mono"
+            style={
+              isProfileOverridden
+                ? {
+                    backgroundColor: "rgba(245, 158, 11, 0.16)",
+                    borderColor: "rgba(251, 191, 36, 0.45)",
+                    color: "#fbbf24",
+                  }
+                : activeProfile === "zena-fast"
+                ? {
+                    backgroundColor: "rgba(16, 185, 129, 0.14)",
+                    borderColor: "rgba(52, 211, 153, 0.42)",
+                    color: "#34d399",
+                  }
+                : activeProfile === "zena"
+                ? {
+                    backgroundColor: "rgba(139, 92, 246, 0.14)",
+                    borderColor: "rgba(167, 139, 250, 0.42)",
+                    color: "#a78bfa",
+                  }
+                : {
+                    backgroundColor: "var(--dsh-surface-subtle)",
+                    borderColor: "var(--dsh-border-subtle)",
+                    color: "var(--dsh-text-muted)",
+                  }
+            }
+          >
             <IconCpu size={12} />
-            <span>Hermes Engine</span>
+            <span>
+              {activeProfile === "zena-fast"
+                ? `⚡ zena-fast${isProfileOverridden ? " · 수동" : ""}`
+                : activeProfile === "zena"
+                ? `🚀 zena${isProfileOverridden ? " · 수동" : ""}`
+                : "Hermes Engine"}
+            </span>
           </span>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { Configuration, OpenAIApi } from "openai";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getHermesProfileForModel, isFastLocalModel } from "@/features/chat/openAiChat";
+import { HermesProfileOverride } from "@/types/workspace";
 
 type Data = {
   message: string;
@@ -23,7 +24,8 @@ export default async function handler(
   const isLmStudio = apiKey === "zena-local-api-key-2026" || apiKey === "zena-local-key" || apiKey === "lm-studio";
 
   const model = req.body.model || "solar";
-  const profile = getHermesProfileForModel(model);
+  const profileOverride = req.body.profileOverride as HermesProfileOverride | undefined;
+  const profile = getHermesProfileForModel(model, profileOverride || "auto");
   const LOCAL_LM_SERVER = `http://localhost:8643/p/${profile}/v1`;
 
   const configuration = new Configuration({

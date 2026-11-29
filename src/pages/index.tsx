@@ -17,7 +17,7 @@ import { GitHubLink } from "@/components/githubLink";
 import { Meta } from "@/components/meta";
 import { AssistantText } from "@/components/assistantText";
 import { VrmDb } from "@/utils/vrmDb";
-import { ZenaBusEvent, Artifact } from "@/types/workspace";
+import { ZenaBusEvent, Artifact, HermesProfileOverride } from "@/types/workspace";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
@@ -627,6 +627,7 @@ export default function Home() {
   const chatLogRef = useRef<Message[]>([]);
   const currentSessionIdRef = useRef<string | undefined>(undefined);
   const currentArtifactRef = useRef<Artifact | null>(null);
+  const profileOverrideRef = useRef<HermesProfileOverride>("auto");
 
   const setActiveSessionId = useCallback((id: string | null | undefined) => {
     const normalized = id && id.trim() ? id : undefined;
@@ -654,7 +655,7 @@ export default function Home() {
   useEffect(() => {
     chatLogRef.current = chatLog;
   }, [chatLog]);
-  const handleSendChatRef = useRef<((text: string, overrideMessages?: Message[]) => Promise<void>) | null>(null);
+  const handleSendChatRef = useRef<((text: string, overrideMessages?: Message[], overrideProfile?: HermesProfileOverride) => Promise<void>) | null>(null);
   const hasPreloadedInitialModelRef = useRef<boolean>(false);
 
   // LM Studio 모델 사전 로드 및 '시작' 트리거 시스템 프롬프트 캐시 적재 (워밍업)
@@ -1035,7 +1036,7 @@ export default function Home() {
    * アシスタントとの会話を行う
    */
   const handleSendChat = useCallback(
-    async (text: string, overrideMessages?: Message[]) => {
+    async (text: string, overrideMessages?: Message[], overrideProfile?: HermesProfileOverride) => {
       const validKey = openAiKey || "zena-local-api-key-2026";
       const cleanText = text ? text.trim() : "";
       setIsSmalltalk(false);
@@ -1436,7 +1437,8 @@ export default function Home() {
             type: "TPS_UPDATE",
             tps: tps,
           } as ZenaBusEvent);
-        }
+        },
+        overrideProfile ?? profileOverrideRef.current
       ).catch(
         (e) => {
           if (e?.name !== "AbortError") console.error(e);
@@ -1974,6 +1976,7 @@ export default function Home() {
               sessionId: currentSessionIdRef.current || null,
               messages: chatLogRef.current.length > 0 ? chatLogRef.current : chatLog,
               selectedModel,
+              profileOverride: profileOverrideRef.current,
               currentArtifact: currentArtifactRef.current || undefined,
               isTtsEnabled,
               tps: currentTpsRef.current,
@@ -1985,6 +1988,9 @@ export default function Home() {
           if (data.model && data.model !== selectedModel) {
             setSelectedModel(data.model);
           }
+          if (data.profileOverride !== undefined) {
+            profileOverrideRef.current = data.profileOverride;
+          }
           if (data.sessionId !== undefined) {
             setActiveSessionId(data.sessionId ?? null);
           }
@@ -1993,13 +1999,18 @@ export default function Home() {
             chatLogRef.current = data.messages;
           }
           if (handleSendChatRef.current) {
-            handleSendChatRef.current(data.text, data.messages);
+            handleSendChatRef.current(data.text, data.messages, data.profileOverride);
           }
           break;
 
         case "MODEL_CHANGED":
           setSelectedModel(data.model);
+          profileOverrideRef.current = "auto";
           preloadAndWarmupModel(data.model);
+          break;
+
+        case "PROFILE_OVERRIDE_CHANGED":
+          profileOverrideRef.current = data.override;
           break;
 
         case "SYNC_CHAT_LOG":

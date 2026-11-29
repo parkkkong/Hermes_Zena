@@ -1,7 +1,17 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import Head from "next/head";
 import { Message } from "@/features/messages/messages";
-import { WorkspaceTab, Artifact, McpServer, NewMcpServerInput, WorkstationWorkflow, ZenaBusEvent, WorkspaceCategory } from "@/types/workspace";
+import {
+  WorkspaceTab,
+  Artifact,
+  McpServer,
+  NewMcpServerInput,
+  WorkstationWorkflow,
+  ZenaBusEvent,
+  WorkspaceCategory,
+  HermesProfileOverride,
+  HermesProfilesMap,
+} from "@/types/workspace";
 import { SidebarRail, SIDEBAR_RAIL_WIDTH } from "@/components/workspace/SidebarRail";
 import { ChatTimeline } from "@/components/workspace/ChatTimeline";
 import { ArtifactCanvas } from "@/components/workspace/ArtifactCanvas";
@@ -12,7 +22,7 @@ import { GlobalSettingsModal } from "@/components/workspace/GlobalSettingsModal"
 import { WorkspaceBuilderModal } from "@/components/workspace/WorkspaceBuilderModal";
 import { loadGlobalSettings, applyThemeColor, applyThemeMode, saveGlobalSettings, GlobalSettings, ThemeMode, SpeechStyle } from "@/utils/themeSettings";
 import { loadCustomWorkspacesFromStorage } from "@/utils/workspaceStorage";
-import { getChatResponseStream } from "@/features/chat/openAiChat";
+import { getChatResponseStream, getHermesProfileForModel } from "@/features/chat/openAiChat";
 import { buildCurrentTimePromptBlock } from "@/features/constants/systemPromptConstants";
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
@@ -23,6 +33,27 @@ import { detectGenerationTrigger, optimizePrompt } from "@/utils/promptOptimizer
 
 
 const CURRENT_SESSION_STORAGE_KEY = "zena_current_session_id";
+
+const DEFAULT_HERMES_PROFILES: HermesProfilesMap = {
+  zena: {
+    id: "zena",
+    label: "풀 스펙 (zena)",
+    toolsets: ["web", "memory", "terminal"],
+    memoryEnabled: true,
+    maxTurns: 12,
+    reasoningEffort: "low",
+    mcpIds: [],
+  },
+  "zena-fast": {
+    id: "zena-fast",
+    label: "고속 로컬 (zena-fast)",
+    toolsets: ["web"],
+    memoryEnabled: false,
+    maxTurns: 6,
+    reasoningEffort: "none",
+    mcpIds: [],
+  },
+};
 
 export default function ChatWorkspacePage() {
   const [currentTab, setCurrentTab] = useState<WorkspaceTab>("chat");
@@ -204,6 +235,9 @@ export default function ChatWorkspacePage() {
 
   const handleSelectModel = (model: string) => {
     setSelectedModel(model);
+    if (profileOverride !== "auto") {
+      handleChangeProfileOverride("auto");
+    }
     fetch("/api/models/preload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -271,10 +305,20 @@ export default function ChatWorkspacePage() {
 
   // Hermes MCP 서버 허브 상태 (실제 Hermes config.yaml 연동)
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
+  const [hermesProfiles, setHermesProfiles] = useState<HermesProfilesMap>(DEFAULT_HERMES_PROFILES);
+  const [profileOverride, setProfileOverride] = useState<HermesProfileOverride>("auto");
   const [mcpLoading, setMcpLoading] = useState(false);
   const [mcpNeedsReload, setMcpNeedsReload] = useState(false);
   const [mcpReloading, setMcpReloading] = useState(false);
   const [mcpBusyServerId, setMcpBusyServerId] = useState<string | null>(null);
+
+  const handleChangeProfileOverride = useCallback((next: HermesProfileOverride) => {
+    setProfileOverride(next);
+    busRef.current?.postMessage({
+      type: "PROFILE_OVERRIDE_CHANGED",
+      override: next,
+    } as ZenaBusEvent);
+  }, []);
 
   // 아티팩트 상태
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
@@ -483,6 +527,7 @@ export default function ChatWorkspacePage() {
     syncCurrentSessionId(null);
     setStreamingText("");
     setActiveArtifact(null);
+    handleChangeProfileOverride("auto");
 
     busRef.current?.postMessage({
       type: "SYNC_CHAT_LOG",
@@ -508,7 +553,7 @@ export default function ChatWorkspacePage() {
         .then(() => fetchSessions())
         .catch((e) => console.error("새 대화 백그라운드 세션 보관 실패:", e));
     }
-  }, [fetchSessions, syncCurrentSessionId]);
+  }, [fetchSessions, syncCurrentSessionId, handleChangeProfileOverride]);
 
   // 워크플로우 론칭 (5090 Runner API 호출 및 실시간 도커 로그 캔버스 연동)
   const handleTriggerWorkflow = async (id: string) => {
@@ -587,6 +632,9 @@ export default function ChatWorkspacePage() {
         if (Array.isArray(data.servers)) {
           setMcpServers(data.servers);
         }
+        if (data.profiles) {
+          setHermesProfiles(data.profiles);
+        }
       }
     } catch (e) {
       console.error("MCP 목록 로드 실패:", e);
@@ -611,6 +659,7 @@ export default function ChatWorkspacePage() {
       const data = await res.json();
       if (res.ok && Array.isArray(data.servers)) {
         setMcpServers(data.servers);
+        if (data.profiles) setHermesProfiles(data.profiles);
         if (data.needsReload) setMcpNeedsReload(true);
       } else {
         console.error("MCP 프로필 토글 실패:", data?.error);
@@ -636,6 +685,9 @@ export default function ChatWorkspacePage() {
     if (Array.isArray(data.servers)) {
       setMcpServers(data.servers);
     }
+    if (data.profiles) {
+      setHermesProfiles(data.profiles);
+    }
     if (data.needsReload) setMcpNeedsReload(true);
   };
 
@@ -651,6 +703,7 @@ export default function ChatWorkspacePage() {
       const data = await res.json();
       if (res.ok && Array.isArray(data.servers)) {
         setMcpServers(data.servers);
+        if (data.profiles) setHermesProfiles(data.profiles);
         if (data.needsReload) setMcpNeedsReload(true);
       }
     } catch (e) {
@@ -673,6 +726,7 @@ export default function ChatWorkspacePage() {
       const data = await res.json();
       if (res.ok) {
         if (Array.isArray(data.servers)) setMcpServers(data.servers);
+        if (data.profiles) setHermesProfiles(data.profiles);
         setMcpNeedsReload(false);
         pushAvatarTaskNotice("done", "MCP 변경사항이 게이트웨이에 반영됐어!");
       } else {
@@ -848,6 +902,7 @@ export default function ChatWorkspacePage() {
         type: "USER_SEND_MESSAGE",
         text: text,
         model: selectedModel,
+        profileOverride,
         messages: updatedMessages,
         sessionId: activeSessionId,
       } as ZenaBusEvent);
@@ -883,7 +938,8 @@ export default function ChatWorkspacePage() {
         undefined,
         (tps) => {
           setCurrentTps(tps);
-        }
+        },
+        profileOverride
       );
 
       const reader = stream.getReader();
@@ -1119,6 +1175,9 @@ export default function ChatWorkspacePage() {
               if (data.payload.selectedModel) {
                 setSelectedModel(data.payload.selectedModel);
               }
+              if (data.payload.profileOverride) {
+                setProfileOverride(data.payload.profileOverride);
+              }
               if (data.payload.currentArtifact) {
                 const art = data.payload.currentArtifact;
                 setActiveArtifact(art);
@@ -1208,6 +1267,10 @@ export default function ChatWorkspacePage() {
               setSelectedModel(data.model);
               break;
 
+            case "PROFILE_OVERRIDE_CHANGED":
+              setProfileOverride(data.override);
+              break;
+
             case "TPS_UPDATE":
               setCurrentTps(data.tps);
               break;
@@ -1230,6 +1293,11 @@ export default function ChatWorkspacePage() {
         window.removeEventListener("storage", checkAutoOpenArtifact);
       };
     }, [fetchSessions, fetchWorkflows, fetchMcpServers, fetchMediaArtifacts, checkAutoOpenArtifact, pushAvatarTaskNotice, syncCurrentSessionId]);
+
+    const defaultProfile = getHermesProfileForModel(selectedModel);
+    const effectiveProfile = getHermesProfileForModel(selectedModel, profileOverride);
+    const isProfileOverridden =
+      profileOverride !== "auto" && profileOverride !== defaultProfile;
 
     return (
       <>
@@ -1274,6 +1342,19 @@ export default function ChatWorkspacePage() {
                 : sessions.find((s) => s.id === currentSessionId)?.title || ""
             }
             selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
+            selectedModel={selectedModel}
+            mcpServers={mcpServers}
+            hermesProfiles={hermesProfiles}
+            profileOverride={profileOverride}
+            onChangeProfileOverride={handleChangeProfileOverride}
+            onOpenMcpTab={() => {
+              setCurrentTab("mcp");
+              setIsSidebarCollapsed(false);
+            }}
+            onOpenModelsTab={() => {
+              setCurrentTab("models");
+              setIsSidebarCollapsed(false);
+            }}
             isBodySynced={isBodySynced}
             sidebarWidth={sidebarWidth}
             canvasWidth={canvasWidth}
@@ -1305,6 +1386,9 @@ export default function ChatWorkspacePage() {
                   models={models}
                   selectedModel={selectedModel}
                   onSelectModel={handleSelectModel}
+                  hermesProfiles={hermesProfiles}
+                  profileOverride={profileOverride}
+                  onChangeProfileOverride={handleChangeProfileOverride}
                   workflows={workflows}
                   onTriggerWorkflow={handleTriggerWorkflow}
                   nodeStatus={nodeStatus}
@@ -1367,6 +1451,8 @@ export default function ChatWorkspacePage() {
                     selectedModel={selectedModel}
                     onSelectModel={handleSelectModel}
                     selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
+                    activeProfile={effectiveProfile}
+                    isProfileOverridden={isProfileOverridden}
                     isBodySynced={isBodySynced}
                     isTtsEnabled={isTtsEnabled}
                     onToggleTts={handleToggleTts}

@@ -20,6 +20,21 @@ export class VrmDb {
     });
   }
 
+  private static notifyVrmUpdated(): void {
+    if (typeof window === "undefined") return;
+    const updatedAt = Date.now();
+    try {
+      window.localStorage.setItem("zena_vrm_updated_at", String(updatedAt));
+    } catch (_) {}
+    if ("BroadcastChannel" in window) {
+      try {
+        const ch = new BroadcastChannel("zena_agent_bus");
+        ch.postMessage({ type: "VRM_UPDATED", updatedAt });
+        ch.close();
+      } catch (_) {}
+    }
+  }
+
   /**
    * VRM 모델 파일(Blob)을 저장합니다.
    */
@@ -29,7 +44,10 @@ export class VrmDb {
       const transaction = db.transaction(this.STORE_NAME, "readwrite");
       const store = transaction.objectStore(this.STORE_NAME);
       const request = store.put(blob, this.KEY);
-      request.onsuccess = () => resolve();
+      request.onsuccess = () => {
+        this.notifyVrmUpdated();
+        resolve();
+      };
       request.onerror = () => reject(request.error);
     });
   }
@@ -57,7 +75,10 @@ export class VrmDb {
       const transaction = db.transaction(this.STORE_NAME, "readwrite");
       const store = transaction.objectStore(this.STORE_NAME);
       const request = store.delete(this.KEY);
-      request.onsuccess = () => resolve();
+      request.onsuccess = () => {
+        this.notifyVrmUpdated();
+        resolve();
+      };
       request.onerror = () => reject(request.error);
     });
   }

@@ -137,7 +137,10 @@ export default async function handler(
   if (req.method === "GET") {
     try {
       const data = await runMcpManager({ action: "list" });
-      return res.status(200).json({ servers: data.servers || [] });
+      return res.status(200).json({
+        servers: data.servers || [],
+        profiles: data.profiles || null,
+      });
     } catch (error: any) {
       console.error("[/api/mcp GET] error:", error);
       return res.status(500).json({ error: error?.message || "MCP 목록 조회 실패" });
@@ -162,6 +165,7 @@ export default async function handler(
           ok: true,
           reloaded: true,
           servers: data.servers || [],
+          profiles: data.profiles || null,
         });
       } catch (error: any) {
         console.error("[/api/mcp reload] error:", error);

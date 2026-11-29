@@ -215,8 +215,53 @@ def find_server_definition(server_id: str) -> Dict[str, Any] | None:
     return None
 
 
+def build_profile_summary(cfg: Dict[str, Any], profile_id: str) -> Dict[str, Any]:
+    platform_toolsets = cfg.get("platform_toolsets") or {}
+    raw_toolsets = platform_toolsets.get("api_server") if isinstance(platform_toolsets, dict) else []
+    toolsets = [str(t) for t in raw_toolsets] if isinstance(raw_toolsets, list) else []
+
+    memory_cfg = cfg.get("memory") or {}
+    memory_enabled = bool(memory_cfg.get("memory_enabled", False)) if isinstance(memory_cfg, dict) else False
+
+    agent_cfg = cfg.get("agent") or {}
+    default_turns = 12 if profile_id == "zena" else 6
+    default_effort = "low" if profile_id == "zena" else "none"
+    max_turns_raw = agent_cfg.get("max_turns", default_turns) if isinstance(agent_cfg, dict) else default_turns
+    try:
+        max_turns = int(max_turns_raw)
+    except (TypeError, ValueError):
+        max_turns = default_turns
+    reasoning_effort = str(
+        (agent_cfg.get("reasoning_effort", default_effort) if isinstance(agent_cfg, dict) else default_effort) or default_effort
+    )
+
+    mcps = get_mcp_dict(cfg)
+    mcp_ids = [
+        sid
+        for sid, entry in mcps.items()
+        if entry.get("enabled", True) is not False
+    ]
+
+    return {
+        "id": profile_id,
+        "label": "풀 스펙 (zena)" if profile_id == "zena" else "고속 로컬 (zena-fast)",
+        "toolsets": toolsets,
+        "memoryEnabled": memory_enabled,
+        "maxTurns": max_turns,
+        "reasoningEffort": reasoning_effort,
+        "mcpIds": mcp_ids,
+    }
+
+
+def build_profiles_map() -> Dict[str, Dict[str, Any]]:
+    return {
+        "zena": build_profile_summary(load_yaml(ZENA_CFG), "zena"),
+        "zena-fast": build_profile_summary(load_yaml(FAST_CFG), "zena-fast"),
+    }
+
+
 def action_list(_payload: Dict[str, Any]) -> Dict[str, Any]:
-    return {"ok": True, "servers": build_server_list()}
+    return {"ok": True, "servers": build_server_list(), "profiles": build_profiles_map()}
 
 
 def action_toggle(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -259,7 +304,12 @@ def action_toggle(payload: Dict[str, Any]) -> Dict[str, Any]:
         target_cfg["tool_search"] = {"enabled": "off"}
 
     save_yaml_atomic(target_path, target_cfg)
-    return {"ok": True, "servers": build_server_list(), "needsReload": True}
+    return {
+        "ok": True,
+        "servers": build_server_list(),
+        "profiles": build_profiles_map(),
+        "needsReload": True,
+    }
 
 
 def action_add(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -346,7 +396,12 @@ def action_add(payload: Dict[str, Any]) -> Dict[str, Any]:
         meta[server_id] = entry_meta
         save_ui_meta(meta)
 
-    return {"ok": True, "servers": build_server_list(), "needsReload": True}
+    return {
+        "ok": True,
+        "servers": build_server_list(),
+        "profiles": build_profiles_map(),
+        "needsReload": True,
+    }
 
 
 def action_delete(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -369,7 +424,12 @@ def action_delete(payload: Dict[str, Any]) -> Dict[str, Any]:
         meta.pop(server_id, None)
         save_ui_meta(meta)
 
-    return {"ok": True, "servers": build_server_list(), "needsReload": True}
+    return {
+        "ok": True,
+        "servers": build_server_list(),
+        "profiles": build_profiles_map(),
+        "needsReload": True,
+    }
 
 
 def main() -> int:

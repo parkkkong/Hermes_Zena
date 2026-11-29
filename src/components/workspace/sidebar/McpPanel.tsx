@@ -316,11 +316,11 @@ export const McpPanel = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-[7px] min-w-0">
                     <span
-                      className={`w-[7px] h-[7px] rounded-full shrink-0 ${
-                        isConnected
-                          ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
-                          : "bg-[var(--dsh-text-muted)]"
-                      }`}
+                      className="w-[7px] h-[7px] rounded-[9999px] shrink-0"
+                      style={{
+                        backgroundColor: isConnected ? "#34d399" : "var(--dsh-text-muted)",
+                        boxShadow: isConnected ? "0 0 8px rgba(52, 211, 153, 0.75)" : undefined,
+                      }}
                     />
                     <span
                       className="font-semibold text-[13px] text-[var(--dsh-text-primary)] truncate"
@@ -332,7 +332,12 @@ export const McpPanel = ({
                   <div className="flex items-center gap-[4px] shrink-0">
                     {isHeavy && (
                       <span
-                        className="text-[9.5px] font-mono px-[5px] py-[1px] rounded-[5px] bg-amber-500/10 border border-amber-500/25 text-amber-400"
+                        className="text-[9.5px] font-mono px-[5px] py-[1px] rounded-[5px] border"
+                        style={{
+                          backgroundColor: "rgba(245, 158, 11, 0.14)",
+                          borderColor: "rgba(251, 191, 36, 0.38)",
+                          color: "#fbbf24",
+                        }}
                         title="툴 개수가 많아 외부 모델(zena) 전용 권장"
                       >
                         대용량
@@ -402,7 +407,14 @@ export const McpPanel = ({
                 )}
 
                 {isHeavy && isFastOn && (
-                  <div className="flex items-start gap-[5px] px-[8px] py-[5px] rounded-[7px] bg-amber-500/10 border border-amber-500/25 text-[10.5px] text-amber-300 leading-snug">
+                  <div
+                    className="flex items-start gap-[5px] px-[8px] py-[5px] rounded-[7px] border text-[10.5px] leading-snug"
+                    style={{
+                      backgroundColor: "rgba(245, 158, 11, 0.12)",
+                      borderColor: "rgba(251, 191, 36, 0.35)",
+                      color: "#fcd34d",
+                    }}
+                  >
                     <IconInfo size={12} className="shrink-0 mt-[1.5px]" />
                     <span>툴이 많아 20~30B 로컬 모델은 느려지거나 루프가 돌 수 있습니다.</span>
                   </div>
@@ -415,9 +427,18 @@ export const McpPanel = ({
                     onClick={() => onToggleMcpProfile(server.id, "zena-fast", !isFastOn)}
                     className={`flex-1 h-[26px] px-[8px] rounded-[7px] text-[10.5px] font-semibold border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-[4px] disabled:opacity-50 ${
                       isFastOn
-                        ? "bg-emerald-500/12 text-emerald-400 border-emerald-500/30"
+                        ? ""
                         : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border-[var(--dsh-border-subtle)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
                     }`}
+                    style={
+                      isFastOn
+                        ? {
+                            backgroundColor: "rgba(16, 185, 129, 0.14)",
+                            borderColor: "rgba(52, 211, 153, 0.5)",
+                            color: "#34d399",
+                          }
+                        : undefined
+                    }
                     title="로컬 20~30B 모델(zena-fast)에 연결 토글"
                   >
                     {isFastOn && <IconCheck size={11} />}

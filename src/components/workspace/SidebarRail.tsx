@@ -1,6 +1,8 @@
 import React, { useMemo } from "react";
 import {
   Artifact,
+  HermesProfileOverride,
+  HermesProfilesMap,
   McpServer,
   NewMcpServerInput,
   WorkspaceCategory,
@@ -40,6 +42,9 @@ type Props = {
   models: ModelItem[];
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
+  hermesProfiles?: HermesProfilesMap;
+  profileOverride?: HermesProfileOverride;
+  onChangeProfileOverride?: (override: HermesProfileOverride) => void;
   workflows: WorkstationWorkflow[];
   onTriggerWorkflow: (id: string) => void;
   nodeStatus?: "online" | "offline";
@@ -94,6 +99,9 @@ export const SidebarRail = ({
   models,
   selectedModel,
   onSelectModel,
+  hermesProfiles,
+  profileOverride,
+  onChangeProfileOverride,
   workflows,
   onTriggerWorkflow,
   nodeStatus = "offline",
@@ -322,6 +330,11 @@ export const SidebarRail = ({
               models={models}
               selectedModel={selectedModel}
               onSelectModel={onSelectModel}
+              mcpServers={mcpServers}
+              hermesProfiles={hermesProfiles}
+              profileOverride={profileOverride}
+              onChangeProfileOverride={onChangeProfileOverride}
+              onOpenMcpTab={() => onChangeTab("mcp")}
             />
           )}
 

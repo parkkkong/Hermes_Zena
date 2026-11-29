@@ -239,6 +239,19 @@ export class DshAvatarRuntime {
     ]);
     if (this._disposed) return;
 
+    if (this._mixer) {
+      this._mixer.stopAllAction();
+      this._mixer = null;
+    }
+    if (this._vrm) {
+      this._scene.remove(this._vrm.scene);
+      try {
+        VRMUtils.deepDispose(this._vrm.scene);
+      } catch (_) {}
+      this._vrm = null;
+    }
+    this._blushMat = null;
+
     const vrm = (this._vrm = gltf.userData.vrm);
     if (!vrm) return;
 
