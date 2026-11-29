@@ -3,6 +3,7 @@ import {
   Artifact,
   HermesProfileOverride,
   HermesProfilesMap,
+  KpopMetaPipelineState,
   McpServer,
   NewMcpServerInput,
   WorkflowNodeTelemetry,
@@ -62,6 +63,16 @@ type Props = {
   }) => void;
   onDeleteWorkflow?: (id: string) => void;
   onResetWorkflowStatus?: (id: string) => void;
+  metaRunState?: KpopMetaPipelineState | null;
+  onRunMetaPipeline?: (params: {
+    workflowId: string;
+    concept: string;
+    shotCount: number;
+    maxReviseAttempts: number;
+    aspectRatio: "16:9" | "9:16" | "1:1";
+    dryRun: boolean;
+  }) => void;
+  onAbortMetaPipeline?: () => void;
   mcpServers: McpServer[];
   mcpLoading?: boolean;
   mcpNeedsReload?: boolean;
@@ -119,6 +130,9 @@ export const SidebarRail = ({
   onCreateWorkflow,
   onDeleteWorkflow,
   onResetWorkflowStatus,
+  metaRunState,
+  onRunMetaPipeline,
+  onAbortMetaPipeline,
   mcpServers,
   mcpLoading,
   mcpNeedsReload,
@@ -362,6 +376,9 @@ export const SidebarRail = ({
               onCreateWorkflow={onCreateWorkflow}
               onDeleteWorkflow={onDeleteWorkflow}
               onResetWorkflowStatus={onResetWorkflowStatus}
+              metaRunState={metaRunState}
+              onRunMetaPipeline={onRunMetaPipeline}
+              onAbortMetaPipeline={onAbortMetaPipeline}
             />
           )}
 

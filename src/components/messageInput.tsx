@@ -130,34 +130,45 @@ export const MessageInput = ({
     }
   };
 
-  // 대화 처리가 끝나면 자동으로 입력창에 포커스
+  const isOtherInputFocused = () => {
+    const activeEl = document.activeElement;
+    return Boolean(
+      activeEl &&
+        (activeEl.tagName === "TEXTAREA" ||
+          activeEl.tagName === "SELECT" ||
+          (activeEl.tagName === "INPUT" && activeEl !== inputRef.current) ||
+          activeEl.getAttribute("contenteditable") === "true")
+    );
+  };
+
+  // 대화 처리가 끝나면 disabled 해제 이후 확실히 입력창에 포커스 복원 (다른 입력 필드 조작 중 강탈 방지)
   useEffect(() => {
-    if (!isChatProcessing) {
-      inputRef.current?.focus();
-    }
+    if (isChatProcessing) return;
+
+    const focusAfterReply = () => {
+      if (isOtherInputFocused()) return;
+      inputRef.current?.focus({ preventScroll: true });
+    };
+
+    const rafId = requestAnimationFrame(focusAfterReply);
+    const timerId = setTimeout(focusAfterReply, 40);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
   }, [isChatProcessing]);
 
   // 일렉트론 트레이 활성화 및 창 포커스 시 항상 입력창에 자동 포커스 (단, 설정창 textarea 등 다른 입력 필드 조작 중일 때는 강탈 방지)
   useEffect(() => {
-    const isOtherInputFocused = () => {
-      const activeEl = document.activeElement;
-      return (
-        activeEl &&
-        (activeEl.tagName === "TEXTAREA" ||
-          (activeEl.tagName === "INPUT" && activeEl !== inputRef.current) ||
-          activeEl.getAttribute("contenteditable") === "true")
-      );
-    };
-
     const focusInput = () => {
       if (isOtherInputFocused()) return;
       requestAnimationFrame(() => {
         if (isOtherInputFocused()) return;
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
       });
       setTimeout(() => {
         if (isOtherInputFocused()) return;
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
       }, 50);
     };
 

@@ -205,7 +205,40 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
-  // 2-C. 범용 워크플로우 Runner 론칭
+  // 2-C. 메타워크플로우(meta_pipeline) 안내 및 SSE 엔드포인트 반환
+  if (target.moduleType === "meta_pipeline") {
+    const recommendedModel = target.agentModel || "solar";
+    const recommendedProfile = target.agentProfile || "zena";
+    const stepsSummary = (target.pipelineSteps || [])
+      .map((s) => `${s.stage}. ${s.name}`)
+      .join(" → ");
+
+    const readyMessage = [
+      `🎬 **${target.name} 메타워크플로우 준비 완료!**`,
+      stepsSummary ? `- **5단계 파이프라인:** ${stepsSummary}` : "",
+      `- **총괄 디렉터:** \`${recommendedModel}\` (\`${recommendedProfile}\`) · **비전 Critic:** \`${
+        target.criticModel || "gemini3.8"
+      }\``,
+      `- **실행 엔드포인트:** \`/api/workflows/meta/run\` (SSE 스트리밍)`,
+      ``,
+      `사이드바 **론칭** 버튼으로 컨셉·샷 수를 입력해 바로 시작하거나, 채팅창에서 \`/뮤비 <컨셉>\` (테스트는 \`/뮤비 --dry <컨셉>\`) 명령으로 실행해 봐!`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    return res.status(200).json({
+      success: true,
+      metaPipeline: true,
+      metaEndpoint: "/api/workflows/meta/run",
+      workflow: target,
+      recommendedModel,
+      recommendedProfile,
+      readyMessage,
+      message: `${target.name} 메타워크플로우 실행 준비 완료`,
+    });
+  }
+
+  // 2-D. 범용 워크플로우 Runner 론칭
   const targetGpuLabel = target.targetGpu || "5090-Comfy-Flux";
   let runnerActive = false;
   let containerId = `zena-wf-${id.replace("wf-", "")}-${Date.now().toString().slice(-4)}`;

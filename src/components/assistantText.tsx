@@ -56,15 +56,14 @@ export const AssistantText = ({
       return;
     }
 
-    // 4. '모델 변경', '5090 생성 중' 등 비동기 작업 및 상태 안내문일 때는 작업 끝날 때까지 상시 유지
+    // 4. '모델 변경 중', '5090 생성 중' 등 진행 중 상태 안내문일 때만 작업 끝날 때까지 상시 유지
     if (
-      message.includes("모델 변경") ||
-      message.includes("모델 준비") ||
-      message.includes("모델 교체") ||
-      message.includes("모델 전환") ||
+      message.includes("모델 변경 중") ||
+      message.includes("모델 준비 중") ||
+      message.includes("모델 교체 중") ||
+      message.includes("모델 전환 중") ||
       message.includes("생성 중") ||
       message.includes("렌더팜") ||
-      message.includes("생성 완료") ||
       message.includes("렌더링")
     ) {
       return;

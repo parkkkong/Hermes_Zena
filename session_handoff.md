@@ -1,56 +1,60 @@
 # 📋 Session Handoff Document
 
-- **세션 일시:** 2026-11-29 15:16:00
+- **세션 일시:** 2026-11-29 18:46:19
 - **프로젝트:** Hermes_Zena
-- **현재 브랜치:** `main`
+- **현재 브랜치:** `main` (로컬 커밋 완료 · 원격 미푸시 `ahead of origin/main`)
 - **작성 에이전트:** 제나 (ZENA)
 
 ---
 
 ## 1. 완료된 주요 작업 & 핵심 결정 사항
-* [x] **`5090-Basalt-QFN` 로컬 코딩·추론 LLM 워크플로우 모듈 등록:**
-  - `data/workflows.json`, `src/types/workspace.ts`, `src/server/workflowComfyBridge.ts` 확장(`moduleType: "basalt_llm"`, `endpoint` 필드, `isBasalt5090WorkflowId` 헬퍼 추가).
-  - OpenAI/Anthropic 호환 API(`http://192.168.0.26:8080/v1`), 모델 `Qwen3.8-FN-NVFP4-DQ8` (262K 컨텍스트·비전 지원, Hermes 별칭 `QFN_DQ8` / `zena-fast`), MCP 도구 `mcp__zenos-comfy__manage_b_node_mode(target_mode='basalt')`, 트리거 `/qfn`, `/로컬코딩`, `/basalt` 등록.
-  - `GET /api/workflows`에서 `:8080/health`의 `loaded` 상태로 `5090-basalt-qfn` 자동 동기화(`running` ↔ `idle`).
-  - `POST /api/workflows/5090-basalt-qfn/launch` 시 `setup_5090_comfy.py stop` (`switch_to_basalt`)을 실행해 ComfyUI 도커 종료 → Basalt(`QFN_DQ8`) VRAM 적재, 상호배타 상태(`5090-comfy-*` → `idle`) 일괄 반영, `QFN_DQ8` 모델 자동 전환 및 엔드포인트 안내 `readyMessage` 반환.
-  - `PATCH /api/workflows` (`action: "stop"`)에서 `${BASALT_5090_URL}/v1/unload` 호출로 Basalt VRAM 언로드 및 `WorkflowsPanel`의 `VRAM 언로드` 버튼/채팅 알림(`src/pages/chat.tsx`) 연동.
-* [x] **LLM 모델 & 워크플로우 카드 기본 접힘(Compact) 모드 개선:**
-  - `ModelsPanel.tsx`, `WorkflowsPanel.tsx` 모두 디폴트 상태에서 **이름 + 상태 배지 + 상단 상태 배지 레벨의 펼침/접기(`IconChevronDown`) 아이콘**만 1줄로 간결하게 표시하고, 확장 시 기존 상세 정보·컨트롤 전체를 표시.
-  - `ModelsPanel.tsx`의 펼침/접기 버튼은 `e.stopPropagation()`으로 카드 본체의 모델 선택(`onSelectModel`)과 분리해 실수 전환 방지.
-* [x] **LLM 패널 상단 라우팅/MCP 카드 시각적 분리 (`ModelsPanel.tsx`):**
-  - 프로필 상태별 컬러 `1.5px dashed` 외곽선(`zena-fast` 에메랄드 / `zena` 바이올렛 / 수동 오버라이드 앰버), 옅은 틴트 배경, `연결된 프로필 · MCP` 마이크로 라벨, 하단 구분선(`border-b`)을 추가해 모델 카드 목록과 명확히 구분.
+* [x] **K-POP MV 5단계 메타워크플로우 (`meta_pipeline`) 풀스택 구현:**
+  - `src/types/workspace.ts`, `data/workflows.json`: `meta_pipeline` 모듈 타입, `kpop-mv-meta-pipeline` 카탈로그(트리거 `/뮤비`, `/kpop`, `/mv`), 5단계 스키마(`KpopMetaPipelineState`, `MetaPipelineEvent` 등) 추가.
+  - `src/server/metaWorkflowRunner.ts`: Stage 1(Suno 음원·가사·BPM, 폴백 ACE-Step) → Stage 2(디렉터 5초 샷 리스트 JSON) → Stage 3(`5090-Comfy-Flux` 순차 큐 마스터 시트·키프레임) → Stage 4(`5090-Comfy-MiniMax` I2V + B-Node/로컬 `ffmpeg` 키프레임 추출 + `gemini3.8` 비전 Critic `[APPROVED]`/`[REVISE]` 루프) → Stage 5(`concat_videos` 최종 BGM 합성) 및 `data/meta_runs/<runId>.json` 영속화, `dryRun` 모드 구현.
+  - `src/pages/api/workflows/meta/run.ts`, `src/pages/api/workflows/meta/[runId].ts`, `src/pages/api/workflows/[id]/launch.ts`: SSE 스트리밍 실행·상태 조회 API 및 `meta_pipeline` 분기 추가.
+  - `src/components/workspace/sidebar/WorkflowsPanel.tsx`, `src/components/workspace/SidebarRail.tsx`, `src/pages/chat.tsx`: 실행 설정 모달(컨셉·샷 수·재검수·비율·Dry-Run 토글), 5단계 실시간 진행률·Critic 배지, 아티팩트 캔버스 라이브 리포트, `/뮤비`/`/kpop`/`/mv` 슬래시 Fast-Path 연동.
+* [x] **워크룸(`영상작업실`) & 오케스트레이터 실제 MCP 도구 바인딩:**
+  - `src/server/workflowToolRegistry.ts` 신설: `5090-Comfy-Flux`, `5090-Comfy-MiniMax`, `5090-Basalt-QFN`, `Suno`, `Concat-Videos`, `Vision-Critic`을 실제 MCP 도구 및 5090 순차 큐 규약으로 매핑 (`ensure5090Mode`, `isVisionCriticAgent`, `buildAgentToolBindingPrompt`).
+  - `src/constants/workspacesData.ts`, `src/server/workspaceOrchestrator.ts`: `video_studio` 5인 에이전트 `mcp_tools` 실도구 교체, heavy MCP 타임아웃 `180s` 상향, 비전 Critic `gemini3.8` 자동 고정 라우팅 적용.
+* [x] **답변 완료 후 채팅 입력창 자동 포커스 복원:**
+  - `src/components/workspace/ChatTimeline.tsx`, `src/components/messageInput.tsx`: 스트리밍/답변 처리 종료(`disabled` 해제) 직후 `requestAnimationFrame` + `40ms` 타이머(`preventScroll: true`)로 자동 포커스 복원 (타 입력 필드 조작 중 강탈 방지 가드 포함).
+* [x] **VRM 아바타 불필요한 "모델 변경" 알림 원천 차단:**
+  - `src/pages/index.tsx`: 초기 로드 시 `preloadAndWarmupModel(initialModel, { silent: true })` 적용 및 `selectedModelRef` 기반 동일 모델 중복 호출/브로드캐스트 차단.
+  - `src/pages/chat.tsx`: `handleSelectModel` 동일 모델 조기 리턴 가드 추가.
+  - `src/components/assistantText.tsx`: 상시 유지 예외를 `"모델 변경 중"` 등 진행 중 문구로 한정해 완료 안내문은 설정된 페이드아웃 타임아웃에 따라 닫히도록 수정.
 * [x] **검증 완료:**
   - `npx tsc --noEmit` & `npx next lint` 종료 코드 `0` (에러 0건).
-  - `GET http://localhost:3000/api/workflows` 읽기 전용 응답에서 `5090-basalt-qfn` 등록(`status: "idle"`, `endpoint: "http://192.168.0.26:8080/v1"`) 및 실시간 5090 텔레메트리 정상 확인.
+  - `http://localhost:3000` 실서버 대상 `kpop-mv-meta-pipeline` `launch`, `meta/run` (`dryRun: true`, 47개 SSE 이벤트 및 Stage 1~5·Critic `[REVISE]→[APPROVED]` 루프), `meta/[runId]` 상태 조회 E2E 검증 완료 (테스트 후 임시 파일 및 상태 `idle` 정리 완료).
 
 ## 2. 변경/생성된 주요 파일 목록
-* `data/workflows.json`: `5090-basalt-qfn` 워크플로우 모듈 등록
-* `src/types/workspace.ts`: `WorkstationWorkflow.moduleType`에 `"basalt_llm"` 및 `endpoint?: string` 추가
-* `src/server/workflowComfyBridge.ts`: `isBasalt5090WorkflowId` 헬퍼 추가
-* `src/pages/api/workflows/index.ts`: Basalt 실상태 동기화 및 `PATCH` VRAM 언로드(`/v1/unload`) 추가
-* `src/pages/api/workflows/[id]/launch.ts`: `5090-basalt-qfn` 실전 전환(`setup_5090_comfy.py stop`) 및 상호배타 상태 동기화
-* `src/components/workspace/sidebar/WorkflowsPanel.tsx`: `API` 엔드포인트 표시, `5090-Basalt-QFN` 프리셋, `VRAM 언로드` 버튼, 기본 접힘/확장 카드 적용
-* `src/components/workspace/sidebar/ModelsPanel.tsx`: 기본 접힘/확장 카드 및 상단 `연결된 프로필 · MCP` 점선 외곽선 카드 분리
-* `src/pages/chat.tsx`: `5090-basalt-qfn` 론칭(`QFN_DQ8` 자동 전환) 및 `VRAM 언로드` 핸들러 연동
+* `data/workflows.json`: `kpop-mv-meta-pipeline` 워크플로우 모듈 등록
+* `src/types/workspace.ts`: `meta_pipeline` 및 K-POP MV 파이프라인 상태/이벤트 타입 추가
+* `src/constants/workspacesData.ts`: `video_studio` 에이전트 `mcp_tools` 실제 모듈·MCP ID 연동
+* `src/server/workflowToolRegistry.ts`: 추상 모듈 ↔ 실제 MCP 도구 바인딩 레지스트리 (신규)
+* `src/server/metaWorkflowRunner.ts`: K-POP MV 5단계 메타워크플로우 실행 코어 (신규)
+* `src/server/workspaceOrchestrator.ts`: MCP 바인딩 프롬프트 주입·180s 타임아웃·`gemini3.8` Critic 고정 라우팅
+* `src/pages/api/workflows/[id]/launch.ts`: `meta_pipeline` 분기 및 SSE 엔드포인트 안내 반환
+* `src/pages/api/workflows/meta/run.ts`: K-POP MV 메타워크플로우 SSE 실행 API (신규)
+* `src/pages/api/workflows/meta/[runId].ts`: 실행 이력 조회 API (신규)
+* `src/components/workspace/sidebar/WorkflowsPanel.tsx`: 5단계 진행률·Critic 배지·실행 설정 모달 UI
+* `src/components/workspace/SidebarRail.tsx`: 메타워크플로우 props 전달
+* `src/pages/chat.tsx`: `handleRunMetaPipeline`/`handleAbortMetaPipeline`, `/뮤비` Fast-Path, `handleSelectModel` 중복 가드
+* `src/components/workspace/ChatTimeline.tsx`: 스트리밍 종료 후 입력창 자동 포커스 복원
+* `src/components/messageInput.tsx`: VRM 아바타 답변 종료 후 입력창 포커스 복원 보강
+* `src/pages/index.tsx`: 초기 워밍업 `{ silent: true }` 및 동일 모델 중복 알림·브로드캐스트 차단
+* `src/components/assistantText.tsx`: 진행 중 문구만 상시 유지하도록 필터 정교화
 * `session_handoff.md`: 세션 인계 문서 최신화
 
 ## 3. 트러블슈팅 및 주의사항 (Gotchas)
-* **Windows `cp949` 파이프 인코딩:** Next.js `execFile`로 Python 호출 시 반드시 `PYTHONIOENCODING=utf-8`, `PYTHONUTF8=1` 및 `sys.stdout.reconfigure(encoding="utf-8")` / `ensure_ascii=True`를 유지할 것.
-* **Windows SMB 게스트 차단 (`WinError 1272`) & `Z:` 드라이브:** `\\192.168.0.26\comfy-workflows\`가 막힌 환경에서도 SSH(`zenos-b`) 폴백과 ComfyUI HTTP `preview_url` (`http://192.168.0.26:8188/view?...`)로 정상 동작함.
-* **5090 VRAM 상호배타 (Basalt `QFN_DQ8` ↔ ComfyUI):** 동시 적재 시 OOM 위험이 있으므로 `setup_5090_comfy.py` 뮤텍스 전환을 거치고, K-POP MV 등 연속 렌더는 반드시 1건씩 순차 큐로 실행할 것.
-* **Basalt `:8080` 실측 스펙:** 모델 `Qwen3.8-FN-NVFP4-DQ8` (`max_context: 262144`, `vision.enabled: true`, OpenAI `/v1/chat/completions` & Anthropic `/v1/messages` 지원).
-* **멀티모달 검수자 모델:** 영상/이미지 검수(Critic) 에이전트는 텍스트 전용 모델(`DeepSeek` 등) 사용 시 404 에러가 발생하므로 반드시 `gemini3.8` 등 비전 지원 모델로 고정할 것.
-* **Charcoal Tailwind & 빌드 주의:** 임의 값(`px-[11px]` 등) 및 인라인 `style`(회전 transform 포함) 유지. `next dev`(3000) 실행 중 `npm run build` 금지. PowerShell 5.1 사용. 시크릿(`google-tts-key.json`, `.env.local`, `data/*.db`) 커밋 금지.
+* **로컬 커밋 완료 / 원격 미푸시:** 사용자 요청에 따라 로컬 커밋만 생성했고 `git push`는 보류함 (`5090` 실물 테스트 확인 후 푸시 예정).
+* **5090 VRAM 상호배타 (Basalt `QFN_DQ8` ↔ ComfyUI):** 동시 적재 시 OOM 위험이 있으므로 `ensure5090Mode("comfy")` 전환 후 Flux/MiniMax를 반드시 1건씩 순차 큐로 실행할 것.
+* **멀티모달 검수자 모델:** Critic 에이전트는 텍스트 전용 모델 사용 시 404 에러가 발생하므로 `gemini3.8` 등 비전 지원 모델로 고정할 것(`resolveSafeCriticModel`).
+* **Windows `cp949` 파이프 인코딩 & 빌드 주의:** Next.js `execFile`로 Python 호출 시 UTF-8 환경변수 유지. `next dev`(3000) 실행 중 `npm run build` 금지. PowerShell 5.1 사용. 시크릿(`google-tts-key.json`, `.env.local`, `data/*.db`, `desktop-avatar/window-bounds.json`) 커밋 금지.
 
 ## 4. 🎯 다음 세션에서 바로 이어갈 To-Do (우선순위순)
-1. **[최우선] K-POP MV 메타워크플로우 (`meta_pipeline`) & 워크룸 MCP 연동 구현:**
-   - **메타워크플로우 스키마 & 실행기 (`metaWorkflowRunner.ts`):**
-     1. `Suno` MCP로 20대 K-POP 걸그룹 비트감 있는 음악·가사·BPM 생성.
-     2. 최상위 디렉터 LLM이 가사·템포·구간(Intro/Verse/Chorus/Bridge)을 분석해 타임스탬프별 5초 샷 리스트 JSON(캐릭터 시트 스펙·배경·의상·안무 `visual_prompt`·`audio_prompt`) 생성.
-     3. `5090-Comfy-Flux` 순차 큐로 아이돌 마스터 캐릭터 시트 및 구간별 키프레임 이미지 생성.
-     4. `5090-Comfy-MiniMax` I2V로 5초 클립 생성 ↔ `ffmpeg` 키프레임 추출 + 비전 Critic(`gemini3.8`) 검수 루프(`[APPROVED]` / `[REVISE]`).
-     5. `zenos_comfy_mcp.py`의 `concat_videos`로 통과 클립 + Suno 음원(`music_filename`) 최종 BGM 합성 MV 완성.
-   - 워크룸(`workspaceOrchestrator.ts` / `영상작업실`) 워커가 추상 워크플로우 모듈(`5090-Comfy-Flux`, `5090-Comfy-MiniMax`, `5090-Basalt-QFN`, `Suno`)을 실제 도구로 호출할 수 있도록 연결.
+1. **[최우선] 5090 실물 노드 전원 인가 후 실전 테스트 & GitHub 푸시:**
+   - 5090 노드 온라인 상태에서 `K-POP MV Meta-Pipeline` Live 실행(`Suno` + `Flux` + `MiniMax I2V` + `gemini3.8 Critic` + `concat_videos`) 및 워크스페이스/VRM 입력창 포커스·모델 변경 알림 미발생 동작 확인.
+   - 작동 확인 완료 후 `git push` 실행.
 2. **[후속] 프로덕션 빌드 검증:**
    - `next dev` 미실행 상태에서 `npm run build` 최종 점검.
 3. **[참고] 별도 레포(`D:\GitHub\zenos_b_setting`) 변경분:**

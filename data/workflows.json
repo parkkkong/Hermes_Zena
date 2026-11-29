@@ -6,7 +6,7 @@
     "dockerImage": "/opt/comfyui/docker-compose.yml (FLUX.1-dev FP8)",
     "targetGpu": "5090-Comfy-Flux",
     "vramUsage": "32GB (Basalt↔Comfy 상호배타)",
-    "status": "running",
+    "status": "idle",
     "lastRun": "방금 전 (오후 2:46:12)",
     "port": "8188",
     "agentModel": "solar",
@@ -30,7 +30,7 @@
     "dockerImage": "/opt/comfyui/docker-compose.yml (MiniMax-H3 Video+Audio)",
     "targetGpu": "5090-Comfy-MiniMax",
     "vramUsage": "32GB (Basalt↔Comfy 상호배타)",
-    "status": "running",
+    "status": "idle",
     "lastRun": "방금 전 (오후 2:46:13)",
     "port": "8188",
     "agentModel": "solar",
@@ -70,5 +70,67 @@
     "mcpTool": "mcp__zenos-comfy__manage_b_node_mode(target_mode='basalt')",
     "promptGuide": "로컬 코딩·리팩토링·코드리뷰·구조화 JSON 출력용 (API: http://192.168.0.26:8080/v1, 모델 ID: Qwen3.8-FN-NVFP4-DQ8 / Hermes: QFN_DQ8)",
     "containerId": "5090-basalt-qfn"
+  },
+  {
+    "id": "kpop-mv-meta-pipeline",
+    "name": "K-POP MV Meta-Pipeline",
+    "description": "Suno 음원·가사 생성 → 총괄 디렉터 5초 샷 리스트 설계 → 5090-Comfy-Flux 캐릭터·키프레임 순차 생성 → MiniMax I2V + gemini3.8 비전 Critic 검수 루프 → FFmpeg 최종 BGM 합성 MV 완성까지 5단계로 자동 오케스트레이션하는 메타워크플로우입니다.",
+    "dockerImage": "Meta-Pipeline (Suno + Flux + MiniMax-H3 + Vision-Critic + FFmpeg)",
+    "targetGpu": "5090-Comfy-Flux + MiniMax + Suno",
+    "vramUsage": "32GB 순차 큐 (Stage별 자동 전환)",
+    "status": "idle",
+    "lastRun": "방금 전 (오후 3:28:15)",
+    "port": "8188",
+    "agentModel": "solar",
+    "agentProfile": "zena",
+    "criticModel": "gemini3.8",
+    "moduleType": "meta_pipeline",
+    "triggerCommands": [
+      "/뮤비",
+      "/kpop",
+      "/mv"
+    ],
+    "engine": "kpop_mv_meta_pipeline",
+    "mcpTool": "suno + mcp__zenos-comfy__generate_image_flux + mcp__zenos-comfy__generate_video_minimax + mcp__zenos-comfy__concat_videos",
+    "promptGuide": "20대 K-POP 걸그룹 컨셉, BPM, 구간(Intro/Verse/Chorus/Bridge) 및 5초 샷 구성을 입력하면 5단계 자동 파이프라인을 실행합니다.",
+    "defaultConcept": "20대 4인조 K-POP 걸그룹 네온 사이버팝 댄스 MV — 밤의 서울 네온 스카이라인 옥상과 홀로그램 무대를 오가는 하이틴 퓨처리즘 퍼포먼스",
+    "pipelineSteps": [
+      {
+        "stage": 1,
+        "id": "suno_music",
+        "name": "Suno 음원·가사·BPM 생성",
+        "moduleRef": "suno",
+        "description": "Suno MCP로 비트감 있는 20대 K-POP 걸그룹 트랙, 가사, BPM 생성 (폴백: ACE-Step)"
+      },
+      {
+        "stage": 2,
+        "id": "director_storyboard",
+        "name": "디렉터 스토리보드 & 샷 리스트 설계",
+        "moduleRef": "director",
+        "description": "가사·구간(Intro/Verse/Chorus/Bridge)을 분석해 마스터 캐릭터 시트와 5초 샷 JSON 리스트 설계"
+      },
+      {
+        "stage": 3,
+        "id": "flux_keyframes",
+        "name": "5090-Comfy-Flux 순차 키프레임 생성",
+        "moduleRef": "5090-Comfy-Flux",
+        "description": "ComfyUI 모드로 전환 후 마스터 캐릭터 시트와 샷별 고해상도 키프레임을 순차 큐로 생성"
+      },
+      {
+        "stage": 4,
+        "id": "minimax_critic_loop",
+        "name": "MiniMax I2V & gemini3.8 비전 검수 루프",
+        "moduleRef": "5090-Comfy-MiniMax",
+        "description": "5초 I2V 클립 순차 렌더링 후 ffmpeg 프레임 추출 및 gemini3.8 비전 Critic [APPROVED]/[REVISE] 판정"
+      },
+      {
+        "stage": 5,
+        "id": "ffmpeg_concat",
+        "name": "최종 BGM 합성 MV 완성",
+        "moduleRef": "concat-videos",
+        "description": "검수 통과 클립들과 Stage 1 음원을 B-Node FFmpeg concat_videos로 최종 마스터링"
+      }
+    ],
+    "logs": "[오후 3:28:15] [S1] [INFO] [Stage 1/5] Suno 음원·가사·BPM 생성 시작\n[오후 3:28:15] [S1] [INFO] 음원 생성 완료: NEON PULSE (Dry-Run) (126 BPM)\n[오후 3:28:15] [S2] [INFO] [Stage 2/5] 디렉터 스토리보드 & 5초 샷 리스트 설계 시작\n[오후 3:28:15] [S2] [INFO] 스토리보드 확정: NOVA-4, 총 3개 샷\n[오후 3:28:15] [S3] [INFO] [Stage 3/5] 5090-Comfy-Flux 캐릭터 시트 & 키프레임 순차 생성 시작\n[오후 3:28:15] [S3] [INFO] 마스터 캐릭터 시트 완료: dryrun_character_sheet.png\n[오후 3:28:15] [S3] [INFO] [1/3] shot_01 키프레임 완료: dryrun_shot_01_kf.png\n[오후 3:28:15] [S3] [INFO] [2/3] shot_02 키프레임 완료: dryrun_shot_02_kf.png\n[오후 3:28:15] [S3] [INFO] [3/3] shot_03 키프레임 완료: dryrun_shot_03_kf.png\n[오후 3:28:15] [S4] [INFO] [Stage 4/5] 5090-Comfy-MiniMax I2V & 비전 Critic 검수 루프 시작\n[오후 3:28:15] [S4] [INFO] [shot_01] MiniMax I2V 렌더 시작 (시도 1/2)\n[오후 3:28:15] [S4] [INFO] [shot_01] MiniMax I2V 렌더 시작 (시도 2/2)\n[오후 3:28:15] [S4] [INFO] [shot_02] MiniMax I2V 렌더 시작 (시도 1/2)\n[오후 3:28:15] [S4] [INFO] [shot_03] MiniMax I2V 렌더 시작 (시도 1/2)\n[오후 3:28:15] [S5] [INFO] [Stage 5/5] 최종 BGM 합성 MV 완성 (concat_videos) 시작\n[오후 3:28:15] [S5] [INFO] 최종 마스터 MV 완성: Kpop_MV_mv_1795933695894_lii7l_final.mp4\n[오후 3:28:15] [Control Plane] 상태가 IDLE로 초기화되었습니다.\n"
   }
 ]

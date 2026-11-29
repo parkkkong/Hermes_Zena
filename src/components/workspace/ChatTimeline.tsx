@@ -401,6 +401,7 @@ export const ChatTimeline = ({
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const prevIsStreamingRef = useRef<boolean | null>(null);
   const modelPickerRef = useRef<HTMLDivElement>(null);
   const modePickerRef = useRef<HTMLDivElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
@@ -456,6 +457,39 @@ export const ChatTimeline = ({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, streamingText]);
+
+  // 마운트 시 및 답변 스트리밍 종료 직후 입력창에 자동 포커스 (다른 입력 필드 조작 중 강탈 방지)
+  useEffect(() => {
+    const wasStreaming = prevIsStreamingRef.current;
+    prevIsStreamingRef.current = isStreaming;
+
+    const shouldFocus =
+      !isStreaming && (wasStreaming === null || wasStreaming === true);
+    if (!shouldFocus) return;
+
+    const isOtherInputFocused = () => {
+      const activeEl = document.activeElement;
+      if (!activeEl || activeEl === textareaRef.current) return false;
+      return (
+        activeEl.tagName === "INPUT" ||
+        activeEl.tagName === "TEXTAREA" ||
+        activeEl.tagName === "SELECT" ||
+        activeEl.getAttribute("contenteditable") === "true"
+      );
+    };
+
+    const focusTextarea = () => {
+      if (isOtherInputFocused()) return;
+      textareaRef.current?.focus({ preventScroll: true });
+    };
+
+    const rafId = requestAnimationFrame(focusTextarea);
+    const timerId = setTimeout(focusTextarea, 40);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
+  }, [isStreaming]);
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();

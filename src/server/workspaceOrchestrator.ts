@@ -9,10 +9,17 @@ import {
   WorkspaceRunEvent,
 } from "@/types/workspace";
 import { isFastLocalModel } from "@/features/chat/openAiChat";
+import {
+  buildAgentToolBindingPrompt,
+  isVisionCriticAgent,
+  resolveAgentToolBindings,
+  VISION_CRITIC_MODEL,
+} from "@/server/workflowToolRegistry";
 
 const HERMES_GATEWAY_BASE = process.env.HERMES_GATEWAY_URL || "http://localhost:8643";
 const DEFAULT_API_KEY = "zena-local-api-key-2026";
 const AGENT_TIMEOUT_MS = 90000;
+const HEAVY_MCP_TIMEOUT_MS = 180000;
 
 const HEAVY_MCP_KEYWORDS = [
   "approve",
@@ -27,6 +34,12 @@ const HEAVY_MCP_KEYWORDS = [
   "terminal",
   "sql",
   "deploy",
+  "flux",
+  "minimax",
+  "concat",
+  "basalt",
+  "5090",
+  "vision_critic",
 ];
 
 export type WorkspaceOrchestrationParams = {
@@ -53,6 +66,14 @@ export function resolveAgentRoute(
 ): WorkspaceAgentRoute {
   const safeLeaderModel = leaderModel.trim() || "solar";
   const safeFastModel = workerFastModel.trim();
+
+  if (isVisionCriticAgent(agent)) {
+    return {
+      profile: "zena",
+      model: VISION_CRITIC_MODEL,
+      reason: `멀티모달 비전 검수자 (${VISION_CRITIC_MODEL} 고정)`,
+    };
+  }
 
   if (agent.isLeader) {
     return {
@@ -132,10 +153,13 @@ async function fetchCompletionOnce(
   model: string,
   messages: ChatMessage[],
   apiKey: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { timeoutMs?: number; maxTokens?: number }
 ): Promise<string> {
+  const timeoutMs = options?.timeoutMs ?? AGENT_TIMEOUT_MS;
+  const maxTokens = options?.maxTokens ?? 1600;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), AGENT_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const onParentAbort = () => controller.abort();
   if (signal) {
@@ -159,7 +183,7 @@ async function fetchCompletionOnce(
         messages,
         stream: false,
         temperature: isFastLocalModel(model) ? 0.25 : 0.4,
-        max_tokens: 900,
+        max_tokens: maxTokens,
       }),
       signal: controller.signal,
     });
@@ -184,7 +208,7 @@ async function fetchCompletionOnce(
       throw createAbortError();
     }
     if (err?.name === "AbortError") {
-      throw new Error(`Hermes [${profile}/${model}] 응답 시간 초과 (${AGENT_TIMEOUT_MS / 1000}s)`);
+      throw new Error(`Hermes [${profile}/${model}] 응답 시간 초과 (${Math.round(timeoutMs / 1000)}s)`);
     }
     throw err;
   } finally {
@@ -204,12 +228,17 @@ export async function callHermesAgent(params: {
   apiKey: string;
   emit: (ev: WorkspaceRunEvent) => void;
   signal?: AbortSignal;
+  timeoutMs?: number;
+  maxTokens?: number;
 }): Promise<{ content: string; usedProfile: HermesProfileId; usedModel: string }> {
-  const { agent, route, leaderModel, messages, apiKey, emit, signal } = params;
+  const { agent, route, leaderModel, messages, apiKey, emit, signal, timeoutMs, maxTokens } = params;
   throwIfAborted(signal);
 
   try {
-    const content = await fetchCompletionOnce(route.profile, route.model, messages, apiKey, signal);
+    const content = await fetchCompletionOnce(route.profile, route.model, messages, apiKey, signal, {
+      timeoutMs,
+      maxTokens,
+    });
     return { content, usedProfile: route.profile, usedModel: route.model };
   } catch (err: any) {
     if (isAbortError(err) || signal?.aborted) {
@@ -244,7 +273,10 @@ export async function callHermesAgent(params: {
       timestamp: Date.now(),
     });
 
-    const fallbackContent = await fetchCompletionOnce("zena", leaderModel, messages, apiKey, signal);
+    const fallbackContent = await fetchCompletionOnce("zena", leaderModel, messages, apiKey, signal, {
+      timeoutMs,
+      maxTokens,
+    });
     return { content: fallbackContent, usedProfile: "zena", usedModel: leaderModel };
   }
 }
@@ -252,15 +284,21 @@ export async function callHermesAgent(params: {
 function buildAgentSystemPrompt(workspace: WorkspaceConfig, agent: WorkspaceAgent): string {
   const toolsText = agent.mcp_tools?.length ? agent.mcp_tools.join(", ") : "없음";
   const soulHint = agent.log_detail ? `\n참고 컨텍스트/지침:\n${agent.log_detail.slice(0, 600)}` : "";
+  const bindingPrompt = buildAgentToolBindingPrompt(agent);
+  const hasRealBindings = Boolean(bindingPrompt);
+
   return [
     `당신은 멀티에이전트 워크스페이스 "${workspace.title}" 소속 에이전트 "${agent.name}"입니다.`,
     `- 역할: ${agent.role}`,
-    `- 보유 MCP 도구 목록(참고용): ${toolsText}`,
+    `- 보유 MCP 도구 목록: ${toolsText}`,
     soulHint,
     `규칙:`,
     `1. 한국어로 간결하고 실무적인 마크다운으로 작성하세요.`,
     `2. 과장된 수식어 없이 핵심 분석, 실행 항목, 리스크/근거를 구조화해 보고하세요.`,
-    `3. 실제 호출하지 않은 외부 API 실행 결과를 지어내지 말고, 제시된 역할과 데이터 범위 안에서 명확히 제안·분석하세요.`,
+    hasRealBindings
+      ? `3. 아래 바인딩된 실제 MCP 도구를 사용할 수 있는 경우 우선 호출해 실측 산출물을 반환하고, 호출하지 않은 결과를 지어내지 마세요.`
+      : `3. 실제 호출하지 않은 외부 API 실행 결과를 지어내지 말고, 제시된 역할과 데이터 범위 안에서 명확히 제안·분석하세요.`,
+    bindingPrompt,
   ]
     .filter(Boolean)
     .join("\n");
@@ -352,12 +390,24 @@ async function executeAgentTask(params: {
     )
   );
 
+  const resolvedBindings = resolveAgentToolBindings(agent.mcp_tools);
+  const hasHeavyBinding =
+    resolvedBindings.length > 0 ||
+    (agent.mcp_tools || []).some((tool) => {
+      const lower = tool.toLowerCase();
+      return HEAVY_MCP_KEYWORDS.some((kw) => lower.includes(kw));
+    });
+
   if (agent.mcp_tools && agent.mcp_tools.length > 0) {
+    const primaryToolLabel =
+      resolvedBindings.length > 0
+        ? resolvedBindings.map((b) => b.mcpTool).join(", ")
+        : agent.mcp_tools.join(", ");
     emit({
       type: "agent_state",
       agent_id: agent.agent_id,
       state: "TOOL_CALL",
-      status_message: `도구 준비: ${agent.mcp_tools[0]}`,
+      status_message: `도구 준비: ${resolvedBindings[0]?.mcpTool || agent.mcp_tools[0]}`,
       profile: route.profile,
       model: route.model,
       timestamp: Date.now(),
@@ -367,7 +417,9 @@ async function executeAgentTask(params: {
         agent.agent_id,
         agent.name,
         "tool",
-        `MCP 도구 연계: [${agent.mcp_tools.join(", ")}]`
+        resolvedBindings.length > 0
+          ? `워크플로우 MCP 바인딩: [${primaryToolLabel}]`
+          : `MCP 도구 연계: [${primaryToolLabel}]`
       )
     );
   }
@@ -394,6 +446,7 @@ async function executeAgentTask(params: {
       apiKey,
       emit,
       signal,
+      timeoutMs: hasHeavyBinding ? HEAVY_MCP_TIMEOUT_MS : AGENT_TIMEOUT_MS,
     });
 
     const durationMs = Date.now() - taskStart;

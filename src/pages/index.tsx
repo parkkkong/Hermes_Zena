@@ -66,6 +66,8 @@ export default function Home() {
   const currentTpsRef = useRef<number | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [selectedModel, setSelectedModel] = useState("solar");
+  const selectedModelRef = useRef<string>(selectedModel);
+  selectedModelRef.current = selectedModel;
   const [models, setModels] = useState<Array<{ id: string; name: string; root: string; description?: string }>>([]);
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const isTtsEnabledRef = useRef(isTtsEnabled);
@@ -659,10 +661,13 @@ export default function Home() {
   const hasPreloadedInitialModelRef = useRef<boolean>(false);
 
   // LM Studio 모델 사전 로드 및 '시작' 트리거 시스템 프롬프트 캐시 적재 (워밍업)
-  const preloadAndWarmupModel = useCallback(async (modelId: string, customPrompt?: string) => {
+  const preloadAndWarmupModel = useCallback(async (modelId: string, options?: { silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
     try {
       console.log(`[ZENA] 모델(${modelId}) 백그라운드 사전 로드 및 워밍업 요청...`);
-      setAssistantMessage(`⚙️ [${modelId}] 모델 변경 중입니다...`);
+      if (!silent) {
+        setAssistantMessage(`⚙️ [${modelId}] 모델 변경 중입니다...`);
+      }
 
       // 1. VRAM 사전 로드 (필요시 기존 모델 언로드 후 대상 모델 적재)
       const preloadRes = await fetch("/api/models/preload", {
@@ -672,14 +677,18 @@ export default function Home() {
       });
 
       if (!preloadRes.ok) {
-        setAssistantMessage(`⚠️ [${modelId}] 모델 변경 실패`);
+        if (!silent) {
+          setAssistantMessage(`⚠️ [${modelId}] 모델 변경 실패`);
+        }
         return;
       }
 
       const preloadData = await preloadRes.json();
       if (!preloadData.isLmStudio) {
         // 외부 API 모델은 워밍업 생략 및 상시 대기
-        setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
+        if (!silent) {
+          setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
+        }
         return;
       }
 
@@ -691,20 +700,25 @@ export default function Home() {
         body: JSON.stringify({ modelId, systemPrompt: promptToUse }),
       });
 
-      if (warmupRes.ok) {
-        const warmupData = await warmupRes.json();
-        // 트리거 응답 본문은 버리고, '모델 변경 완료' 알림만 대화창에 상시 표시 대기
-        setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
-      } else {
-        setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
+      if (!silent) {
+        if (warmupRes.ok) {
+          // 트리거 응답 본문은 버리고, '모델 변경 완료' 알림만 대화창에 상시 표시 대기
+          setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
+        } else {
+          setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
+        }
       }
     } catch (e) {
       console.warn(`[ZENA] 모델(${modelId}) 사전 로드/워밍업 실패:`, e);
-      setAssistantMessage(`⚠️ [${modelId}] 모델 변경 중 오류가 발생했습니다.`);
+      if (!silent) {
+        setAssistantMessage(`⚠️ [${modelId}] 모델 변경 중 오류가 발생했습니다.`);
+      }
     }
   }, [getEffectiveSystemPrompt]);
 
   const handleChangeSelectedModel = useCallback((model: string) => {
+    if (!model || model === selectedModelRef.current) return;
+    selectedModelRef.current = model;
     setSelectedModel(model);
     preloadAndWarmupModel(model);
     busRef.current?.postMessage({
@@ -851,6 +865,7 @@ export default function Home() {
           initialModel = params.selectedModel;
         }
         if (initialModel) {
+          selectedModelRef.current = initialModel;
           setSelectedModel(initialModel);
         }
       }
@@ -880,12 +895,12 @@ export default function Home() {
       }
     }
 
-    // 앱 시작 직후 저장된 모델이 명시적으로 존재할 때만 사전 로딩(Warm-up) 비동기 호출
+    // 앱 시작 직후 저장된 모델이 명시적으로 존재할 때만 조용히 백그라운드 사전 로딩(Warm-up) 호출
     // 저장된 기록이 없으면 강제로 qwen을 올리지 않고 그대로 내버려 둠
     if (!hasPreloadedInitialModelRef.current) {
       hasPreloadedInitialModelRef.current = true;
       if (initialModel) {
-        preloadAndWarmupModel(initialModel);
+        preloadAndWarmupModel(initialModel, { silent: true });
       }
     }
   }, [viewer, preloadAndWarmupModel]);
@@ -1985,7 +2000,8 @@ export default function Home() {
           break;
 
         case "USER_SEND_MESSAGE":
-          if (data.model && data.model !== selectedModel) {
+          if (data.model && data.model !== selectedModelRef.current) {
+            selectedModelRef.current = data.model;
             setSelectedModel(data.model);
           }
           if (data.profileOverride !== undefined) {
@@ -2004,6 +2020,8 @@ export default function Home() {
           break;
 
         case "MODEL_CHANGED":
+          if (!data.model || data.model === selectedModelRef.current) break;
+          selectedModelRef.current = data.model;
           setSelectedModel(data.model);
           profileOverrideRef.current = "auto";
           preloadAndWarmupModel(data.model);

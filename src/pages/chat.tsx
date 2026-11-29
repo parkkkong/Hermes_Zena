@@ -12,6 +12,8 @@ import {
   WorkspaceCategory,
   HermesProfileOverride,
   HermesProfilesMap,
+  KpopMetaPipelineState,
+  MetaPipelineEvent,
 } from "@/types/workspace";
 import { SidebarRail, SIDEBAR_RAIL_WIDTH } from "@/components/workspace/SidebarRail";
 import { ChatTimeline } from "@/components/workspace/ChatTimeline";
@@ -82,6 +84,8 @@ export default function ChatWorkspacePage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [isBodySynced, setIsBodySynced] = useState(false);
   const [currentTps, setCurrentTps] = useState<number | null>(null);
+  const [metaRunState, setMetaRunState] = useState<KpopMetaPipelineState | null>(null);
+  const metaAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -235,6 +239,7 @@ export default function ChatWorkspacePage() {
   };
 
   const handleSelectModel = (model: string) => {
+    if (!model || model === selectedModel) return;
     setSelectedModel(model);
     if (profileOverride !== "auto") {
       handleChangeProfileOverride("auto");
@@ -529,6 +534,274 @@ export default function ChatWorkspacePage() {
         .catch((e) => console.error("새 대화 백그라운드 세션 보관 실패:", e));
     }
   }, [fetchSessions, syncCurrentSessionId, handleChangeProfileOverride]);
+
+  // K-POP MV 메타워크플로우 실시간 마크다운 보고서 생성
+  const buildMetaPipelineMarkdown = (state: KpopMetaPipelineState): string => {
+    const stageLabels: Record<number, string> = {
+      1: "Suno 음원·가사·BPM 생성",
+      2: "디렉터 스토리보드 & 5초 샷 리스트",
+      3: "5090-Comfy-Flux 캐릭터·키프레임 생성",
+      4: "5090-Comfy-MiniMax I2V & gemini3.8 비전 검수",
+      5: "FFmpeg 최종 BGM 합성 MV 완성",
+    };
+    const lines: string[] = [
+      `# 🎬 K-POP MV Meta-Pipeline (${state.dryRun ? "Dry-Run" : "Live"})`,
+      `- **Run ID:** \`${state.runId}\``,
+      `- **상태:** \`${state.status.toUpperCase()}\` (Stage ${state.currentStage}/5: ${stageLabels[state.currentStage] || ""})`,
+      `- **컨셉:** ${state.concept}`,
+      "",
+      `## 1. 음원 & 캐릭터 시트`,
+      state.musicTrack
+        ? `- **음원:** ${state.musicTrack.title} (${state.musicTrack.bpm} BPM, ${state.musicTrack.provider}${
+            state.musicTrack.audioFilename ? `, \`${state.musicTrack.audioFilename}\`` : ""
+          })`
+        : "- **음원:** 대기 중...",
+      state.characterSheet
+        ? `- **그룹/시트:** ${state.characterSheet.groupName}${
+            state.characterSheet.imageFilename ? ` (\`${state.characterSheet.imageFilename}\`)` : ""
+          }`
+        : "- **그룹/시트:** 대기 중...",
+    ];
+
+    if (state.artifacts.length > 0) {
+      lines.push("", "## 2. 샷별 생성 및 비전 Critic 검수 현황");
+      for (const art of state.artifacts) {
+        const verdictBadge = art.criticVerdict ? ` · **${art.criticVerdict}**` : "";
+        const kfText = art.keyframeFilename ? `KF:\`${art.keyframeFilename}\`` : "KF:대기";
+        const vidText = art.videoFilename ? `Video:\`${art.videoFilename}\`` : "Video:대기";
+        lines.push(
+          `- **${art.shotId}** (${art.section}) — \`${art.status}\` (시도 ${art.attempts})${verdictBadge} | ${kfText} | ${vidText}`
+        );
+        if (art.criticFeedback) {
+          lines.push(`  - Critic: ${art.criticFeedback}`);
+        }
+      }
+    }
+
+    if (state.finalVideo) {
+      lines.push(
+        "",
+        "## 3. 최종 완성 MV",
+        `- **파일명:** \`${state.finalVideo.filename}\``,
+        state.finalVideo.previewUrl ? `- **미리보기 URL:** ${state.finalVideo.previewUrl}` : "",
+        state.finalVideo.localWindowsPath ? `- **로컬 경로:** \`${state.finalVideo.localWindowsPath}\`` : ""
+      );
+    }
+
+    if (state.error) {
+      lines.push("", `> ❌ **오류:** ${state.error}`);
+    }
+
+    if (state.logs.length > 0) {
+      lines.push("", "## 4. 최근 실행 로그", "```text");
+      for (const entry of state.logs.slice(-15)) {
+        lines.push(
+          `[${new Date(entry.timestamp).toLocaleTimeString()}] [S${entry.stage}] [${entry.level.toUpperCase()}] ${entry.message}`
+        );
+      }
+      lines.push("```");
+    }
+
+    return lines.filter((line) => line !== undefined).join("\n");
+  };
+
+  // K-POP MV 메타워크플로우 중단
+  const handleAbortMetaPipeline = () => {
+    metaAbortRef.current?.abort();
+    metaAbortRef.current = null;
+    pushAvatarTaskNotice("error", "K-POP MV 메타워크플로우 실행을 중단했어.");
+  };
+
+  // K-POP MV 메타워크플로우 SSE 실행
+  const handleRunMetaPipeline = async (params: {
+    workflowId: string;
+    concept: string;
+    shotCount: number;
+    maxReviseAttempts: number;
+    aspectRatio: "16:9" | "9:16" | "1:1";
+    dryRun: boolean;
+  }) => {
+    metaAbortRef.current?.abort();
+    const controller = new AbortController();
+    metaAbortRef.current = controller;
+
+    const initialState: KpopMetaPipelineState = {
+      runId: `mv_pending_${Date.now()}`,
+      workflowId: params.workflowId,
+      concept: params.concept,
+      status: "running",
+      currentStage: 1,
+      dryRun: params.dryRun,
+      shots: [],
+      artifacts: [],
+      logs: [],
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    setMetaRunState(initialState);
+    setWorkflows((prev) =>
+      prev.map((w) => (w.id === params.workflowId ? { ...w, status: "running" } : w))
+    );
+    pushAvatarTaskNotice(
+      "running",
+      `K-POP MV 5단계 파이프라인 시작 (${params.dryRun ? "Dry-Run" : "5090+Suno"})…`
+    );
+
+    const syncMetaArtifact = (nextState: KpopMetaPipelineState) => {
+      const art: Artifact = {
+        id: `art-meta-${params.workflowId}`,
+        title: `[Meta-Pipeline] K-POP MV (${nextState.status.toUpperCase()})`,
+        type: "markdown",
+        content: buildMetaPipelineMarkdown(nextState),
+        createdAt: new Date(nextState.updatedAt).toISOString(),
+      };
+      setArtifacts((prev) => [art, ...prev.filter((a) => a.id !== art.id)]);
+      setActiveArtifact(art);
+      setIsCanvasOpen(true);
+    };
+    syncMetaArtifact(initialState);
+
+    let liveState = initialState;
+
+    try {
+      const res = await fetch("/api/workflows/meta/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workflowId: params.workflowId,
+          concept: params.concept,
+          shotCount: params.shotCount,
+          maxReviseAttempts: params.maxReviseAttempts,
+          aspectRatio: params.aspectRatio,
+          dryRun: params.dryRun,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok || !res.body) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson?.error || `HTTP ${res.status} 메타워크플로우 시작 실패`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+
+      const applyEvent = (ev: MetaPipelineEvent) => {
+        if (ev.type === "pipeline_start") {
+          liveState = { ...liveState, runId: ev.runId, updatedAt: ev.timestamp };
+        } else if (ev.type === "stage_start") {
+          liveState = { ...liveState, currentStage: ev.stage, updatedAt: ev.timestamp };
+        } else if (ev.type === "stage_complete") {
+          const nextMusic = (ev.data?.musicTrack as KpopMetaPipelineState["musicTrack"]) || liveState.musicTrack;
+          const nextSheet =
+            (ev.data?.characterSheet as KpopMetaPipelineState["characterSheet"]) || liveState.characterSheet;
+          liveState = {
+            ...liveState,
+            musicTrack: nextMusic,
+            characterSheet: nextSheet,
+            updatedAt: ev.timestamp,
+          };
+        } else if (ev.type === "shot_update") {
+          const exists = liveState.artifacts.some((a) => a.shotId === ev.artifact.shotId);
+          const nextArtifacts = exists
+            ? liveState.artifacts.map((a) => (a.shotId === ev.artifact.shotId ? ev.artifact : a))
+            : [...liveState.artifacts, ev.artifact];
+          liveState = { ...liveState, artifacts: nextArtifacts, updatedAt: ev.timestamp };
+        } else if (ev.type === "log") {
+          liveState = {
+            ...liveState,
+            logs: [...liveState.logs, { timestamp: ev.timestamp, stage: ev.stage, level: ev.level, message: ev.message }],
+            updatedAt: ev.timestamp,
+          };
+        } else if (ev.type === "pipeline_complete") {
+          liveState = ev.state;
+        } else if (ev.type === "pipeline_error") {
+          liveState = ev.state;
+        }
+
+        setMetaRunState(liveState);
+        syncMetaArtifact(liveState);
+
+        if (ev.type === "pipeline_complete") {
+          const doneMsg: Message = {
+            role: "assistant",
+            content: [
+              `🎬 **K-POP MV 메타워크플로우가 완료됐어!**${ev.state.dryRun ? " (Dry-Run)" : ""}`,
+              ev.state.musicTrack
+                ? `- **음원:** ${ev.state.musicTrack.title} (${ev.state.musicTrack.bpm} BPM)`
+                : "",
+              ev.state.finalVideo
+                ? `- **최종 영상:** \`${ev.state.finalVideo.filename}\`${
+                    ev.state.finalVideo.previewUrl ? ` ([미리보기](${ev.state.finalVideo.previewUrl}))` : ""
+                  }`
+                : "",
+              `- **처리 샷 수:** ${ev.state.artifacts.length}개`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          };
+          const nextMessages = [...messagesRef.current, doneMsg];
+          setMessages(nextMessages);
+          busRef.current?.postMessage({
+            type: "SYNC_CHAT_LOG",
+            messages: nextMessages,
+            sessionId: currentSessionIdRef.current,
+          } as ZenaBusEvent);
+          pushAvatarTaskNotice("done", `K-POP MV 완성: ${ev.state.finalVideo?.filename || "완료"}`);
+          fetchWorkflows();
+        } else if (ev.type === "pipeline_error") {
+          const errMsg: Message = {
+            role: "assistant",
+            content: `❌ **K-POP MV 메타워크플로우 실패 (Stage ${ev.stage}):** ${ev.message}`,
+          };
+          const nextMessages = [...messagesRef.current, errMsg];
+          setMessages(nextMessages);
+          busRef.current?.postMessage({
+            type: "SYNC_CHAT_LOG",
+            messages: nextMessages,
+            sessionId: currentSessionIdRef.current,
+          } as ZenaBusEvent);
+          pushAvatarTaskNotice("error", ev.message);
+          fetchWorkflows();
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+          try {
+            applyEvent(JSON.parse(jsonStr) as MetaPipelineEvent);
+          } catch {
+            // 불완전 청크 무시
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") {
+        setMetaRunState((prev) => (prev ? { ...prev, status: "aborted", updatedAt: Date.now() } : prev));
+        fetchWorkflows();
+        return;
+      }
+      const message = err?.message || "메타워크플로우 실행 중 오류가 발생했습니다.";
+      setMetaRunState((prev) => (prev ? { ...prev, status: "failed", error: message, updatedAt: Date.now() } : prev));
+      pushAvatarTaskNotice("error", message);
+      fetchWorkflows();
+    } finally {
+      if (metaAbortRef.current === controller) {
+        metaAbortRef.current = null;
+      }
+    }
+  };
 
   // 워크플로우 론칭 (5090-Comfy / 5090-Basalt-QFN 실전 세팅 & 도커 로그 캔버스·채팅 알림 연동)
   const handleTriggerWorkflow = async (id: string) => {
@@ -1043,6 +1316,30 @@ export default function ChatWorkspacePage() {
     if (isMonitorOffIntent(text)) {
       console.log(`[SystemControl/Chat] 모니터 끄기 명령 감지 -> 디스플레이 화면 끄기 실행`);
       await triggerMonitorOff();
+      return;
+    }
+
+    // [Fast-Path] K-POP MV 메타워크플로우 트리거 (/뮤비, /kpop, /mv)
+    const mvTriggerMatch = text.trim().match(/^\/(뮤비|kpop|mv)(?:\s+([\s\S]+))?$/i);
+    if (mvTriggerMatch) {
+      const rawArgs = (mvTriggerMatch[2] || "").trim();
+      const isDryRun = /(--dry|드라이런)/i.test(rawArgs);
+      const cleanedConcept = rawArgs.replace(/(--dry|드라이런)/gi, "").trim();
+      const metaWf = workflows.find((w) => w.moduleType === "meta_pipeline");
+      const finalConcept =
+        cleanedConcept ||
+        metaWf?.defaultConcept ||
+        "20대 4인조 K-POP 걸그룹 네온 사이버팝 댄스 MV — 서울 네온 스카이라인 옥상과 홀로그램 무대";
+      const userMsg: Message = { role: "user", content: text };
+      setMessages((prev) => [...prev, userMsg]);
+      await handleRunMetaPipeline({
+        workflowId: metaWf?.id || "kpop-mv-meta-pipeline",
+        concept: finalConcept,
+        shotCount: 4,
+        maxReviseAttempts: 2,
+        aspectRatio: "16:9",
+        dryRun: isDryRun,
+      });
       return;
     }
 
@@ -1568,6 +1865,9 @@ export default function ChatWorkspacePage() {
                   onCreateWorkflow={handleCreateWorkflow}
                   onDeleteWorkflow={handleDeleteWorkflow}
                   onResetWorkflowStatus={handleResetWorkflowStatus}
+                  metaRunState={metaRunState}
+                  onRunMetaPipeline={handleRunMetaPipeline}
+                  onAbortMetaPipeline={handleAbortMetaPipeline}
                   mcpServers={mcpServers}
                   mcpLoading={mcpLoading}
                   mcpNeedsReload={mcpNeedsReload}

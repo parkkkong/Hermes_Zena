@@ -221,12 +221,27 @@ export type WorkstationWorkflow = {
   logs?: string;
   agentModel?: string;
   agentProfile?: HermesProfileId;
-  moduleType?: "comfy_flux" | "comfy_minimax" | "basalt_llm" | "docker_generic" | "vectordb";
+  moduleType?:
+    | "comfy_flux"
+    | "comfy_minimax"
+    | "basalt_llm"
+    | "meta_pipeline"
+    | "docker_generic"
+    | "vectordb";
   triggerCommands?: string[];
   engine?: string;
   mcpTool?: string;
   promptGuide?: string;
   endpoint?: string;
+  criticModel?: string;
+  pipelineSteps?: Array<{
+    stage: number;
+    id: string;
+    name: string;
+    moduleRef: string;
+    description: string;
+  }>;
+  defaultConcept?: string;
 };
 
 export type HermesProfileId = "zena" | "zena-fast";
@@ -355,5 +370,154 @@ export type WorkspaceRunEvent =
       type: "run_error";
       runId: string;
       message: string;
+      timestamp: number;
+    };
+
+export type KpopSongSection = "Intro" | "Verse" | "Pre-Chorus" | "Chorus" | "Bridge" | "Outro";
+
+export type KpopMusicTrack = {
+  title: string;
+  styleTags: string;
+  bpm: number;
+  durationSec: number;
+  lyrics: string;
+  audioFilename?: string;
+  audioUrl?: string;
+  provider: "suno" | "acestep" | "dry_run";
+};
+
+export type KpopCharacterSheetSpec = {
+  groupName: string;
+  concept: string;
+  membersSummary: string;
+  visualStyle: string;
+  masterPrompt: string;
+  aspectRatio: "16:9" | "9:16" | "1:1";
+  imageFilename?: string;
+  previewUrl?: string;
+};
+
+export type KpopShotSpec = {
+  shotId: string;
+  order: number;
+  section: KpopSongSection;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  lyricExcerpt: string;
+  outfit: string;
+  background: string;
+  choreography: string;
+  cameraMovement: string;
+  keyframePrompt: string;
+  visualPrompt: string;
+  audioPrompt: string;
+};
+
+export type KpopShotArtifact = {
+  shotId: string;
+  order: number;
+  section: KpopSongSection;
+  status: "pending" | "keyframe_done" | "rendering" | "reviewing" | "approved" | "revise" | "failed";
+  keyframeFilename?: string;
+  keyframePreviewUrl?: string;
+  videoFilename?: string;
+  videoPreviewUrl?: string;
+  criticVerdict?: "APPROVED" | "REVISE";
+  criticFeedback?: string;
+  attempts: number;
+  error?: string;
+};
+
+export type KpopMetaPipelineStage = 1 | 2 | 3 | 4 | 5;
+
+export type KpopMetaPipelineState = {
+  runId: string;
+  workflowId: string;
+  concept: string;
+  status: "idle" | "running" | "completed" | "failed" | "aborted";
+  currentStage: KpopMetaPipelineStage;
+  dryRun: boolean;
+  musicTrack?: KpopMusicTrack;
+  characterSheet?: KpopCharacterSheetSpec;
+  shots: KpopShotSpec[];
+  artifacts: KpopShotArtifact[];
+  finalVideo?: {
+    filename: string;
+    previewUrl?: string;
+    localWindowsPath?: string;
+    durationSec?: number;
+  };
+  logs: Array<{
+    timestamp: number;
+    stage: KpopMetaPipelineStage;
+    level: "info" | "warn" | "error";
+    message: string;
+  }>;
+  startedAt: number;
+  updatedAt: number;
+  error?: string;
+};
+
+export type MetaPipelineEvent =
+  | {
+      type: "pipeline_start";
+      runId: string;
+      concept: string;
+      dryRun: boolean;
+      totalStages: 5;
+      timestamp: number;
+    }
+  | {
+      type: "stage_start";
+      runId: string;
+      stage: KpopMetaPipelineStage;
+      title: string;
+      timestamp: number;
+    }
+  | {
+      type: "stage_complete";
+      runId: string;
+      stage: KpopMetaPipelineStage;
+      summary: string;
+      data?: Record<string, unknown>;
+      timestamp: number;
+    }
+  | {
+      type: "shot_update";
+      runId: string;
+      artifact: KpopShotArtifact;
+      timestamp: number;
+    }
+  | {
+      type: "critic_review";
+      runId: string;
+      shotId: string;
+      attempt: number;
+      verdict: "APPROVED" | "REVISE";
+      feedback: string;
+      criticModel: string;
+      timestamp: number;
+    }
+  | {
+      type: "log";
+      runId: string;
+      stage: KpopMetaPipelineStage;
+      level: "info" | "warn" | "error";
+      message: string;
+      timestamp: number;
+    }
+  | {
+      type: "pipeline_complete";
+      runId: string;
+      state: KpopMetaPipelineState;
+      timestamp: number;
+    }
+  | {
+      type: "pipeline_error";
+      runId: string;
+      stage: KpopMetaPipelineStage;
+      message: string;
+      state: KpopMetaPipelineState;
       timestamp: number;
     };

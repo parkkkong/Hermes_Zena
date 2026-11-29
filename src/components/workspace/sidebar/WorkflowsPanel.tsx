@@ -1,5 +1,9 @@
 import React, { useState } from "react";
-import { WorkflowNodeTelemetry, WorkstationWorkflow } from "@/types/workspace";
+import {
+  KpopMetaPipelineState,
+  WorkflowNodeTelemetry,
+  WorkstationWorkflow,
+} from "@/types/workspace";
 import {
   IconChevronDown,
   IconCpu,
@@ -38,6 +42,16 @@ type Props = {
   }) => void;
   onDeleteWorkflow?: (id: string) => void;
   onResetWorkflowStatus?: (id: string) => void;
+  metaRunState?: KpopMetaPipelineState | null;
+  onRunMetaPipeline?: (params: {
+    workflowId: string;
+    concept: string;
+    shotCount: number;
+    maxReviseAttempts: number;
+    aspectRatio: "16:9" | "9:16" | "1:1";
+    dryRun: boolean;
+  }) => void;
+  onAbortMetaPipeline?: () => void;
 };
 
 export const WorkflowsPanel = ({
@@ -51,6 +65,9 @@ export const WorkflowsPanel = ({
   onCreateWorkflow,
   onDeleteWorkflow,
   onResetWorkflowStatus,
+  metaRunState = null,
+  onRunMetaPipeline,
+  onAbortMetaPipeline,
 }: Props) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newWfName, setNewWfName] = useState("");
@@ -59,6 +76,20 @@ export const WorkflowsPanel = ({
   const [newWfTargetGpu, setNewWfTargetGpu] = useState("5090-Comfy-Flux");
   const [newWfVram, setNewWfVram] = useState("~16GB");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [metaModalWf, setMetaModalWf] = useState<WorkstationWorkflow | null>(null);
+  const [metaConcept, setMetaConcept] = useState("");
+  const [metaShotCount, setMetaShotCount] = useState(4);
+  const [metaMaxRevise, setMetaMaxRevise] = useState(2);
+  const [metaAspectRatio, setMetaAspectRatio] = useState<"16:9" | "9:16" | "1:1">("16:9");
+  const [metaDryRun, setMetaDryRun] = useState(false);
+
+  const openMetaLaunchModal = (wf: WorkstationWorkflow) => {
+    setMetaModalWf(wf);
+    setMetaConcept(
+      wf.defaultConcept ||
+        "20대 4인조 K-POP 걸그룹 네온 사이버팝 댄스 MV — 서울 네온 스카이라인 옥상과 홀로그램 무대"
+    );
+  };
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -198,6 +229,13 @@ export const WorkflowsPanel = ({
                 };
 
             const isExpanded = Boolean(expandedIds[wf.id]);
+            const isMetaPipeline = wf.moduleType === "meta_pipeline";
+            const activeMetaForThisWf =
+              isMetaPipeline && metaRunState && metaRunState.workflowId === wf.id
+                ? metaRunState
+                : null;
+            const isMetaRunning = activeMetaForThisWf?.status === "running";
+            const effectiveIsRunning = isRunning || isMetaRunning;
 
             return (
               <div
@@ -308,6 +346,89 @@ export const WorkflowsPanel = ({
                       )}
                     </div>
 
+                    {isMetaPipeline && wf.pipelineSteps && wf.pipelineSteps.length > 0 && (
+                      <div className="p-[8px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] flex flex-col gap-[5px]">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-[var(--dsh-text-muted)]">
+                          <span>5-STAGE META PIPELINE</span>
+                          {activeMetaForThisWf && (
+                            <span
+                              style={{
+                                color:
+                                  activeMetaForThisWf.status === "completed"
+                                    ? "#34d399"
+                                    : activeMetaForThisWf.status === "failed"
+                                    ? "#f87171"
+                                    : "#fbbf24",
+                              }}
+                            >
+                              {activeMetaForThisWf.status.toUpperCase()}
+                              {activeMetaForThisWf.dryRun ? " · DRY" : ""}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-col gap-[3px]">
+                          {wf.pipelineSteps.map((st) => {
+                            const isStageDone =
+                              activeMetaForThisWf &&
+                              (activeMetaForThisWf.status === "completed" ||
+                                activeMetaForThisWf.currentStage > st.stage);
+                            const isStageActive =
+                              activeMetaForThisWf &&
+                              activeMetaForThisWf.status === "running" &&
+                              activeMetaForThisWf.currentStage === st.stage;
+                            const stepColor = isStageDone
+                              ? "#34d399"
+                              : isStageActive
+                              ? "#fbbf24"
+                              : "var(--dsh-text-muted)";
+
+                            return (
+                              <div
+                                key={st.id}
+                                className="flex items-center justify-between gap-[6px] text-[10.5px]"
+                              >
+                                <span className="truncate" style={{ color: stepColor }}>
+                                  {isStageDone ? "✓" : isStageActive ? "▶" : "○"} {st.stage}. {st.name}
+                                </span>
+                                <span className="text-[9.5px] font-mono text-[var(--dsh-text-muted)] shrink-0">
+                                  {st.moduleRef}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {activeMetaForThisWf && activeMetaForThisWf.artifacts.length > 0 && (
+                          <div className="flex flex-wrap gap-[4px] pt-[4px] border-t border-[var(--dsh-border-subtle)]">
+                            {activeMetaForThisWf.artifacts.map((art) => {
+                              const badgeLabel = art.criticVerdict || art.status.toUpperCase();
+                              const artColor =
+                                art.status === "approved"
+                                  ? "#34d399"
+                                  : art.status === "failed"
+                                  ? "#f87171"
+                                  : art.status === "revise"
+                                  ? "#fb923c"
+                                  : "#fbbf24";
+                              return (
+                                <span
+                                  key={art.shotId}
+                                  className="px-[5px] py-[2px] rounded-[5px] text-[9.5px] font-mono border"
+                                  style={{
+                                    borderColor: "var(--dsh-border-subtle)",
+                                    backgroundColor: "var(--dsh-card-bg)",
+                                    color: artColor,
+                                  }}
+                                  title={art.criticFeedback || art.status}
+                                >
+                                  {art.shotId}: {badgeLabel}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between pt-[6px] border-t border-[var(--dsh-border-subtle)] gap-[6px]">
                       <div className="flex items-center gap-[4px]">
                         <button
@@ -320,7 +441,19 @@ export const WorkflowsPanel = ({
                           <span>로그</span>
                         </button>
 
-                        {isRunning && onResetWorkflowStatus && (
+                        {isMetaRunning && onAbortMetaPipeline && (
+                          <button
+                            type="button"
+                            onClick={onAbortMetaPipeline}
+                            className="h-[28px] px-[7px] rounded-[7px] text-[11px] font-medium text-rose-400 hover:bg-rose-500/10 flex items-center gap-[4px] transition-colors cursor-pointer"
+                            title="실행 중인 메타파이프라인 중단"
+                          >
+                            <IconX size={11} />
+                            <span>중단</span>
+                          </button>
+                        )}
+
+                        {isRunning && !isMetaRunning && onResetWorkflowStatus && (
                           <button
                             type="button"
                             onClick={() => onResetWorkflowStatus(wf.id)}
@@ -362,15 +495,19 @@ export const WorkflowsPanel = ({
 
                       <button
                         type="button"
-                        onClick={() => onTriggerWorkflow(wf.id)}
-                        disabled={isRunning}
+                        onClick={() =>
+                          isMetaPipeline && onRunMetaPipeline
+                            ? openMetaLaunchModal(wf)
+                            : onTriggerWorkflow(wf.id)
+                        }
+                        disabled={effectiveIsRunning}
                         className={`h-[28px] px-[10px] rounded-[7px] text-[11px] font-semibold flex items-center gap-[5px] transition-all shrink-0 ${
-                          isRunning
+                          effectiveIsRunning
                             ? "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border border-[var(--dsh-border-subtle)] cursor-not-allowed"
                             : "cursor-pointer active:scale-95 hover:brightness-110"
                         }`}
                         style={
-                          !isRunning
+                          !effectiveIsRunning
                             ? {
                                 backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
                                 border: "1px solid var(--zena-pink-border, rgba(255,92,138,0.45))",
@@ -380,7 +517,7 @@ export const WorkflowsPanel = ({
                         }
                       >
                         <IconPlay size={11} />
-                        <span>{isRunning ? "실행 중..." : "론칭"}</span>
+                        <span>{effectiveIsRunning ? "실행 중..." : isMetaPipeline ? "실행 설정" : "론칭"}</span>
                       </button>
                     </div>
                   </>
@@ -390,6 +527,141 @@ export const WorkflowsPanel = ({
           })
         )}
       </div>
+
+      {metaModalWf && (
+        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-30 p-[14px] flex flex-col justify-center">
+          <div className="bg-[var(--dsh-sidebar-bg)] border border-[var(--dsh-border)] rounded-[14px] p-[16px] flex flex-col gap-[10px] shadow-2xl max-h-full overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[var(--dsh-border-subtle)] pb-[8px]">
+              <span className="font-bold text-[13px] text-[var(--dsh-text-primary)]">
+                🎬 {metaModalWf.name} 실행
+              </span>
+              <button
+                type="button"
+                onClick={() => setMetaModalWf(null)}
+                className="w-[24px] h-[24px] rounded-[6px] flex items-center justify-center text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
+              >
+                <IconX size={13} />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-[4px]">
+              <label className="text-[10.5px] font-medium text-[var(--dsh-text-secondary)]">
+                MV 컨셉 / 연출 프롬프트
+              </label>
+              <textarea
+                rows={3}
+                value={metaConcept}
+                onChange={(e) => setMetaConcept(e.target.value)}
+                placeholder="예: 20대 4인조 K-POP 걸그룹 네온 사이버팝 댄스 MV..."
+                className="px-[10px] py-[7px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] rounded-[8px] text-[12px] text-[var(--dsh-text-primary)] placeholder-[var(--dsh-text-muted)] focus:outline-none focus:border-[var(--zena-pink-border)] resize-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-[8px]">
+              <div className="flex flex-col gap-[4px]">
+                <label className="text-[10px] font-medium text-[var(--dsh-text-secondary)]">
+                  샷 수 (각 5초)
+                </label>
+                <input
+                  type="number"
+                  min={2}
+                  max={8}
+                  value={metaShotCount}
+                  onChange={(e) =>
+                    setMetaShotCount(Math.min(8, Math.max(2, Number(e.target.value) || 4)))
+                  }
+                  className="px-[8px] py-[6px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] rounded-[8px] text-[12px] text-[var(--dsh-text-primary)]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-[4px]">
+                <label className="text-[10px] font-medium text-[var(--dsh-text-secondary)]">
+                  Critic 재시도
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={3}
+                  value={metaMaxRevise}
+                  onChange={(e) =>
+                    setMetaMaxRevise(Math.min(3, Math.max(1, Number(e.target.value) || 2)))
+                  }
+                  className="px-[8px] py-[6px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] rounded-[8px] text-[12px] text-[var(--dsh-text-primary)]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-[4px]">
+                <label className="text-[10px] font-medium text-[var(--dsh-text-secondary)]">
+                  화면 비율
+                </label>
+                <select
+                  value={metaAspectRatio}
+                  onChange={(e) =>
+                    setMetaAspectRatio(e.target.value as "16:9" | "9:16" | "1:1")
+                  }
+                  className="px-[8px] py-[6px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] rounded-[8px] text-[12px] text-[var(--dsh-text-primary)]"
+                >
+                  <option value="16:9">16:9</option>
+                  <option value="9:16">9:16</option>
+                  <option value="1:1">1:1</option>
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-[8px] px-[9px] py-[7px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={metaDryRun}
+                onChange={(e) => setMetaDryRun(e.target.checked)}
+                className="accent-[var(--zena-pink,#ff5c8a)]"
+              />
+              <div className="flex flex-col">
+                <span className="text-[11px] font-medium text-[var(--dsh-text-primary)]">
+                  Dry-Run 모드 (모의 아티팩트 검증)
+                </span>
+                <span className="text-[9.5px] text-[var(--dsh-text-muted)]">
+                  5090 GPU·Suno 호출 없이 5단계 파이프라인과 Critic 루프만 검증합니다.
+                </span>
+              </div>
+            </label>
+
+            <div className="flex items-center justify-end gap-[6px] pt-[6px]">
+              <button
+                type="button"
+                onClick={() => setMetaModalWf(null)}
+                className="h-[30px] px-[12px] rounded-[8px] bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-secondary)] text-[11.5px] font-medium"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmedConcept = metaConcept.trim();
+                  if (!trimmedConcept) {
+                    alert("MV 컨셉을 입력하세요.");
+                    return;
+                  }
+                  const targetId = metaModalWf.id;
+                  setMetaModalWf(null);
+                  setExpandedIds((prev) => ({ ...prev, [targetId]: true }));
+                  onRunMetaPipeline?.({
+                    workflowId: targetId,
+                    concept: trimmedConcept,
+                    shotCount: metaShotCount,
+                    maxReviseAttempts: metaMaxRevise,
+                    aspectRatio: metaAspectRatio,
+                    dryRun: metaDryRun,
+                  });
+                }}
+                className="h-[30px] px-[14px] rounded-[8px] font-semibold text-[11.5px] text-white cursor-pointer"
+                style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+              >
+                5단계 파이프라인 시작
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isModalOpen && (
         <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-30 p-[14px] flex flex-col justify-center">
