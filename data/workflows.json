@@ -46,5 +46,29 @@
     "promptGuide": "카메라 무빙·씬 전개(visual_prompt)와 환경음/사운드트랙(audio_prompt) 분리 구성",
     "containerId": "5090-comfy-docker",
     "logs": "[14:46:14] [5090-Comfy] 초기 상태 - Basalt 로드: False, ComfyUI 활성: True, VRAM: 17383 MiB\n[14:46:14] [5090-Comfy] 기동 완료 (status=already_active, ComfyUI=True, VRAM=17383 MiB)\n[오후 2:46:13] [Module] engine=minimax_h3, mcp=mcp__zenos-comfy__generate_video_minimax\n[오후 2:46:13] [Agent Setup] 대화 에이전트: solar (zena) 준비 완료"
+  },
+  {
+    "id": "5090-basalt-qfn",
+    "name": "5090-Basalt-QFN",
+    "description": "로컬 코딩·추론 전담 LLM 모듈(Qwen3.8-FN-NVFP4-DQ8, 256K 컨텍스트·비전 지원)입니다. ComfyUI 종료 → Basalt(:8080) VRAM 적재 → OpenAI/Anthropic 호환 API와 QFN_DQ8 에이전트를 즉시 활성화합니다.",
+    "dockerImage": "basalt 0.3.2 · Qwen3.8-FN-NVFP4-DQ8 (262K ctx)",
+    "targetGpu": "5090-Basalt-QFN",
+    "vramUsage": "32GB (Comfy↔Basalt 상호배타)",
+    "status": "idle",
+    "lastRun": null,
+    "port": "8080",
+    "endpoint": "http://192.168.0.26:8080/v1",
+    "agentModel": "QFN_DQ8",
+    "agentProfile": "zena-fast",
+    "moduleType": "basalt_llm",
+    "triggerCommands": [
+      "/qfn",
+      "/로컬코딩",
+      "/basalt"
+    ],
+    "engine": "basalt_qfn_dq8",
+    "mcpTool": "mcp__zenos-comfy__manage_b_node_mode(target_mode='basalt')",
+    "promptGuide": "로컬 코딩·리팩토링·코드리뷰·구조화 JSON 출력용 (API: http://192.168.0.26:8080/v1, 모델 ID: Qwen3.8-FN-NVFP4-DQ8 / Hermes: QFN_DQ8)",
+    "containerId": "5090-basalt-qfn"
   }
 ]

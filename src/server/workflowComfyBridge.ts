@@ -14,6 +14,10 @@ export function isComfy5090WorkflowId(id: string): boolean {
   return id === "5090-comfy" || id.startsWith("5090-comfy-");
 }
 
+export function isBasalt5090WorkflowId(id: string): boolean {
+  return id === "5090-basalt-qfn" || id.startsWith("5090-basalt-");
+}
+
 export type ComfySetupScriptResult = {
   success: boolean;
   action: "status" | "start" | "stop";

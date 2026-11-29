@@ -3,7 +3,9 @@ import fs from "fs";
 import path from "path";
 import { WorkstationWorkflow } from "@/types/workspace";
 import {
+  BASALT_5090_URL,
   COMFY_5090_URL,
+  isBasalt5090WorkflowId,
   isComfy5090WorkflowId,
   runComfySetupScript,
 } from "@/server/workflowComfyBridge";
@@ -70,16 +72,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           : "`/이미지`, `/사진`";
 
       for (const wf of workflows) {
-        if (!isComfy5090WorkflowId(wf.id)) continue;
-        wf.status = "running";
-        wf.containerId = "5090-comfy-docker";
-        if (wf.id === target.id) {
-          wf.lastRun = `방금 전 (${nowStr})`;
-          wf.logs = [
-            setupRes.logs || `[${nowStr}] [${target.name}] ComfyUI 기동 완료 (${comfyUrl})`,
-            `[${nowStr}] [Module] engine=${engineLabel}, mcp=${target.mcpTool || "zenos-comfy"}`,
-            `[${nowStr}] [Agent Setup] 대화 에이전트: ${recommendedModel} (${recommendedProfile}) 준비 완료`,
-          ].join("\n");
+        if (isComfy5090WorkflowId(wf.id)) {
+          wf.status = "running";
+          wf.containerId = "5090-comfy-docker";
+          if (wf.id === target.id) {
+            wf.lastRun = `방금 전 (${nowStr})`;
+            wf.logs = [
+              setupRes.logs || `[${nowStr}] [${target.name}] ComfyUI 기동 완료 (${comfyUrl})`,
+              `[${nowStr}] [Module] engine=${engineLabel}, mcp=${target.mcpTool || "zenos-comfy"}`,
+              `[${nowStr}] [Agent Setup] 대화 에이전트: ${recommendedModel} (${recommendedProfile}) 준비 완료`,
+            ].join("\n");
+          }
+        } else if (isBasalt5090WorkflowId(wf.id)) {
+          wf.status = "idle";
         }
       }
       saveWorkflows(workflows);
@@ -126,7 +131,81 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
-  // 2-B. 범용 워크플로우 Runner 론칭
+  // 2-B. 5090-Basalt-QFN 로컬 코딩·추론 LLM 실전 세팅 (ComfyUI 도커 종료 -> Basalt QFN_DQ8 VRAM 적재)
+  if (isBasalt5090WorkflowId(id)) {
+    try {
+      const setupRes = await runComfySetupScript("stop", 90000);
+      if (!setupRes.success) {
+        target.status = "failed";
+        target.logs = setupRes.logs || `[${nowStr}] [${target.name}] 세팅 실패: ${setupRes.error}`;
+        saveWorkflows(workflows);
+        const errText = setupRes.error || `${target.name} 세팅에 실패했습니다.`;
+        const isBusy = /busy|작업\s*중|렌더/i.test(errText);
+        return res.status(isBusy ? 409 : 500).json({
+          success: false,
+          workflow: target,
+          error: errText,
+        });
+      }
+
+      const recommendedModel = target.agentModel || "QFN_DQ8";
+      const recommendedProfile = target.agentProfile || "zena-fast";
+      const endpointUrl = target.endpoint || `${BASALT_5090_URL}/v1`;
+
+      for (const wf of workflows) {
+        if (isComfy5090WorkflowId(wf.id)) {
+          wf.status = "idle";
+        }
+      }
+
+      target.status = "running";
+      target.containerId = "5090-basalt-qfn";
+      target.lastRun = `방금 전 (${nowStr})`;
+      target.logs = [
+        setupRes.logs || `[${nowStr}] [${target.name}] Basalt(QFN_DQ8) VRAM 적재 완료 (${BASALT_5090_URL})`,
+        `[${nowStr}] [Module] endpoint=${endpointUrl}, model=Qwen3.8-FN-NVFP4-DQ8 (${recommendedModel})`,
+        `[${nowStr}] [Agent Setup] 대화 에이전트: ${recommendedModel} (${recommendedProfile}) 준비 완료`,
+      ].join("\n");
+      saveWorkflows(workflows);
+
+      const readyMessage = [
+        `✨ **${target.name} 로컬 LLM 세팅이 완료됐어!**`,
+        `- **API 엔드포인트:** \`${endpointUrl}\` (OpenAI / Anthropic 호환)`,
+        `- **모델 ID:** \`Qwen3.8-FN-NVFP4-DQ8\` (Hermes 별칭: \`${recommendedModel}\`)`,
+        target.mcpTool ? `- **연결 MCP 도구:** \`${target.mcpTool}\`` : "",
+        `- **LLM 에이전트 세팅:** \`${recommendedModel}\` (\`${recommendedProfile}\` 프로필)로 자동 전환됨`,
+        target.promptGuide ? `- **용도 가이드:** ${target.promptGuide}` : "",
+        ``,
+        `이제 코딩 에이전트나 채팅창에서 바로 \`QFN_DQ8\` 로컬 모델로 호출할 수 있어!`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      return res.status(200).json({
+        success: true,
+        workflow: target,
+        workflows,
+        runnerActive: true,
+        recommendedModel,
+        recommendedProfile,
+        basaltUrl: BASALT_5090_URL,
+        endpoint: endpointUrl,
+        readyMessage,
+        message: `${target.name} 로컬 LLM 세팅 완료`,
+      });
+    } catch (err: any) {
+      target.status = "failed";
+      target.logs = `[${nowStr}] [${target.name}] 실행 오류: ${err?.message || "알 수 없는 오류"}`;
+      saveWorkflows(workflows);
+      return res.status(500).json({
+        success: false,
+        workflow: target,
+        error: err?.message || `${target.name} 세팅 스크립트 호출 실패`,
+      });
+    }
+  }
+
+  // 2-C. 범용 워크플로우 Runner 론칭
   const targetGpuLabel = target.targetGpu || "5090-Comfy-Flux";
   let runnerActive = false;
   let containerId = `zena-wf-${id.replace("wf-", "")}-${Date.now().toString().slice(-4)}`;

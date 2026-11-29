@@ -5,6 +5,7 @@ import { HermesProfileId, WorkflowNodeTelemetry, WorkstationWorkflow } from "@/t
 import {
   BASALT_5090_URL,
   COMFY_5090_URL,
+  isBasalt5090WorkflowId,
   isComfy5090WorkflowId,
   MONITOR_5090_URL,
   runComfySetupScript,
@@ -57,6 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let nodeStatus: "online" | "offline" = "offline";
     let telemetry: WorkflowNodeTelemetry | null = null;
     const comfyAlive = comfyStats !== null;
+    const basaltLoaded = Boolean(basaltHealth?.loaded);
 
     if (monitorData?.gpu) {
       const g = monitorData.gpu;
@@ -103,17 +105,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // 2. 5090-Comfy 계열 모듈 실상태 동기화 (ComfyUI :8188 응답 여부에 맞춰 running <-> idle 반영)
+    // 2. 5090-Comfy 및 5090-Basalt 계열 모듈 실상태 동기화
     let dirty = false;
     for (const wf of workflows) {
-      if (!isComfy5090WorkflowId(wf.id)) continue;
-      const nextStatus: WorkstationWorkflow["status"] = comfyAlive ? "running" : "idle";
-      if (wf.status !== nextStatus && wf.status !== "failed") {
-        wf.status = nextStatus;
-        if (comfyAlive && !wf.containerId) {
-          wf.containerId = "5090-comfy-docker";
+      if (isComfy5090WorkflowId(wf.id)) {
+        const nextStatus: WorkstationWorkflow["status"] = comfyAlive ? "running" : "idle";
+        if (wf.status !== nextStatus && wf.status !== "failed") {
+          wf.status = nextStatus;
+          if (comfyAlive && !wf.containerId) {
+            wf.containerId = "5090-comfy-docker";
+          }
+          dirty = true;
         }
-        dirty = true;
+      } else if (isBasalt5090WorkflowId(wf.id)) {
+        const nextStatus: WorkstationWorkflow["status"] = basaltLoaded ? "running" : "idle";
+        if (wf.status !== nextStatus && wf.status !== "failed") {
+          wf.status = nextStatus;
+          if (basaltLoaded && !wf.containerId) {
+            wf.containerId = "5090-basalt-qfn";
+          }
+          dirty = true;
+        }
       }
     }
 
@@ -121,7 +133,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (nodeStatus === "online") {
       await Promise.all(
         workflows.map(async (wf) => {
-          if (isComfy5090WorkflowId(wf.id) || wf.status !== "running") return;
+          if (isComfy5090WorkflowId(wf.id) || isBasalt5090WorkflowId(wf.id) || wf.status !== "running") return;
           const stData = await fetchJsonWithTimeout(`${RUNNER_URL}/workflows/${wf.id}/status`, 1200);
           if (stData) {
             if (stData.status && stData.status !== wf.status) {
@@ -148,7 +160,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       telemetry,
       liveServices: {
         comfyAlive,
-        basaltLoaded: Boolean(basaltHealth?.loaded),
+        basaltLoaded,
         basaltModel: basaltHealth?.model || null,
       },
     });
@@ -207,10 +219,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           });
         }
         for (const wf of workflows) {
-          if (!isComfy5090WorkflowId(wf.id)) continue;
-          wf.status = "idle";
-          if (wf.id === id && stopRes.logs) {
-            wf.logs = stopRes.logs;
+          if (isComfy5090WorkflowId(wf.id)) {
+            wf.status = "idle";
+            if (wf.id === id && stopRes.logs) {
+              wf.logs = stopRes.logs;
+            }
+          } else if (isBasalt5090WorkflowId(wf.id)) {
+            wf.status = stopRes.basaltLoaded ? "running" : "idle";
           }
         }
         saveWorkflows(workflows);
@@ -225,6 +240,39 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(500).json({
           success: false,
           error: err?.message || "5090-Comfy 복원 스크립트 실행 중 오류가 발생했습니다.",
+        });
+      }
+    }
+
+    // 5090-Basalt-QFN VRAM 언로드 실실행
+    if (isBasalt5090WorkflowId(id) && action === "stop") {
+      try {
+        const unloadRes = await fetch(`${BASALT_5090_URL}/v1/unload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!unloadRes.ok) {
+          const errText = await unloadRes.text().catch(() => "");
+          return res.status(500).json({
+            success: false,
+            error: `Basalt(QFN_DQ8) VRAM 언로드 실패 (HTTP ${unloadRes.status}) ${errText}`.trim(),
+          });
+        }
+        target.status = "idle";
+        target.logs = `${target.logs || ""}\n[${new Date().toLocaleTimeString()}] [5090-Basalt-QFN] Basalt(QFN_DQ8) VRAM 언로드 완료\n`.trimStart();
+        saveWorkflows(workflows);
+        return res.status(200).json({
+          success: true,
+          workflow: target,
+          workflows,
+          message: "5090 Basalt(QFN_DQ8) VRAM을 언로드했습니다.",
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          success: false,
+          error: err?.message || "Basalt(QFN_DQ8) VRAM 언로드 요청 중 오류가 발생했습니다.",
         });
       }
     }

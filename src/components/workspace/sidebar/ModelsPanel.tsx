@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { IconCheck, IconCpu, IconMcp, IconModels, IconWorkflow } from "./SidebarIcons";
+import { IconCheck, IconChevronDown, IconCpu, IconMcp, IconModels, IconWorkflow } from "./SidebarIcons";
 import {
   SidebarEmptyState,
   SidebarPanelHeader,
@@ -78,6 +78,11 @@ export const ModelsPanel = ({
   onOpenMcpTab,
 }: Props) => {
   const [searchQuery, setSearchQuery] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const getCapabilitiesForProfile = (profileId: HermesProfileId) => {
     const profileMeta = hermesProfiles?.[profileId];
@@ -125,15 +130,50 @@ export const ModelsPanel = ({
         subtitle="Hermes Gateway · 로컬 및 클라우드 별칭"
       />
 
-      <div className="px-[12px] pt-[10px] pb-[6px] shrink-0 flex flex-col gap-[8px]">
+      <div className="px-[12px] pt-[10px] pb-[10px] border-b border-[var(--dsh-border-subtle)] shrink-0 flex flex-col gap-[8px]">
         <SidebarSearchInput
           value={searchQuery}
           onChange={setSearchQuery}
           placeholder="모델·별칭 검색..."
         />
 
-        {/* 현재 라우팅 & 수동 오버라이드 카드 */}
-        <div className="p-[10px] rounded-[11px] bg-[var(--dsh-card-bg)] border border-[var(--dsh-border-subtle)] flex flex-col gap-[8px]">
+        {/* 현재 라우팅 & 수동 오버라이드 카드 (모델 카드와 구분되는 점선 외곽선 + 프로필 틴트) */}
+        <div
+          className="p-[10px] rounded-[11px] flex flex-col gap-[8px]"
+          style={
+            isSelectedOverridden
+              ? {
+                  border: "1.5px dashed rgba(251, 191, 36, 0.58)",
+                  backgroundColor: "rgba(245, 158, 11, 0.06)",
+                  boxShadow: "0 0 0 1px rgba(251, 191, 36, 0.10)",
+                }
+              : selectedEffectiveProfile === "zena-fast"
+              ? {
+                  border: "1.5px dashed rgba(52, 211, 153, 0.52)",
+                  backgroundColor: "rgba(16, 185, 129, 0.05)",
+                  boxShadow: "0 0 0 1px rgba(52, 211, 153, 0.10)",
+                }
+              : {
+                  border: "1.5px dashed rgba(167, 139, 250, 0.55)",
+                  backgroundColor: "rgba(139, 92, 246, 0.06)",
+                  boxShadow: "0 0 0 1px rgba(167, 139, 250, 0.10)",
+                }
+          }
+        >
+          <div
+            className="flex items-center gap-[4px] text-[9.5px] font-mono font-semibold uppercase tracking-wide"
+            style={{
+              color: isSelectedOverridden
+                ? "#fbbf24"
+                : selectedEffectiveProfile === "zena-fast"
+                ? "#34d399"
+                : "#a78bfa",
+            }}
+          >
+            <IconMcp size={10} />
+            <span>연결된 프로필 · MCP</span>
+          </div>
+
           <div className="flex items-center justify-between gap-[6px]">
             <span
               className="px-[7px] py-[2px] rounded-[6px] border text-[10px] font-mono font-bold"
@@ -264,12 +304,15 @@ export const ModelsPanel = ({
             const allCapChips = [...caps.toolsets, ...caps.mcpIds];
             const visibleChips = allCapChips.slice(0, 4);
             const extraChipCount = Math.max(0, allCapChips.length - 4);
+            const isExpanded = Boolean(expandedIds[m.id]);
 
             return (
               <div
                 key={m.id}
                 onClick={() => onSelectModel(m.id)}
-                className={`p-[12px] rounded-[12px] border cursor-pointer transition-all flex flex-col gap-[6px] ${
+                className={`rounded-[12px] border cursor-pointer transition-all flex flex-col ${
+                  isExpanded ? "p-[12px] gap-[6px]" : "px-[11px] py-[9px]"
+                } ${
                   isSelected
                     ? "shadow-sm"
                     : "bg-[var(--dsh-card-bg)] border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)]"
@@ -283,9 +326,11 @@ export const ModelsPanel = ({
                     : undefined
                 }
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center justify-between gap-[6px]">
                   <span
-                    className="font-semibold text-[13px] leading-snug break-words"
+                    className={`font-semibold text-[12.5px] leading-snug min-w-0 ${
+                      isExpanded ? "break-words" : "truncate"
+                    }`}
                     style={{
                       color: isSelected
                         ? "var(--zena-pink, #ff5c8a)"
@@ -295,98 +340,132 @@ export const ModelsPanel = ({
                     {cleanName}
                   </span>
 
-                  {isSelected && (
-                    <span
-                      className="px-[7px] py-[2px] text-[10px] font-bold rounded-full flex items-center gap-1 shrink-0"
-                      style={{
-                        backgroundColor: "var(--zena-pink, #ff5c8a)",
-                        color: "#ffffff",
+                  <div className="flex items-center gap-[5px] shrink-0">
+                    {isSelected ? (
+                      <span
+                        className="px-[7px] py-[2px] text-[10px] font-bold rounded-full flex items-center gap-1 shrink-0"
+                        style={{
+                          backgroundColor: "var(--zena-pink, #ff5c8a)",
+                          color: "#ffffff",
+                        }}
+                      >
+                        <IconCheck size={10} />
+                        <span>활성</span>
+                      </span>
+                    ) : (
+                      !isExpanded && (
+                        <span
+                          className={`font-mono text-[9.5px] font-semibold px-[6px] py-[1px] rounded-[5px] border shrink-0 ${provider.toneClass}`}
+                        >
+                          {provider.label}
+                        </span>
+                      )
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleExpand(m.id);
                       }}
+                      className="w-[22px] h-[22px] rounded-[6px] flex items-center justify-center border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] transition-colors cursor-pointer shrink-0"
+                      title={isExpanded ? "상세 정보 접기" : "상세 정보 펼치기"}
+                      aria-expanded={isExpanded}
                     >
-                      <IconCheck size={10} />
-                      <span>활성</span>
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-[11px] text-[var(--dsh-text-secondary)] leading-relaxed line-clamp-2">
-                  {m.description || "Hermes 라우팅 모델 별칭"}
-                </p>
-
-                <div className="pt-[6px] border-t border-[var(--dsh-border-subtle)] flex items-center justify-between gap-[6px]">
-                  <span className="text-[10.5px] font-mono text-[var(--dsh-text-muted)] truncate">
-                    {m.id}
-                  </span>
-                  <div className="flex items-center gap-[4px] shrink-0">
-                    <span
-                      className="font-mono text-[9.5px] font-semibold px-[6px] py-[1px] rounded-[5px] border"
-                      style={
-                        isModelOverridden
-                          ? {
-                              backgroundColor: "rgba(245, 158, 11, 0.16)",
-                              borderColor: "rgba(251, 191, 36, 0.45)",
-                              color: "#fbbf24",
-                            }
-                          : modelProfile === "zena-fast"
-                          ? {
-                              backgroundColor: "rgba(16, 185, 129, 0.14)",
-                              borderColor: "rgba(52, 211, 153, 0.42)",
-                              color: "#34d399",
-                            }
-                          : {
-                              backgroundColor: "rgba(139, 92, 246, 0.14)",
-                              borderColor: "rgba(167, 139, 250, 0.42)",
-                              color: "#a78bfa",
-                            }
-                      }
-                    >
-                      {modelProfile === "zena-fast" ? "⚡ zena-fast" : "🚀 zena"}
-                      {isModelOverridden ? " · 수동" : ""}
-                    </span>
-                    <span
-                      className={`font-mono text-[9.5px] font-semibold px-[6px] py-[1px] rounded-[5px] border shrink-0 ${provider.toneClass}`}
-                    >
-                      {provider.label}
-                    </span>
+                      <span
+                        className="flex items-center justify-center"
+                        style={{
+                          transform: isExpanded ? "rotate(180deg)" : "rotate(0deg)",
+                          transition: "transform 150ms ease",
+                        }}
+                      >
+                        <IconChevronDown size={12} />
+                      </span>
+                    </button>
                   </div>
                 </div>
 
-                {/* 활성 툴셋 + MCP 미니 칩 행 */}
-                <div
-                  className="flex flex-wrap items-center gap-[4px]"
-                  title={`툴셋: ${caps.toolsets.join(", ") || "없음"} | MCP: ${caps.mcpIds.join(", ") || "없음"}`}
-                >
-                  <IconCpu size={11} className="text-[var(--dsh-text-muted)] shrink-0" />
-                  {visibleChips.map((chip) => {
-                    const isMcp = caps.mcpIds.includes(chip);
-                    return (
-                      <span
-                        key={chip}
-                        className={`px-[5px] py-[1px] rounded-[4px] text-[9.5px] font-mono border ${
-                          isMcp
-                            ? ""
-                            : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-secondary)] border-[var(--dsh-border-subtle)]"
-                        }`}
-                        style={
-                          isMcp
-                            ? {
-                                backgroundColor: "rgba(16, 185, 129, 0.14)",
-                                borderColor: "rgba(52, 211, 153, 0.4)",
-                                color: "#34d399",
-                              }
-                            : undefined
-                        }
-                      >
-                        {chip}
+                {isExpanded && (
+                  <>
+                    <p className="text-[11px] text-[var(--dsh-text-secondary)] leading-relaxed">
+                      {m.description || "Hermes 라우팅 모델 별칭"}
+                    </p>
+
+                    <div className="pt-[6px] border-t border-[var(--dsh-border-subtle)] flex items-center justify-between gap-[6px]">
+                      <span className="text-[10.5px] font-mono text-[var(--dsh-text-muted)] truncate">
+                        {m.id}
                       </span>
-                    );
-                  })}
-                  {extraChipCount > 0 && (
-                    <span className="px-[5px] py-[1px] rounded-[4px] text-[9.5px] font-mono bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border border-[var(--dsh-border-subtle)]">
-                      +{extraChipCount}
-                    </span>
-                  )}
-                </div>
+                      <div className="flex items-center gap-[4px] shrink-0">
+                        <span
+                          className="font-mono text-[9.5px] font-semibold px-[6px] py-[1px] rounded-[5px] border"
+                          style={
+                            isModelOverridden
+                              ? {
+                                  backgroundColor: "rgba(245, 158, 11, 0.16)",
+                                  borderColor: "rgba(251, 191, 36, 0.45)",
+                                  color: "#fbbf24",
+                                }
+                              : modelProfile === "zena-fast"
+                              ? {
+                                  backgroundColor: "rgba(16, 185, 129, 0.14)",
+                                  borderColor: "rgba(52, 211, 153, 0.42)",
+                                  color: "#34d399",
+                                }
+                              : {
+                                  backgroundColor: "rgba(139, 92, 246, 0.14)",
+                                  borderColor: "rgba(167, 139, 250, 0.42)",
+                                  color: "#a78bfa",
+                                }
+                          }
+                        >
+                          {modelProfile === "zena-fast" ? "⚡ zena-fast" : "🚀 zena"}
+                          {isModelOverridden ? " · 수동" : ""}
+                        </span>
+                        <span
+                          className={`font-mono text-[9.5px] font-semibold px-[6px] py-[1px] rounded-[5px] border shrink-0 ${provider.toneClass}`}
+                        >
+                          {provider.label}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* 활성 툴셋 + MCP 미니 칩 행 */}
+                    <div
+                      className="flex flex-wrap items-center gap-[4px]"
+                      title={`툴셋: ${caps.toolsets.join(", ") || "없음"} | MCP: ${caps.mcpIds.join(", ") || "없음"}`}
+                    >
+                      <IconCpu size={11} className="text-[var(--dsh-text-muted)] shrink-0" />
+                      {visibleChips.map((chip) => {
+                        const isMcp = caps.mcpIds.includes(chip);
+                        return (
+                          <span
+                            key={chip}
+                            className={`px-[5px] py-[1px] rounded-[4px] text-[9.5px] font-mono border ${
+                              isMcp
+                                ? ""
+                                : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-secondary)] border-[var(--dsh-border-subtle)]"
+                            }`}
+                            style={
+                              isMcp
+                                ? {
+                                    backgroundColor: "rgba(16, 185, 129, 0.14)",
+                                    borderColor: "rgba(52, 211, 153, 0.4)",
+                                    color: "#34d399",
+                                  }
+                                : undefined
+                            }
+                          >
+                            {chip}
+                          </span>
+                        );
+                      })}
+                      {extraChipCount > 0 && (
+                        <span className="px-[5px] py-[1px] rounded-[4px] text-[9.5px] font-mono bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border border-[var(--dsh-border-subtle)]">
+                          +{extraChipCount}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             );
           })

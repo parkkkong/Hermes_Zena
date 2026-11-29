@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { WorkflowNodeTelemetry, WorkstationWorkflow } from "@/types/workspace";
 import {
+  IconChevronDown,
   IconCpu,
   IconPlay,
   IconPlus,
@@ -15,6 +16,7 @@ import { PreviewBanner, SidebarEmptyState, SidebarPanelHeader } from "./SidebarP
 const TARGET_GPU_PRESETS = [
   "5090-Comfy-Flux",
   "5090-Comfy-MiniMax",
+  "5090-Basalt-QFN",
   "3090ti-Comfy",
   "M5U-VectorDB",
 ];
@@ -56,6 +58,11 @@ export const WorkflowsPanel = ({
   const [newWfImage, setNewWfImage] = useState("");
   const [newWfTargetGpu, setNewWfTargetGpu] = useState("5090-Comfy-Flux");
   const [newWfVram, setNewWfVram] = useState("~16GB");
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const isOnline = nodeStatus === "online";
   const subtitleText =
@@ -190,144 +197,194 @@ export const WorkflowsPanel = ({
                   color: "var(--dsh-text-muted)",
                 };
 
+            const isExpanded = Boolean(expandedIds[wf.id]);
+
             return (
               <div
                 key={wf.id}
-                className="p-[12px] rounded-[12px] bg-[var(--dsh-card-bg)] border border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)] transition-all flex flex-col gap-[8px]"
+                className={`rounded-[12px] bg-[var(--dsh-card-bg)] border border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)] transition-all flex flex-col ${
+                  isExpanded ? "p-[12px] gap-[8px]" : "px-[11px] py-[9px]"
+                }`}
               >
-                <div className="flex items-start justify-between gap-[8px]">
-                  <span className="font-semibold text-[13px] text-[var(--dsh-text-primary)] leading-snug">
+                <div
+                  onClick={() => toggleExpand(wf.id)}
+                  className="cursor-pointer flex items-center justify-between gap-[8px]"
+                >
+                  <span
+                    className={`font-semibold text-[12.5px] text-[var(--dsh-text-primary)] leading-snug min-w-0 ${
+                      isExpanded ? "break-words" : "truncate"
+                    }`}
+                  >
                     {wf.name}
                   </span>
-                  <span
-                    className={`font-mono text-[9.5px] px-[7px] py-[2px] rounded-[9999px] font-semibold border shrink-0 ${
-                      isRunning ? "animate-pulse" : ""
-                    }`}
-                    style={badgeStyle}
-                  >
-                    {wf.status.toUpperCase()}
-                  </span>
-                </div>
-
-                <p className="text-[11px] text-[var(--dsh-text-secondary)] leading-relaxed">
-                  {wf.description}
-                </p>
-
-                {wf.triggerCommands && wf.triggerCommands.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-[4px]">
-                    {wf.triggerCommands.map((cmd) => (
-                      <span
-                        key={cmd}
-                        className="px-[6px] py-[2px] rounded-[5px] text-[10px] font-mono font-semibold border"
-                        style={{
-                          backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.1))",
-                          borderColor: "var(--zena-pink-border, rgba(255,92,138,0.35))",
-                          color: "var(--zena-pink, #ff5c8a)",
-                        }}
-                      >
-                        {cmd}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="p-[8px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[10.5px] font-mono text-[var(--dsh-text-secondary)] flex flex-col gap-[3px]">
-                  <div className="truncate">Image: {wf.dockerImage}</div>
-                  <div className="flex items-center gap-[6px] truncate">
-                    <IconCpu size={11} className="shrink-0 text-[var(--dsh-text-muted)]" />
-                    <span className="truncate">
-                      {wf.targetGpu} {wf.vramUsage ? `(${wf.vramUsage})` : ""}
+                  <div className="flex items-center gap-[5px] shrink-0">
+                    <span
+                      className={`font-mono text-[9.5px] px-[7px] py-[2px] rounded-[9999px] font-semibold border shrink-0 ${
+                        isRunning ? "animate-pulse" : ""
+                      }`}
+                      style={badgeStyle}
+                    >
+                      {wf.status.toUpperCase()}
                     </span>
-                  </div>
-                  {wf.mcpTool && (
-                    <div className="truncate text-[var(--dsh-text-muted)]">
-                      MCP: {wf.mcpTool}
-                    </div>
-                  )}
-                  {wf.agentModel && (
-                    <div className="truncate text-[var(--dsh-text-muted)]">
-                      Agent: {wf.agentModel} ({wf.agentProfile || "zena"})
-                    </div>
-                  )}
-                  {wf.containerId && (
-                    <div className="truncate text-[var(--dsh-text-muted)]">
-                      CID: {wf.containerId}
-                    </div>
-                  )}
-                  {wf.lastRun && (
-                    <div className="truncate text-[var(--dsh-text-muted)]">
-                      Last: {wf.lastRun}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between pt-[6px] border-t border-[var(--dsh-border-subtle)] gap-[6px]">
-                  <div className="flex items-center gap-[4px]">
                     <button
                       type="button"
-                      onClick={() => onViewLogs?.(wf)}
-                      className="h-[28px] px-[8px] rounded-[7px] text-[11px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-[5px] transition-colors cursor-pointer"
-                      title="우측 캔버스에서 도커 실행 로그 보기"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleExpand(wf.id);
+                      }}
+                      className="w-[22px] h-[22px] rounded-[6px] flex items-center justify-center border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] transition-colors cursor-pointer shrink-0"
+                      title={isExpanded ? "상세 정보 접기" : "상세 정보 펼치기"}
+                      aria-expanded={isExpanded}
                     >
-                      <IconTerminal size={12} />
-                      <span>로그</span>
+                      <span
+                        className="flex items-center justify-center"
+                        style={{
+                          transform: isExpanded ? "rotate(180deg)" : "rotate(0deg)",
+                          transition: "transform 150ms ease",
+                        }}
+                      >
+                        <IconChevronDown size={12} />
+                      </span>
                     </button>
+                  </div>
+                </div>
 
-                    {isRunning && onResetWorkflowStatus && (
+                {isExpanded && (
+                  <>
+                    <p className="text-[11px] text-[var(--dsh-text-secondary)] leading-relaxed">
+                      {wf.description}
+                    </p>
+
+                    {wf.triggerCommands && wf.triggerCommands.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-[4px]">
+                        {wf.triggerCommands.map((cmd) => (
+                          <span
+                            key={cmd}
+                            className="px-[6px] py-[2px] rounded-[5px] text-[10px] font-mono font-semibold border"
+                            style={{
+                              backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.1))",
+                              borderColor: "var(--zena-pink-border, rgba(255,92,138,0.35))",
+                              color: "var(--zena-pink, #ff5c8a)",
+                            }}
+                          >
+                            {cmd}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="p-[8px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[10.5px] font-mono text-[var(--dsh-text-secondary)] flex flex-col gap-[3px]">
+                      <div className="truncate">Image: {wf.dockerImage}</div>
+                      <div className="flex items-center gap-[6px] truncate">
+                        <IconCpu size={11} className="shrink-0 text-[var(--dsh-text-muted)]" />
+                        <span className="truncate">
+                          {wf.targetGpu} {wf.vramUsage ? `(${wf.vramUsage})` : ""}
+                        </span>
+                      </div>
+                      {wf.endpoint && (
+                        <div className="truncate text-[var(--dsh-text-muted)]">
+                          API: {wf.endpoint}
+                        </div>
+                      )}
+                      {wf.mcpTool && (
+                        <div className="truncate text-[var(--dsh-text-muted)]">
+                          MCP: {wf.mcpTool}
+                        </div>
+                      )}
+                      {wf.agentModel && (
+                        <div className="truncate text-[var(--dsh-text-muted)]">
+                          Agent: {wf.agentModel} ({wf.agentProfile || "zena"})
+                        </div>
+                      )}
+                      {wf.containerId && (
+                        <div className="truncate text-[var(--dsh-text-muted)]">
+                          CID: {wf.containerId}
+                        </div>
+                      )}
+                      {wf.lastRun && (
+                        <div className="truncate text-[var(--dsh-text-muted)]">
+                          Last: {wf.lastRun}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-[6px] border-t border-[var(--dsh-border-subtle)] gap-[6px]">
+                      <div className="flex items-center gap-[4px]">
+                        <button
+                          type="button"
+                          onClick={() => onViewLogs?.(wf)}
+                          className="h-[28px] px-[8px] rounded-[7px] text-[11px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-[5px] transition-colors cursor-pointer"
+                          title="우측 캔버스에서 도커 실행 로그 보기"
+                        >
+                          <IconTerminal size={12} />
+                          <span>로그</span>
+                        </button>
+
+                        {isRunning && onResetWorkflowStatus && (
+                          <button
+                            type="button"
+                            onClick={() => onResetWorkflowStatus(wf.id)}
+                            className="h-[28px] px-[7px] rounded-[7px] text-[11px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-[4px] transition-colors cursor-pointer"
+                            title={
+                              wf.id.startsWith("5090-comfy")
+                                ? "ComfyUI 도커 종료 및 Basalt(QFN_DQ8) 복원"
+                                : wf.id.startsWith("5090-basalt")
+                                ? "Basalt(QFN_DQ8) VRAM 언로드"
+                                : "상태를 IDLE로 초기화"
+                            }
+                          >
+                            <IconRotateCcw size={11} />
+                            <span>
+                              {wf.id.startsWith("5090-comfy")
+                                ? "QFN 복원"
+                                : wf.id.startsWith("5090-basalt")
+                                ? "VRAM 언로드"
+                                : "리셋"}
+                            </span>
+                          </button>
+                        )}
+
+                        {onDeleteWorkflow && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`"${wf.name}" 워크플로우를 삭제하시겠습니까?`)) {
+                                onDeleteWorkflow(wf.id);
+                              }
+                            }}
+                            className="h-[28px] w-[28px] rounded-[7px] text-[var(--dsh-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
+                            title="워크플로우 삭제"
+                          >
+                            <IconTrash size={12} />
+                          </button>
+                        )}
+                      </div>
+
                       <button
                         type="button"
-                        onClick={() => onResetWorkflowStatus(wf.id)}
-                        className="h-[28px] px-[7px] rounded-[7px] text-[11px] font-medium text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-[4px] transition-colors cursor-pointer"
-                        title={
-                          wf.id.startsWith("5090-comfy")
-                            ? "ComfyUI 도커 종료 및 Basalt(QFN_DQ8) 복원"
-                            : "상태를 IDLE로 초기화"
+                        onClick={() => onTriggerWorkflow(wf.id)}
+                        disabled={isRunning}
+                        className={`h-[28px] px-[10px] rounded-[7px] text-[11px] font-semibold flex items-center gap-[5px] transition-all shrink-0 ${
+                          isRunning
+                            ? "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border border-[var(--dsh-border-subtle)] cursor-not-allowed"
+                            : "cursor-pointer active:scale-95 hover:brightness-110"
+                        }`}
+                        style={
+                          !isRunning
+                            ? {
+                                backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                                border: "1px solid var(--zena-pink-border, rgba(255,92,138,0.45))",
+                                color: "var(--zena-pink, #ff5c8a)",
+                              }
+                            : undefined
                         }
                       >
-                        <IconRotateCcw size={11} />
-                        <span>{wf.id.startsWith("5090-comfy") ? "QFN 복원" : "리셋"}</span>
+                        <IconPlay size={11} />
+                        <span>{isRunning ? "실행 중..." : "론칭"}</span>
                       </button>
-                    )}
-
-                    {onDeleteWorkflow && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (window.confirm(`"${wf.name}" 워크플로우를 삭제하시겠습니까?`)) {
-                            onDeleteWorkflow(wf.id);
-                          }
-                        }}
-                        className="h-[28px] w-[28px] rounded-[7px] text-[var(--dsh-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
-                        title="워크플로우 삭제"
-                      >
-                        <IconTrash size={12} />
-                      </button>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onTriggerWorkflow(wf.id)}
-                    disabled={isRunning}
-                    className={`h-[28px] px-[10px] rounded-[7px] text-[11px] font-semibold flex items-center gap-[5px] transition-all shrink-0 ${
-                      isRunning
-                        ? "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border border-[var(--dsh-border-subtle)] cursor-not-allowed"
-                        : "cursor-pointer active:scale-95 hover:brightness-110"
-                    }`}
-                    style={
-                      !isRunning
-                        ? {
-                            backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
-                            border: "1px solid var(--zena-pink-border, rgba(255,92,138,0.45))",
-                            color: "var(--zena-pink, #ff5c8a)",
-                          }
-                        : undefined
-                    }
-                  >
-                    <IconPlay size={11} />
-                    <span>{isRunning ? "실행 중..." : "론칭"}</span>
-                  </button>
-                </div>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })

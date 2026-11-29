@@ -530,11 +530,12 @@ export default function ChatWorkspacePage() {
     }
   }, [fetchSessions, syncCurrentSessionId, handleChangeProfileOverride]);
 
-  // 워크플로우 론칭 (5090-Comfy-Flux / 5090-Comfy-MiniMax 실전 세팅 & 도커 로그 캔버스·채팅 알림 연동)
+  // 워크플로우 론칭 (5090-Comfy / 5090-Basalt-QFN 실전 세팅 & 도커 로그 캔버스·채팅 알림 연동)
   const handleTriggerWorkflow = async (id: string) => {
     const targetWf = workflows.find((w) => w.id === id);
     const is5090Comfy = id === "5090-comfy" || id.startsWith("5090-comfy-");
-    const wfLabel = targetWf?.name || "5090-Comfy";
+    const is5090Basalt = id === "5090-basalt-qfn" || id.startsWith("5090-basalt-");
+    const wfLabel = targetWf?.name || (is5090Basalt ? "5090-Basalt-QFN" : "5090-Comfy");
 
     setWorkflows((prev) =>
       prev.map((w) => (w.id === id ? { ...w, status: "running" } : w))
@@ -543,6 +544,8 @@ export default function ChatWorkspacePage() {
       "running",
       is5090Comfy
         ? `${wfLabel} 세팅 중… (QFN 언로드 & ComfyUI 기동)`
+        : is5090Basalt
+        ? `${wfLabel} 세팅 중… (ComfyUI 종료 & QFN_DQ8 VRAM 적재)`
         : `${wfLabel} 실행 중…`
     );
 
@@ -561,7 +564,7 @@ export default function ChatWorkspacePage() {
         }
 
         // 1. 워크플로우에 지정된 LLM 에이전트 모델·프로필 자동 세팅 (5090 VRAM 충돌 방지)
-        if (data.recommendedModel && (selectedModel === "QFN_DQ8" || is5090Comfy)) {
+        if (data.recommendedModel && (selectedModel === "QFN_DQ8" || is5090Comfy || is5090Basalt)) {
           handleSelectModel(data.recommendedModel);
         }
         if (data.recommendedProfile) {
@@ -609,7 +612,7 @@ export default function ChatWorkspacePage() {
           );
         }
         const errMsg = data?.error || "워크플로우 실행에 실패했어…";
-        if (is5090Comfy) {
+        if (is5090Comfy || is5090Basalt) {
           const failChatMsg: Message = {
             role: "assistant",
             content: `❌ **${wfLabel} 세팅 실패:** ${errMsg}`,
@@ -684,18 +687,21 @@ export default function ChatWorkspacePage() {
     }
   };
 
-  // 워크플로우 상태 초기화 (5090-Comfy 계열은 ComfyUI 종료 및 Basalt QFN_DQ8 복원)
+  // 워크플로우 상태 초기화 (5090-Comfy 계열은 Basalt 복원, 5090-Basalt-QFN은 VRAM 언로드)
   const handleResetWorkflowStatus = async (id: string) => {
     const is5090Comfy = id === "5090-comfy" || id.startsWith("5090-comfy-");
+    const is5090Basalt = id === "5090-basalt-qfn" || id.startsWith("5090-basalt-");
     if (is5090Comfy) {
       pushAvatarTaskNotice("running", "5090-Comfy 종료 및 QFN_DQ8 복원 중…");
+    } else if (is5090Basalt) {
+      pushAvatarTaskNotice("running", "5090 Basalt(QFN_DQ8) VRAM 언로드 중…");
     }
     try {
       const res = await fetch("/api/workflows", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          is5090Comfy ? { id, status: "idle", action: "stop" } : { id, status: "idle" }
+          is5090Comfy || is5090Basalt ? { id, status: "idle", action: "stop" } : { id, status: "idle" }
         ),
       });
       const data = await res.json().catch(() => ({}));
@@ -719,14 +725,32 @@ export default function ChatWorkspacePage() {
             sessionId: currentSessionIdRef.current,
           } as ZenaBusEvent);
           pushAvatarTaskNotice("done", "5090 Basalt(QFN_DQ8) 복원 완료!");
+        } else if (is5090Basalt) {
+          const unloadMsg: Message = {
+            role: "assistant",
+            content:
+              "🧹 **5090 Basalt(`QFN_DQ8`) VRAM 언로드를 완료했어!**",
+          };
+          const nextMessages = [...messagesRef.current, unloadMsg];
+          setMessages(nextMessages);
+          busRef.current?.postMessage({
+            type: "SYNC_CHAT_LOG",
+            messages: nextMessages,
+            sessionId: currentSessionIdRef.current,
+          } as ZenaBusEvent);
+          pushAvatarTaskNotice("done", "5090 Basalt(QFN_DQ8) VRAM 언로드 완료!");
         }
       } else if (is5090Comfy) {
         pushAvatarTaskNotice("error", data?.error || "QFN_DQ8 복원에 실패했어…");
+      } else if (is5090Basalt) {
+        pushAvatarTaskNotice("error", data?.error || "QFN_DQ8 VRAM 언로드에 실패했어…");
       }
     } catch (e) {
       console.error("워크플로우 상태 초기화 실패:", e);
       if (is5090Comfy) {
         pushAvatarTaskNotice("error", "QFN_DQ8 복원 요청 중 오류가 발생했어…");
+      } else if (is5090Basalt) {
+        pushAvatarTaskNotice("error", "QFN_DQ8 VRAM 언로드 요청 중 오류가 발생했어…");
       }
     }
   };

@@ -221,11 +221,12 @@ export type WorkstationWorkflow = {
   logs?: string;
   agentModel?: string;
   agentProfile?: HermesProfileId;
-  moduleType?: "comfy_flux" | "comfy_minimax" | "docker_generic" | "vectordb";
+  moduleType?: "comfy_flux" | "comfy_minimax" | "basalt_llm" | "docker_generic" | "vectordb";
   triggerCommands?: string[];
   engine?: string;
   mcpTool?: string;
   promptGuide?: string;
+  endpoint?: string;
 };
 
 export type HermesProfileId = "zena" | "zena-fast";
