@@ -46,20 +46,63 @@ export const PixelCanvasView = ({
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [hoveredAgentId, setHoveredAgentId] = useState<string | null>(null);
 
-  // 초기 에이전트 위치 동기화
+  const prevAgentSignatureRef = useRef<string>("");
+
+  // 초기 에이전트 위치 동기화 및 런타임 목표 좌표(target_coords) 부드러운 갱신
   useEffect(() => {
-    setAgentsVisualState(
-      config.agents.map((ag) => ({
-        id: ag.agent_id,
-        currentX: ag.coords[0],
-        currentY: ag.coords[1],
-        targetX: ag.coords[0],
-        targetY: ag.coords[1],
-        bobOffset: 0,
-        facing: ag.coords[0] < 10 ? "right" : "left",
-        stepPhase: 0,
-      }))
-    );
+    const signature = `${config.workspace_id}::${config.agents.map((a) => a.agent_id).join(",")}`;
+    const isNewWorkspaceOrRoster = prevAgentSignatureRef.current !== signature;
+    prevAgentSignatureRef.current = signature;
+
+    setAgentsVisualState((prev) => {
+      if (isNewWorkspaceOrRoster || prev.length === 0) {
+        return config.agents.map((ag) => ({
+          id: ag.agent_id,
+          currentX: ag.coords[0],
+          currentY: ag.coords[1],
+          targetX: ag.target_coords ? ag.target_coords[0] : ag.coords[0],
+          targetY: ag.target_coords ? ag.target_coords[1] : ag.coords[1],
+          bobOffset: 0,
+          facing: ag.coords[0] < 10 ? "right" : "left",
+          stepPhase: 0,
+        }));
+      }
+
+      const prevMap = new Map(prev.map((p) => [p.id, p]));
+      return config.agents.map((ag) => {
+        const existing = prevMap.get(ag.agent_id);
+        if (!existing) {
+          return {
+            id: ag.agent_id,
+            currentX: ag.coords[0],
+            currentY: ag.coords[1],
+            targetX: ag.target_coords ? ag.target_coords[0] : ag.coords[0],
+            targetY: ag.target_coords ? ag.target_coords[1] : ag.coords[1],
+            bobOffset: 0,
+            facing: ag.coords[0] < 10 ? "right" : "left",
+            stepPhase: 0,
+          };
+        }
+
+        if (ag.target_coords) {
+          const nextTargetX = ag.target_coords[0];
+          const nextTargetY = ag.target_coords[1];
+          const facing =
+            Math.abs(nextTargetX - existing.currentX) > 0.05
+              ? nextTargetX < existing.currentX
+                ? "left"
+                : "right"
+              : existing.facing;
+          return {
+            ...existing,
+            targetX: nextTargetX,
+            targetY: nextTargetY,
+            facing,
+          };
+        }
+        return existing;
+      });
+    });
   }, [config.workspace_id, config.agents]);
 
   // 주기적 시뮬레이션: 에이전트들이 4분할 분과에서 일하다가 중앙 원형 회의실로 모여서 보고하는 로직
@@ -2200,7 +2243,11 @@ export const PixelCanvasView = ({
         ctx.shadowBlur = 6;
         ctx.fill();
 
-        if (agentData.state === "THINKING" || agentData.state === "WORKING") {
+        if (
+          agentData.state === "THINKING" ||
+          agentData.state === "TOOL_CALL" ||
+          agentData.state === "WORKING"
+        ) {
           const pulseR = 4 * scale + (Math.sin(time * 0.008) + 1) * 3 * scale;
           ctx.beginPath();
           ctx.arc(px, badgeY, pulseR, 0, Math.PI * 2);

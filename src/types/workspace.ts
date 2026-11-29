@@ -87,6 +87,8 @@ export type WorkspaceAgent = {
   avatarIcon?: string;
   isLeader?: boolean;
   zoneId?: string;
+  assignedProfile?: HermesProfileId;
+  assignedModel?: string;
 };
 
 export type AgentLogEntry = {
@@ -264,3 +266,75 @@ export type ZenaBusEvent =
   | { type: "SPEECH_STYLE_CHANGED"; speechStyle: "tsundere" | "cute" | "queen" }
   | { type: "THEME_MODE_CHANGED"; themeMode: string }
   | { type: "VRM_UPDATED"; updatedAt: number };
+
+export type WorkspaceRunStatus = "idle" | "running" | "completed" | "error" | "aborted";
+
+export type WorkspaceAgentRoute = {
+  profile: HermesProfileId;
+  model: string;
+  reason: string;
+};
+
+export type WorkspaceAgentRunResult = {
+  agent_id: string;
+  agent_name: string;
+  role: string;
+  profile: HermesProfileId;
+  model: string;
+  output: string;
+  durationMs: number;
+  status: "done" | "error";
+  error?: string;
+};
+
+export type WorkspaceRunEvent =
+  | {
+      type: "run_start";
+      runId: string;
+      workspaceId: string;
+      topology: MultiAgentTopology;
+      effectiveTopology: "hierarchical" | "sequential";
+      task: string;
+      timestamp: number;
+    }
+  | {
+      type: "agent_state";
+      agent_id: string;
+      state: AgentState;
+      status_message?: string;
+      profile?: HermesProfileId;
+      model?: string;
+      target_coords?: [number, number];
+      timestamp: number;
+    }
+  | {
+      type: "workflow_node";
+      node_id: string;
+      agent_id: string;
+      status: WorkflowNode["status"];
+      description?: string;
+      timestamp: number;
+    }
+  | {
+      type: "log";
+      entry: AgentLogEntry;
+    }
+  | {
+      type: "agent_output";
+      result: WorkspaceAgentRunResult;
+      timestamp: number;
+    }
+  | {
+      type: "run_complete";
+      runId: string;
+      finalReport: string;
+      results: WorkspaceAgentRunResult[];
+      totalDurationMs: number;
+      timestamp: number;
+    }
+  | {
+      type: "run_error";
+      runId: string;
+      message: string;
+      timestamp: number;
+    };

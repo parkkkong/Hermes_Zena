@@ -1,5 +1,12 @@
-import React, { useState } from "react";
-import { WorkspaceConfig, WorkspaceAgent, AgentState, WorkflowNode } from "@/types/workspace";
+import React, { useState, useEffect, useRef } from "react";
+import {
+  WorkspaceConfig,
+  WorkspaceAgent,
+  AgentState,
+  AgentLogEntry,
+  WorkspaceAgentRunResult,
+  WorkspaceRunStatus,
+} from "@/types/workspace";
 
 type Props = {
   config: WorkspaceConfig;
@@ -8,6 +15,11 @@ type Props = {
   width?: number;
   height?: number;
   layoutOrientation?: "horizontal" | "vertical";
+  liveLogs?: AgentLogEntry[];
+  agentOutputs?: Record<string, WorkspaceAgentRunResult>;
+  runStatus?: WorkspaceRunStatus;
+  finalReport?: string | null;
+  onOpenReport?: () => void;
 };
 
 type InspectorTab = "logs" | "workflow" | "tools";
@@ -16,9 +28,26 @@ export const InspectorPanel = ({
   config,
   selectedAgent,
   onSelectAgent,
-  layoutOrientation = "horizontal",
+  liveLogs = [],
+  agentOutputs = {},
+  runStatus = "idle",
+  finalReport = null,
+  onOpenReport,
 }: Props) => {
   const [activeTab, setActiveTab] = useState<InspectorTab>("logs");
+  const [logFilter, setLogFilter] = useState<"all" | "agent">("all");
+  const [expandOutput, setExpandOutput] = useState(false);
+  const logsEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (activeTab === "logs" && liveLogs.length > 0) {
+      logsEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [liveLogs.length, activeTab]);
+
+  useEffect(() => {
+    setExpandOutput(false);
+  }, [selectedAgent?.agent_id]);
 
   // 모의 실시간 로그 데이터 생성 (선택된 에이전트 기준)
   const getLogsForAgent = (agent: WorkspaceAgent) => {
@@ -53,14 +82,29 @@ export const InspectorPanel = ({
     ];
   };
 
-  const stateBadgeMap: Record<AgentState, { label: string; bg: string; text: string; dot: string }> = {
-    IDLE: { label: "대기 (IDLE)", bg: "bg-slate-800/80", text: "text-slate-300", dot: "bg-slate-400" },
-    THINKING: { label: "추론 중 (THINKING)", bg: "bg-cyan-950/80 border border-cyan-500/40", text: "text-cyan-300", dot: "bg-cyan-400 animate-pulse" },
-    TOOL_CALL: { label: "도구 호출 (TOOL_CALL)", bg: "bg-amber-950/80 border border-amber-500/40", text: "text-amber-300", dot: "bg-amber-400 animate-ping" },
-    WORKING: { label: "작업 수행 (WORKING)", bg: "bg-emerald-950/80 border border-emerald-500/40", text: "text-emerald-300", dot: "bg-emerald-400 animate-pulse" },
-    DONE: { label: "완료 (DONE)", bg: "bg-purple-950/80 border border-purple-500/40", text: "text-purple-300", dot: "bg-purple-400" },
-    ERROR: { label: "오류 (ERROR)", bg: "bg-red-950/80 border border-red-500/40", text: "text-red-300", dot: "bg-red-400" },
+  const stateBadgeMap: Record<AgentState, { label: string; color: string; bg: string; border: string; pulse?: boolean }> = {
+    IDLE: { label: "대기", color: "#cbd5e1", bg: "rgba(30, 41, 59, 0.8)", border: "rgba(148, 163, 184, 0.25)" },
+    THINKING: { label: "추론 중", color: "#38bdf8", bg: "rgba(8, 47, 73, 0.85)", border: "rgba(56, 189, 248, 0.45)", pulse: true },
+    TOOL_CALL: { label: "도구 호출", color: "#fbbf24", bg: "rgba(69, 26, 3, 0.85)", border: "rgba(251, 191, 36, 0.45)", pulse: true },
+    WORKING: { label: "작업 수행", color: "#34d399", bg: "rgba(6, 78, 59, 0.85)", border: "rgba(52, 211, 153, 0.45)", pulse: true },
+    DONE: { label: "완료", color: "#a78bfa", bg: "rgba(46, 16, 101, 0.85)", border: "rgba(167, 139, 250, 0.45)" },
+    ERROR: { label: "오류", color: "#f87171", bg: "rgba(69, 10, 10, 0.85)", border: "rgba(248, 113, 113, 0.45)" },
   };
+
+  const logLevelStyleMap: Record<AgentLogEntry["level"], { label: string; color: string }> = {
+    thought: { label: "THOUGHT", color: "#38bdf8" },
+    tool: { label: "TOOL", color: "#fbbf24" },
+    info: { label: "INFO", color: "#34d399" },
+    warn: { label: "WARN", color: "#fb923c" },
+    error: { label: "ERROR", color: "#f87171" },
+  };
+
+  const filteredLiveLogs =
+    logFilter === "agent" && selectedAgent
+      ? liveLogs.filter((l) => l.agent_id === selectedAgent.agent_id || l.agent_id === "orchestrator")
+      : liveLogs;
+
+  const selectedAgentOutput = selectedAgent ? agentOutputs[selectedAgent.agent_id] : undefined;
 
   return (
     <div className="flex flex-col h-full bg-[#12121c] border-l border-white/10 text-white/90 select-none overflow-hidden">
@@ -114,6 +158,33 @@ export const InspectorPanel = ({
                     ) : null;
                   })()}
                 </div>
+                {selectedAgent.assignedProfile && (
+                  <div className="flex items-center gap-[6px] mt-[4px]">
+                    <span
+                      className="text-[9px] font-bold px-[6px] py-[1px] rounded-[6px] border font-mono"
+                      style={
+                        selectedAgent.assignedProfile === "zena-fast"
+                          ? {
+                              color: "#34d399",
+                              backgroundColor: "rgba(16, 185, 129, 0.14)",
+                              borderColor: "rgba(52, 211, 153, 0.35)",
+                            }
+                          : {
+                              color: "#c4b5fd",
+                              backgroundColor: "rgba(139, 92, 246, 0.16)",
+                              borderColor: "rgba(167, 139, 250, 0.35)",
+                            }
+                      }
+                    >
+                      {selectedAgent.assignedProfile === "zena-fast" ? "⚡ zena-fast" : "🚀 zena"}
+                    </span>
+                    {selectedAgent.assignedModel && (
+                      <span className="text-[9px] font-mono text-white/55 truncate max-w-[120px]">
+                        {selectedAgent.assignedModel}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -121,9 +192,19 @@ export const InspectorPanel = ({
               {(() => {
                 const b = stateBadgeMap[selectedAgent.state] || stateBadgeMap.IDLE;
                 return (
-                  <span className={`text-[10px] font-bold px-[8px] py-[2px] rounded-full flex items-center gap-[5px] ${b.bg} ${b.text}`}>
-                    <span className={`w-[5px] h-[5px] rounded-full ${b.dot}`} />
-                    {b.label.split(" ")[0]}
+                  <span
+                    className="text-[10px] font-bold px-[8px] py-[2px] rounded-[9999px] flex items-center gap-[5px] border"
+                    style={{
+                      color: b.color,
+                      backgroundColor: b.bg,
+                      borderColor: b.border,
+                    }}
+                  >
+                    <span
+                      className={`w-[5px] h-[5px] rounded-full ${b.pulse ? "animate-pulse" : ""}`}
+                      style={{ backgroundColor: b.color }}
+                    />
+                    {b.label}
                   </span>
                 );
               })()}
@@ -202,13 +283,115 @@ export const InspectorPanel = ({
         {/* TAB 1: 실시간 추론 로그 */}
         {activeTab === "logs" && (
           <div className="flex flex-col gap-[10px]">
-            <div className="text-[11px] text-white/40 flex items-center justify-between pb-[4px]">
-              <span>실시간 터미널 스트림</span>
-              <span className="font-mono text-[10px] text-emerald-400">● LIVE BUFFER</span>
+            <div className="text-[11px] text-white/50 flex items-center justify-between gap-[6px] pb-[4px] flex-wrap">
+              <div className="flex items-center gap-[6px]">
+                <span>실시간 실행 스트림</span>
+                {liveLogs.length > 0 && (
+                  <div className="flex items-center rounded-[6px] bg-white/5 border border-white/10 p-[2px]">
+                    <button
+                      type="button"
+                      onClick={() => setLogFilter("all")}
+                      className="px-[6px] py-[2px] rounded-[4px] text-[10px] font-bold transition-colors"
+                      style={
+                        logFilter === "all"
+                          ? { backgroundColor: "rgba(255, 97, 127, 0.25)", color: "#fda4af" }
+                          : { color: "rgba(255,255,255,0.55)" }
+                      }
+                    >
+                      전체 팀 ({liveLogs.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLogFilter("agent")}
+                      className="px-[6px] py-[2px] rounded-[4px] text-[10px] font-bold transition-colors"
+                      style={
+                        logFilter === "agent"
+                          ? { backgroundColor: "rgba(255, 97, 127, 0.25)", color: "#fda4af" }
+                          : { color: "rgba(255,255,255,0.55)" }
+                      }
+                    >
+                      선택 에이전트
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <span
+                className="font-mono text-[10px]"
+                style={{
+                  color:
+                    runStatus === "running"
+                      ? "#34d399"
+                      : runStatus === "error"
+                      ? "#f87171"
+                      : runStatus === "completed"
+                      ? "#a78bfa"
+                      : "#94a3b8",
+                }}
+              >
+                ●{" "}
+                {runStatus === "running"
+                  ? "SSE LIVE"
+                  : runStatus === "completed"
+                  ? "COMPLETED"
+                  : runStatus === "error"
+                  ? "ERROR"
+                  : runStatus === "aborted"
+                  ? "ABORTED"
+                  : "STANDBY"}
+              </span>
             </div>
 
-            <div className="bg-[#0b0b12] rounded-[10px] p-[12px] border border-white/10 font-mono text-[11px] flex flex-col gap-[8px] shadow-inner">
-              {selectedAgent ? (
+            {finalReport && onOpenReport && (
+              <button
+                type="button"
+                onClick={onOpenReport}
+                className="w-full py-[8px] px-[12px] rounded-[8px] border text-[11px] font-bold flex items-center justify-between transition-all hover:opacity-90"
+                style={{
+                  backgroundColor: "rgba(139, 92, 246, 0.16)",
+                  borderColor: "rgba(167, 139, 250, 0.45)",
+                  color: "#ddd6fe",
+                }}
+              >
+                <span>📄 최종 팀 종합 리포트 준비 완료</span>
+                <span className="font-mono text-[10px]">캔버스로 열기 →</span>
+              </button>
+            )}
+
+            <div className="bg-[#0b0b12] rounded-[10px] p-[12px] border border-white/10 font-mono text-[11px] flex flex-col gap-[8px] shadow-inner max-h-[300px] overflow-y-auto">
+              {filteredLiveLogs.length > 0 ? (
+                <>
+                  {filteredLiveLogs.map((entry) => {
+                    const lv = logLevelStyleMap[entry.level] || logLevelStyleMap.info;
+                    const t = new Date(entry.timestamp).toLocaleTimeString();
+                    return (
+                      <div
+                        key={entry.id}
+                        className="flex flex-col gap-[2px] leading-relaxed border-b border-white/5 pb-[6px] last:border-b-0"
+                      >
+                        <div className="flex items-center justify-between gap-[6px] text-[10px] text-white/40">
+                          <div className="flex items-center gap-[6px] min-w-0">
+                            <span>[{t}]</span>
+                            <span className="font-bold" style={{ color: lv.color }}>
+                              {lv.label}
+                            </span>
+                            <span className="text-white/75 truncate">{entry.agent_name}</span>
+                          </div>
+                        </div>
+                        <div className="text-white/85 break-words pl-[8px] border-l-2 border-white/15">
+                          {entry.message}
+                        </div>
+                        {entry.detail && (
+                          <div className="text-[10px] text-white/45 break-words pl-[8px] border-l-2 border-white/10">
+                            {entry.detail}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div ref={logsEndRef} />
+                </>
+              ) : selectedAgent ? (
                 getLogsForAgent(selectedAgent).map((log, idx) => (
                   <div key={idx} className="flex flex-col gap-[2px] leading-relaxed border-b border-white/5 pb-[6px] last:border-b-0">
                     <div className="flex items-center gap-[6px] text-[10px] text-white/40">
@@ -222,10 +405,42 @@ export const InspectorPanel = ({
                 ))
               ) : (
                 <div className="text-white/40 py-[20px] text-center">
-                  에이전트를 선택하면 실시간 로그가 출력됩니다.
+                  상단 미션 입력창에서 팀을 실행하거나 에이전트를 선택하세요.
                 </div>
               )}
             </div>
+
+            {selectedAgent && selectedAgentOutput && (
+              <div
+                className="p-[10px] rounded-[8px] border flex flex-col gap-[6px]"
+                style={{
+                  backgroundColor: "rgba(16, 185, 129, 0.08)",
+                  borderColor: "rgba(52, 211, 153, 0.3)",
+                }}
+              >
+                <div className="flex items-center justify-between gap-[6px]">
+                  <span className="text-[11px] font-bold" style={{ color: "#6ee7b7" }}>
+                    📝 {selectedAgentOutput.agent_name} 산출물 ({(selectedAgentOutput.durationMs / 1000).toFixed(1)}s)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExpandOutput((v) => !v)}
+                    className="text-[10px] font-mono px-[6px] py-[2px] rounded-[4px] bg-white/10 text-white/80 hover:text-white"
+                  >
+                    {expandOutput ? "접기" : "전체 보기"}
+                  </button>
+                </div>
+                <div
+                  className={`text-[11px] text-white/85 whitespace-pre-wrap break-words leading-relaxed font-sans ${
+                    expandOutput ? "max-h-[320px] overflow-y-auto" : "max-h-[110px] overflow-hidden"
+                  }`}
+                >
+                  {selectedAgentOutput.status === "error"
+                    ? `오류: ${selectedAgentOutput.error}`
+                    : selectedAgentOutput.output}
+                </div>
+              </div>
+            )}
 
             {selectedAgent && (
               <div className="p-[10px] bg-white/[0.02] rounded-[8px] border border-white/5 flex flex-col gap-[4px]">
@@ -255,7 +470,18 @@ export const InspectorPanel = ({
                     ? "✅"
                     : node.status === "running"
                     ? "🔄"
+                    : node.status === "error"
+                    ? "❌"
                     : "⏳";
+
+                const nodeBadgeStyle =
+                  node.status === "completed"
+                    ? { backgroundColor: "rgba(16, 185, 129, 0.2)", color: "#6ee7b7" }
+                    : node.status === "running"
+                    ? { backgroundColor: "rgba(56, 189, 248, 0.2)", color: "#7dd3fc" }
+                    : node.status === "error"
+                    ? { backgroundColor: "rgba(239, 68, 68, 0.2)", color: "#fca5a5" }
+                    : { backgroundColor: "rgba(255, 255, 255, 0.06)", color: "rgba(255, 255, 255, 0.45)" };
 
                 return (
                   <div
@@ -277,13 +503,12 @@ export const InspectorPanel = ({
                           STEP {i + 1}: {node.label}
                         </span>
                       </div>
-                      <span className={`text-[9px] font-mono px-[5px] py-[1px] rounded ${
-                        node.status === "completed"
-                          ? "bg-emerald-500/20 text-emerald-300"
-                          : node.status === "running"
-                          ? "bg-cyan-500/20 text-cyan-300 animate-pulse"
-                          : "bg-white/5 text-white/40"
-                      }`}>
+                      <span
+                        className={`text-[9px] font-mono px-[5px] py-[1px] rounded-[4px] ${
+                          node.status === "running" ? "animate-pulse" : ""
+                        }`}
+                        style={nodeBadgeStyle}
+                      >
                         {node.status.toUpperCase()}
                       </span>
                     </div>
@@ -348,8 +573,30 @@ export const InspectorPanel = ({
 
       {/* 4. 하단 상태 바 */}
       <div className="p-[10px] bg-[#0e0e16] border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-white/50 shrink-0">
-        <span>HERMES AGENT RUNTIME: ACTIVE</span>
-        <span className="text-emerald-400">● POLLING 0ms</span>
+        <span>HERMES TEAM ORCHESTRATOR</span>
+        <span
+          style={{
+            color:
+              runStatus === "running"
+                ? "#34d399"
+                : runStatus === "completed"
+                ? "#a78bfa"
+                : runStatus === "error"
+                ? "#f87171"
+                : "#94a3b8",
+          }}
+        >
+          ●{" "}
+          {runStatus === "running"
+            ? "RUNNING (SSE LIVE)"
+            : runStatus === "completed"
+            ? "COMPLETED"
+            : runStatus === "error"
+            ? "ERROR"
+            : runStatus === "aborted"
+            ? "ABORTED"
+            : "READY"}
+        </span>
       </div>
     </div>
   );

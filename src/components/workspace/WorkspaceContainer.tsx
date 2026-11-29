@@ -1,11 +1,22 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import { WorkspaceCategory, WorkspaceConfig, WorkspaceAgent } from "@/types/workspace";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import {
+  WorkspaceCategory,
+  WorkspaceConfig,
+  WorkspaceAgent,
+  WorkflowNode,
+  AgentLogEntry,
+  WorkspaceAgentRunResult,
+  WorkspaceRunEvent,
+  WorkspaceRunStatus,
+  Artifact,
+} from "@/types/workspace";
 import { WORKSPACES_CONFIG } from "@/constants/workspacesData";
 import {
   loadCustomWorkspacesFromStorage,
   deleteCustomWorkspaceFromStorage,
   getAllWorkspacesMap,
 } from "@/utils/workspaceStorage";
+import { isFastLocalModel } from "@/features/chat/openAiChat";
 import { PixelCanvasView } from "./pixel/PixelCanvasView";
 import { InspectorPanel } from "./pixel/InspectorPanel";
 import { WorkspaceBuilderModal } from "./WorkspaceBuilderModal";
@@ -14,9 +25,18 @@ import { OfficeBgSvg, OfficeThemeKey } from "./pixel/OfficeBackgrounds";
 type Props = {
   category: WorkspaceCategory;
   onChangeCategory: (category: WorkspaceCategory) => void;
+  models?: Array<{ id: string; name: string; description?: string }>;
+  selectedModel?: string;
+  onOpenArtifact?: (artifact: Artifact | null) => void;
 };
 
-export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
+export const WorkspaceContainer = ({
+  category,
+  onChangeCategory,
+  models = [],
+  selectedModel = "solar",
+  onOpenArtifact,
+}: Props) => {
   // 커스텀 워크스페이스 상태
   const [customWorkspaces, setCustomWorkspaces] = useState<WorkspaceConfig[]>([]);
   const [isBuilderModalOpen, setIsBuilderModalOpen] = useState(false);
@@ -37,20 +57,83 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
       .catch((err) => console.warn("Failed to fetch custom workspaces from API:", err));
   }, []);
 
-  const allWorkspacesMap = getAllWorkspacesMap(customWorkspaces);
+  const allWorkspacesMap = useMemo(() => getAllWorkspacesMap(customWorkspaces), [customWorkspaces]);
   const currentConfig: WorkspaceConfig = allWorkspacesMap[category] || WORKSPACES_CONFIG.trading;
+
+  // 리더(zena) 및 고속 로컬 워커(zena-fast) 모델 자동 산출
+  const leaderModel = useMemo(() => {
+    if (selectedModel && !isFastLocalModel(selectedModel)) return selectedModel;
+    const external = models.find((m) => !isFastLocalModel(m.id));
+    return external?.id || selectedModel || "solar";
+  }, [models, selectedModel]);
+
+  const workerFastModel = useMemo(() => {
+    if (selectedModel && isFastLocalModel(selectedModel)) return selectedModel;
+    const localFast = models.find((m) => isFastLocalModel(m.id));
+    return localFast?.id || leaderModel;
+  }, [models, selectedModel, leaderModel]);
+
+  // 에이전트 팀 실전 오케스트레이션 런타임 상태
+  const [taskInput, setTaskInput] = useState("");
+  const [topologyOverride, setTopologyOverride] = useState<"hierarchical" | "sequential">(
+    currentConfig.topology === "sequential" ? "sequential" : "hierarchical"
+  );
+  const [runStatus, setRunStatus] = useState<WorkspaceRunStatus>("idle");
+  const [agentOverrides, setAgentOverrides] = useState<Record<string, Partial<WorkspaceAgent>>>({});
+  const [workflowNodeOverrides, setWorkflowNodeOverrides] = useState<Record<string, Partial<WorkflowNode>>>({});
+  const [liveLogs, setLiveLogs] = useState<AgentLogEntry[]>([]);
+  const [agentOutputs, setAgentOutputs] = useState<Record<string, WorkspaceAgentRunResult>>({});
+  const [finalReport, setFinalReport] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [runDurationMs, setRunDurationMs] = useState<number | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // 선택된 에이전트 상태
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
 
-  // 워크스페이스 변경 시 첫 번째 에이전트 자동 선택
+  // 워크스페이스 카테고리 변경 시 실행 중단·초기화 및 첫 에이전트 선택
   useEffect(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setRunStatus("idle");
+    setAgentOverrides({});
+    setWorkflowNodeOverrides({});
+    setLiveLogs([]);
+    setAgentOutputs({});
+    setFinalReport(null);
+    setRunError(null);
+    setRunDurationMs(null);
+    setTopologyOverride(currentConfig.topology === "sequential" ? "sequential" : "hierarchical");
     if (currentConfig.agents && currentConfig.agents.length > 0) {
       setSelectedAgentId(currentConfig.agents[0].agent_id);
     }
-  }, [category, currentConfig]);
+  }, [category, currentConfig.workspace_id, currentConfig.topology, currentConfig.agents]);
 
-  const selectedAgent = currentConfig.agents.find((a) => a.agent_id === selectedAgentId) || null;
+  // 언마운트 시 진행 중인 오케스트레이션 요청 정리
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  // 런타임 오버레이가 반영된 유효 워크스페이스 설정
+  const effectiveConfig: WorkspaceConfig = useMemo(() => {
+    return {
+      ...currentConfig,
+      agents: currentConfig.agents.map((ag) => {
+        const ov = agentOverrides[ag.agent_id];
+        return ov ? { ...ag, ...ov } : ag;
+      }),
+      workflow_nodes: currentConfig.workflow_nodes?.map((node) => {
+        const ov = workflowNodeOverrides[node.id];
+        return ov ? { ...node, ...ov } : node;
+      }),
+    };
+  }, [currentConfig, agentOverrides, workflowNodeOverrides]);
+
+  const selectedAgent = effectiveConfig.agents.find((a) => a.agent_id === selectedAgentId) || null;
 
   // 레이아웃 방향 및 분할 비율 상태
   const [layoutMode, setLayoutMode] = useState<"horizontal" | "vertical">("horizontal");
@@ -153,6 +236,152 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
   };
 
   const activeThemeKey = getOfficeThemeKey();
+
+  // 최종 리포트를 우측 아티팩트 캔버스로 열기
+  const handleOpenFinalReport = useCallback(() => {
+    if (!finalReport || !onOpenArtifact) return;
+    onOpenArtifact({
+      id: `ws_report_${currentConfig.workspace_id}_${Date.now()}`,
+      title: `${currentConfig.icon} ${currentConfig.title} 팀 리포트`,
+      type: "markdown",
+      category: "code",
+      content: finalReport,
+      createdAt: new Date().toISOString(),
+      metadata: {
+        description: taskInput || currentConfig.subtitle,
+        modelUsed: leaderModel,
+      },
+    });
+  }, [finalReport, onOpenArtifact, currentConfig, taskInput, leaderModel]);
+
+  // 진행 중인 오케스트레이션 중지
+  const handleStopRun = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setRunStatus("aborted");
+  }, []);
+
+  // 에이전트 팀 실전 오케스트레이션 실행 (SSE)
+  const handleRunTeam = useCallback(async () => {
+    const trimmed = taskInput.trim();
+    if (!trimmed || runStatus === "running") return;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setRunStatus("running");
+    setAgentOverrides({});
+    setWorkflowNodeOverrides({});
+    setLiveLogs([]);
+    setAgentOutputs({});
+    setFinalReport(null);
+    setRunError(null);
+    setRunDurationMs(null);
+    setIsInspectorOpen(true);
+
+    try {
+      const res = await fetch("/api/workspace/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspace: currentConfig,
+          task: trimmed,
+          topology: topologyOverride,
+          leaderModel,
+          workerFastModel,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok || !res.body) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson?.error || `오케스트레이션 요청 실패 (HTTP ${res.status})`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let lineBuffer = "";
+      let finishedByEvent = false;
+
+      const handleEvent = (ev: WorkspaceRunEvent) => {
+        if (ev.type === "agent_state") {
+          setAgentOverrides((prev) => ({
+            ...prev,
+            [ev.agent_id]: {
+              ...(prev[ev.agent_id] || {}),
+              state: ev.state,
+              ...(ev.status_message !== undefined ? { status_message: ev.status_message } : {}),
+              ...(ev.profile ? { assignedProfile: ev.profile } : {}),
+              ...(ev.model ? { assignedModel: ev.model } : {}),
+              ...(ev.target_coords ? { target_coords: ev.target_coords } : {}),
+            },
+          }));
+        } else if (ev.type === "workflow_node") {
+          setWorkflowNodeOverrides((prev) => ({
+            ...prev,
+            [ev.node_id]: {
+              ...(prev[ev.node_id] || {}),
+              status: ev.status,
+              ...(ev.description ? { description: ev.description } : {}),
+            },
+          }));
+        } else if (ev.type === "log") {
+          setLiveLogs((prev) => [...prev, ev.entry]);
+        } else if (ev.type === "agent_output") {
+          setAgentOutputs((prev) => ({
+            ...prev,
+            [ev.result.agent_id]: ev.result,
+          }));
+        } else if (ev.type === "run_complete") {
+          finishedByEvent = true;
+          setFinalReport(ev.finalReport);
+          setRunDurationMs(ev.totalDurationMs);
+          setRunStatus("completed");
+        } else if (ev.type === "run_error") {
+          finishedByEvent = true;
+          setRunError(ev.message);
+          setRunStatus("error");
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        lineBuffer += decoder.decode(value, { stream: true });
+        const lines = lineBuffer.split("\n");
+        lineBuffer = lines.pop() || "";
+
+        for (const line of lines) {
+          const trimmedLine = line.trim();
+          if (!trimmedLine.startsWith("data: ")) continue;
+          try {
+            const parsed = JSON.parse(trimmedLine.slice(6)) as WorkspaceRunEvent;
+            handleEvent(parsed);
+          } catch (_) {
+            // 불완전한 JSON 라인 무시
+          }
+        }
+      }
+
+      if (!finishedByEvent && !controller.signal.aborted) {
+        setRunStatus((prev) => (prev === "running" ? "completed" : prev));
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError" || controller.signal.aborted) {
+        setRunStatus("aborted");
+      } else {
+        setRunError(err?.message || "팀 오케스트레이션 중 오류가 발생했습니다.");
+        setRunStatus("error");
+      }
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+    }
+  }, [taskInput, runStatus, currentConfig, topologyOverride, leaderModel, workerFastModel]);
 
   return (
     <div className="flex flex-col h-full w-full bg-[#0e0e16] overflow-hidden select-none">
@@ -297,6 +526,140 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
         </div>
       </div>
 
+      {/* 1.5. 에이전트 팀 실전 오케스트레이션 미션 커맨드 바 */}
+      <div className="min-h-[48px] bg-[#11111b] border-b border-white/10 px-[16px] py-[8px] flex items-center justify-between gap-[10px] shrink-0 flex-wrap">
+        <div className="flex items-center gap-[8px] flex-1 min-w-[260px]">
+          <span className="text-[14px] shrink-0">🎯</span>
+          <input
+            type="text"
+            value={taskInput}
+            onChange={(e) => setTaskInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                handleRunTeam();
+              }
+            }}
+            placeholder={`${currentConfig.title} 팀에게 지시할 미션을 입력하세요... (Enter 실행)`}
+            disabled={runStatus === "running"}
+            className="flex-1 h-[32px] px-[12px] rounded-[8px] bg-[#1a1a28] border border-white/10 text-[12px] text-white placeholder:text-white/35 focus:outline-none focus:border-[#ff5c8a] disabled:opacity-60"
+          />
+
+          {/* 토폴로지 2단 선택 */}
+          <div className="flex items-center rounded-[8px] bg-[#1a1a28] border border-white/10 p-[2px] shrink-0">
+            <button
+              type="button"
+              disabled={runStatus === "running"}
+              onClick={() => setTopologyOverride("hierarchical")}
+              className="h-[26px] px-[9px] rounded-[6px] text-[11px] font-bold transition-colors disabled:opacity-50"
+              style={
+                topologyOverride === "hierarchical"
+                  ? { backgroundColor: "rgba(255, 92, 138, 0.22)", color: "#ffa3c0" }
+                  : { color: "rgba(255, 255, 255, 0.55)" }
+              }
+              title="총괄 리더 지시 하달 → 분과 워커 실행 → 리더 종합"
+            >
+              👑 계층형
+            </button>
+            <button
+              type="button"
+              disabled={runStatus === "running"}
+              onClick={() => setTopologyOverride("sequential")}
+              className="h-[26px] px-[9px] rounded-[6px] text-[11px] font-bold transition-colors disabled:opacity-50"
+              style={
+                topologyOverride === "sequential"
+                  ? { backgroundColor: "rgba(56, 189, 248, 0.22)", color: "#7dd3fc" }
+                  : { color: "rgba(255, 255, 255, 0.55)" }
+              }
+              title="1단계부터 순서대로 산출물을 인계하는 릴레이 파이프라인"
+            >
+              ⛓️ 릴레이
+            </button>
+          </div>
+        </div>
+
+        {/* 우측: 자동 모델·프로필 라우팅 배지 & 실행/중지/리포트 버튼 */}
+        <div className="flex items-center gap-[8px] shrink-0 flex-wrap">
+          <div
+            className="hidden xl:flex items-center gap-[6px] h-[30px] px-[10px] rounded-[8px] border text-[10px] font-mono"
+            style={{
+              backgroundColor: "rgba(255, 255, 255, 0.03)",
+              borderColor: "rgba(255, 255, 255, 0.1)",
+            }}
+            title="총괄/복합 MCP는 zena, 일반 워커는 zena-fast 로컬 모델로 자동 분배됩니다"
+          >
+            <span style={{ color: "#c4b5fd" }}>🚀 zena: {leaderModel}</span>
+            <span className="text-white/25">|</span>
+            <span style={{ color: "#34d399" }}>⚡ zena-fast: {workerFastModel}</span>
+          </div>
+
+          {runError && (
+            <span
+              className="text-[11px] font-medium px-[8px] py-[4px] rounded-[6px] border max-w-[220px] truncate"
+              style={{
+                backgroundColor: "rgba(239, 68, 68, 0.15)",
+                borderColor: "rgba(248, 113, 113, 0.4)",
+                color: "#fca5a5",
+              }}
+              title={runError}
+            >
+              ⚠️ {runError}
+            </span>
+          )}
+
+          {runStatus === "completed" && finalReport && onOpenArtifact && (
+            <button
+              type="button"
+              onClick={handleOpenFinalReport}
+              className="h-[32px] px-[12px] rounded-[8px] border text-[11px] font-bold flex items-center gap-[5px] transition-all hover:opacity-90"
+              style={{
+                backgroundColor: "rgba(139, 92, 246, 0.22)",
+                borderColor: "rgba(167, 139, 250, 0.5)",
+                color: "#ddd6fe",
+              }}
+              title="최종 팀 종합 리포트를 아티팩트 캔버스로 열기"
+            >
+              <span>📄 리포트 캔버스</span>
+              {runDurationMs !== null && (
+                <span className="font-mono text-[10px] opacity-80">
+                  ({(runDurationMs / 1000).toFixed(1)}s)
+                </span>
+              )}
+            </button>
+          )}
+
+          {runStatus === "running" ? (
+            <button
+              type="button"
+              onClick={handleStopRun}
+              className="h-[32px] px-[14px] rounded-[8px] border text-[12px] font-bold flex items-center gap-[6px] transition-all active:scale-95"
+              style={{
+                backgroundColor: "rgba(239, 68, 68, 0.22)",
+                borderColor: "rgba(248, 113, 113, 0.5)",
+                color: "#fecaca",
+              }}
+            >
+              <span className="w-[7px] h-[7px] rounded-full animate-ping" style={{ backgroundColor: "#f87171" }} />
+              <span>■ 중지</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleRunTeam}
+              disabled={!taskInput.trim()}
+              className="h-[32px] px-[14px] rounded-[8px] border text-[12px] font-bold flex items-center gap-[6px] transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{
+                backgroundColor: "rgba(16, 185, 129, 0.22)",
+                borderColor: "rgba(52, 211, 153, 0.5)",
+                color: "#a7f3d0",
+              }}
+            >
+              <span>▶ 팀 실행</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* 2. 메인 컨텐츠 영역 (2단 분할 레이아웃) */}
       <div
         ref={containerRef}
@@ -324,10 +687,10 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
 
           <div className="relative z-10 w-full h-full">
             <PixelCanvasView
-              config={currentConfig}
+              config={effectiveConfig}
               selectedAgentId={selectedAgentId}
               onSelectAgent={setSelectedAgentId}
-              isSimulating={isSimulating}
+              isSimulating={runStatus === "running" ? false : isSimulating}
               onToggleSimulate={() => setIsSimulating((s) => !s)}
             />
           </div>
@@ -364,10 +727,15 @@ export const WorkspaceContainer = ({ category, onChangeCategory }: Props) => {
             className="flex-1 overflow-hidden"
           >
             <InspectorPanel
-              config={currentConfig}
+              config={effectiveConfig}
               selectedAgent={selectedAgent}
               onSelectAgent={setSelectedAgentId}
               layoutOrientation={layoutMode}
+              liveLogs={liveLogs}
+              agentOutputs={agentOutputs}
+              runStatus={runStatus}
+              finalReport={finalReport}
+              onOpenReport={finalReport && onOpenArtifact ? handleOpenFinalReport : undefined}
             />
           </div>
         )}

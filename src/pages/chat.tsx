@@ -1438,6 +1438,9 @@ export default function ChatWorkspacePage() {
                   <WorkspaceContainer
                     category={activeWorkspaceCategory}
                     onChangeCategory={setActiveWorkspaceCategory}
+                    models={models}
+                    selectedModel={selectedModel}
+                    onOpenArtifact={handleSelectArtifact}
                   />
                 ) : (
                   <ChatTimeline
