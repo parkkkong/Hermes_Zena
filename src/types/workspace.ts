@@ -383,7 +383,28 @@ export type KpopMusicTrack = {
   lyrics: string;
   audioFilename?: string;
   audioUrl?: string;
-  provider: "suno" | "acestep" | "dry_run";
+  /** llm_lyrics_only: 실제 음원 없이 LLM이 가사·곡 스펙만 작성한 경우 (Suno 미호출/음원 확보 실패) */
+  provider: "suno" | "acestep" | "dry_run" | "llm_lyrics_only";
+  /** Suno clip id (audio-create 결과) */
+  sunoClipId?: string;
+  /** Suno 원곡 전체 파일 (B-Node audio 폴더) */
+  fullAudioFilename?: string;
+  /** MV가 곡의 몇 초 지점부터 시작하는지 (audioFilename은 이 지점부터 잘라낸 BGM) */
+  songStartSec?: number;
+  timeSignature?: string;
+  musicalKey?: string;
+  /** 샷별 실제 곡 타이밍 (Suno 가사 정렬·비트 분석 기반) */
+  shotTimings?: Array<{
+    shotIndex: number;
+    songStartSec: number;
+    songEndSec: number;
+    lyricExcerpt: string;
+    downbeatsSec: number[];
+    beatCount: number;
+    sectionLabel?: string;
+  }>;
+  /** 가사 정렬/비트 분석을 받지 못한 경우의 사유 */
+  timingWarning?: string;
 };
 
 export type KpopCharacterSheetSpec = {

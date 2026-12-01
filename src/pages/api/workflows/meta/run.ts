@@ -45,6 +45,10 @@ type MetaRunRequestBody = {
   maxReviseAttempts?: number;
   aspectRatio?: "16:9" | "9:16" | "1:1";
   dryRun?: boolean;
+  allowNoBgm?: boolean;
+  /** 기존 Suno 곡 재사용 (clip id 우선, 없으면 제목으로 라이브러리 검색) */
+  sunoClipId?: string;
+  reuseSunoTitle?: string;
   apiKey?: string;
 };
 
@@ -73,12 +77,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const abortController = new AbortController();
   let clientClosed = false;
 
-  req.on("close", () => {
-    if (!res.writableEnded) {
+  // 클라이언트 연결 종료 감지는 res 기준으로 한다.
+  // Next.js가 본문을 미리 파싱하므로 req의 "close"는 핸들러 진입 전에 이미 발생해 다시 오지 않는다
+  // (→ UI 중단 버튼/브라우저 이탈 시에도 서버 파이프라인이 계속 돌던 문제).
+  const onClientClose = () => {
+    if (!res.writableEnded && !abortController.signal.aborted) {
       clientClosed = true;
       abortController.abort();
     }
-  });
+  };
+  res.on("close", onClientClose);
 
   const emit = (event: MetaPipelineEvent) => {
     if (clientClosed || res.writableEnded) return;
@@ -106,6 +114,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         maxReviseAttempts: body.maxReviseAttempts,
         aspectRatio: body.aspectRatio,
         dryRun: body.dryRun,
+        allowNoBgm: body.allowNoBgm === true,
+        sunoClipId: typeof body.sunoClipId === "string" ? body.sunoClipId : undefined,
+        reuseSunoTitle: typeof body.reuseSunoTitle === "string" ? body.reuseSunoTitle : undefined,
         apiKey: body.apiKey,
       },
       emit,

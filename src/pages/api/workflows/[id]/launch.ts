@@ -9,6 +9,7 @@ import {
   isComfy5090WorkflowId,
   runComfySetupScript,
 } from "@/server/workflowComfyBridge";
+import { MV_PIPELINE_MODEL } from "@/server/metaWorkflowRunner";
 
 const WORKFLOWS_FILE = path.join(process.cwd(), "data", "workflows.json");
 const RUNNER_URL =
@@ -207,7 +208,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // 2-C. 메타워크플로우(meta_pipeline) 안내 및 SSE 엔드포인트 반환
   if (target.moduleType === "meta_pipeline") {
-    const recommendedModel = target.agentModel || "solar";
+    // MV 메타파이프라인은 러너에서 모든 LLM(디렉터·Critic 포함)을 MV_PIPELINE_MODEL로 고정한다
+    const recommendedModel = MV_PIPELINE_MODEL;
     const recommendedProfile = target.agentProfile || "zena";
     const stepsSummary = (target.pipelineSteps || [])
       .map((s) => `${s.stage}. ${s.name}`)
@@ -217,7 +219,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       `🎬 **${target.name} 메타워크플로우 준비 완료!**`,
       stepsSummary ? `- **5단계 파이프라인:** ${stepsSummary}` : "",
       `- **총괄 디렉터:** \`${recommendedModel}\` (\`${recommendedProfile}\`) · **비전 Critic:** \`${
-        target.criticModel || "gemini3.8"
+        MV_PIPELINE_MODEL
       }\``,
       `- **실행 엔드포인트:** \`/api/workflows/meta/run\` (SSE 스트리밍)`,
       ``,
