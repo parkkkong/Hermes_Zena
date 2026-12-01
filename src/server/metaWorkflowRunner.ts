@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import {
   KpopCharacterSheetSpec,
+  KpopMemberSpec,
   KpopMetaPipelineStage,
   KpopMetaPipelineState,
   KpopMusicTrack,
@@ -242,95 +243,101 @@ function sanitizeMediaFilename(filename: string): string | null {
   return base;
 }
 
+/** Critic이 보는 클립 내 시점(초). 클립은 124프레임 ≈ 5.17초 */
+const CRITIC_FRAME_TIMES_SEC = [0, 1.25, 2.5, 3.75, 4.9];
+
 /**
- * 생성된 MP4 클립에서 중간 키프레임 JPEG 1장을 추출해 data URL로 반환한다.
- * B-Node SSH(ffmpeg) 우선 시도 후 실패 시 로컬 ffmpeg를 확인하고, 모두 불가하면 null 반환.
+ * B-Node 출력 폴더의 이미지/영상에서 JPEG 1장을 data URL로 추출한다 (영상은 seekSec 시점).
+ * B-Node SSH(ffmpeg) 우선, 실패 시 Z: 드라이브/UNC + 로컬 ffmpeg, 모두 불가하면 null.
  */
-async function extractKeyframeDataUrl(videoFilename: string): Promise<string | null> {
-  const safeName = sanitizeMediaFilename(videoFilename);
+async function extractJpegDataUrl(
+  filename: string,
+  subfolder: "video" | "image",
+  width: number,
+  seekSec?: number
+): Promise<string | null> {
+  const safeName = sanitizeMediaFilename(filename);
   if (!safeName) return null;
 
-  const execB64 = (cmd: string, args: string[], timeoutMs = 25000): Promise<string | null> =>
+  const run = (cmd: string, args: string[]): Promise<Buffer | null> =>
     new Promise((resolve) => {
       execFile(
         cmd,
         args,
-        {
-          timeout: timeoutMs,
-          maxBuffer: 8 * 1024 * 1024,
-          windowsHide: true,
-        },
-        (error, stdout) => {
-          if (error) {
-            resolve(null);
-            return;
-          }
-          const b64 = (stdout || "").replace(/\s+/g, "");
-          resolve(b64.length > 100 ? `data:image/jpeg;base64,${b64}` : null);
-        }
+        { encoding: "buffer", timeout: 25000, maxBuffer: 8 * 1024 * 1024, windowsHide: true } as any,
+        (err, stdout: any) => resolve(err || !stdout ? null : Buffer.from(stdout))
       );
     });
 
-  // 1. B-Node SSH 경로에서 ffmpeg로 중간 프레임(t=2.5s) 추출
+  const seek = seekSec === undefined ? "" : `-ss ${seekSec}`;
   const remoteScript = [
     `F="";`,
-    `for P in "/mnt/archive/comfyui/output/video/${safeName}" "/mnt/archive/comfyui/output/${safeName}" "/opt/comfyui/output/video/${safeName}" "/opt/comfyui/output/${safeName}"; do`,
-    `  if [ -f "$P" ]; then F="$P"; break; fi;`,
+    `for D in /mnt/archive/comfyui/output /opt/comfyui/output; do`,
+    `  for P in "$D/${subfolder}/${safeName}" "$D/${safeName}"; do`,
+    `    if [ -z "$F" ] && [ -f "$P" ]; then F="$P"; fi;`,
+    `  done;`,
     `done;`,
-    `if [ -n "$F" ]; then ffmpeg -hide_banner -loglevel error -ss 2.5 -i "$F" -vframes 1 -vf "scale=768:-1" -f image2pipe -vcodec mjpeg - | base64 -w 0; fi`,
+    `if [ -n "$F" ]; then ffmpeg -hide_banner -loglevel error ${seek} -i "$F" -vframes 1 -vf "scale=${width}:-1" -f image2pipe -vcodec mjpeg - | base64 -w 0; fi`,
   ].join(" ");
 
-  const sshDataUrl = await execB64("ssh", ["-n", "-o", "BatchMode=yes", "zenos-b", remoteScript], 25000);
-  if (sshDataUrl) return sshDataUrl;
+  const remote = await run("ssh", ["-n", "-o", "BatchMode=yes", "zenos-b", remoteScript]);
+  const b64 = remote?.toString("utf-8").replace(/\s+/g, "") || "";
+  if (b64.length > 100) return `data:image/jpeg;base64,${b64}`;
 
-  // 2. 로컬 Z: 드라이브 또는 UNC 경로에서 로컬 ffmpeg 폴백
   const localCandidates = [
-    path.join("Z:\\output\\video", safeName),
-    path.join("\\\\192.168.0.26\\comfy\\output\\video", safeName),
+    path.join("Z:\\output", subfolder, safeName),
+    path.join("\\\\192.168.0.26\\comfy\\output", subfolder, safeName),
   ];
   for (const localPath of localCandidates) {
     if (!fs.existsSync(localPath)) continue;
-    const dataUrl = await new Promise<string | null>((resolve) => {
-      execFile(
-        "ffmpeg",
-        [
-          "-hide_banner",
-          "-loglevel",
-          "error",
-          "-ss",
-          "2.5",
-          "-i",
-          localPath,
-          "-vframes",
-          "1",
-          "-vf",
-          "scale=768:-1",
-          "-f",
-          "image2pipe",
-          "-vcodec",
-          "mjpeg",
-          "pipe:1",
-        ],
-        {
-          encoding: "buffer",
-          timeout: 20000,
-          maxBuffer: 8 * 1024 * 1024,
-          windowsHide: true,
-        } as any,
-        (err, stdout: any) => {
-          if (err || !stdout) {
-            resolve(null);
-            return;
-          }
-          const buf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
-          resolve(buf.length > 100 ? `data:image/jpeg;base64,${buf.toString("base64")}` : null);
-        }
-      );
-    });
-    if (dataUrl) return dataUrl;
+    const buf = await run("ffmpeg", [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      ...(seekSec === undefined ? [] : ["-ss", String(seekSec)]),
+      "-i",
+      localPath,
+      "-vframes",
+      "1",
+      "-vf",
+      `scale=${width}:-1`,
+      "-f",
+      "image2pipe",
+      "-vcodec",
+      "mjpeg",
+      "pipe:1",
+    ]);
+    if (buf && buf.length > 100) return `data:image/jpeg;base64,${buf.toString("base64")}`;
   }
 
   return null;
+}
+
+/** 멤버 참조 이미지를 같은 높이로 가로로 이어 붙여 캐릭터 시트 1장을 만든다 (B-Node ffmpeg) */
+async function composeCharacterSheetOnBNode(filenames: string[], outName: string): Promise<string | undefined> {
+  const inputs = filenames.map((f) => sanitizeMediaFilename(f));
+  const safeOut = sanitizeMediaFilename(outName);
+  if (!safeOut || !inputs.length || inputs.some((f) => !f)) return undefined;
+  if (inputs.length === 1) return inputs[0] as string;
+  const args = inputs.map((f) => `-i "$D/${f}"`).join(" ");
+  const scaled = inputs.map((_, i) => `[${i}:v]scale=-2:1152[v${i}]`).join(";");
+  const stack = `${inputs.map((_, i) => `[v${i}]`).join("")}hstack=inputs=${inputs.length}`;
+  const remoteCmd = [
+    `D=/mnt/archive/comfyui/output/image; [ -f "$D/${inputs[0]}" ] || D=/opt/comfyui/output/image;`,
+    `ffmpeg -y -hide_banner -loglevel error ${args} -filter_complex "${scaled};${stack}" -frames:v 1 "$D/${safeOut}"`,
+    `&& [ -s "$D/${safeOut}" ] && echo "${safeOut}"`,
+  ].join(" ");
+  const res = await execSshText(remoteCmd, 60000);
+  return res.ok && res.stdout.includes(safeOut) ? safeOut : undefined;
+}
+
+async function extractClipFrames(videoFilename: string): Promise<Array<{ timeSec: number; dataUrl: string }>> {
+  const frames: Array<{ timeSec: number; dataUrl: string }> = [];
+  for (const timeSec of CRITIC_FRAME_TIMES_SEC) {
+    const dataUrl = await extractJpegDataUrl(videoFilename, "video", 640, timeSec);
+    if (dataUrl) frames.push({ timeSec, dataUrl });
+  }
+  return frames;
 }
 
 function parseLastJsonObject<T>(rawText: string): T | null {
@@ -358,7 +365,7 @@ function parseLastJsonObject<T>(rawText: string): T | null {
 }
 
 async function runDirectComfyTask<T = Record<string, any>>(
-  taskType: "flux" | "video" | "concat",
+  taskType: "flux" | "keyframe_ref" | "video" | "concat",
   params: Record<string, unknown>,
   options?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<T> {
@@ -459,17 +466,18 @@ function extractFirstMediaFromDirectResult(parsed: Record<string, any>): {
 const STAGE2_SCHEMA_PLACEHOLDERS = new Set(
   [
     "그룹명",
-    "멤버 외형/헤어/분위기 영문 요약",
+    "멤버 영문 이름",
+    "멤버의 고정 얼굴·헤어·상의·하의·신발 영문 묘사",
     "카메라/조명/질감 영문 스타일",
-    "FLUX 캐릭터 마스터 시트 영문 프롬프트",
     "해당 구간 가사",
     "의상",
     "배경",
     "안무 동작",
     "카메라 무빙",
-    "FLUX 키프레임 생성용 영문 프롬프트",
-    "MiniMax I2V 모션/카메라 영문 프롬프트",
-    "MiniMax 환경음/스테레오 비트 영문 프롬프트",
+    "키프레임 장면·구도·자세·조명 영문 묘사",
+    "첫 프레임부터 전개되는 동작·카메라 영문 서술",
+    "환경음·동작음 영문 1~3문장",
+    "배경음악 악기·템포·리듬 영문 1~2문장",
   ].map((s) => s.replace(/\s+/g, ""))
 );
 
@@ -484,34 +492,74 @@ function isUsablePrompt(value: unknown, minLength = 40): boolean {
   return v.length >= minLength && !isStage2SchemaPlaceholder(v);
 }
 
+type Stage2Payload = {
+  characterSheet?: Partial<KpopCharacterSheetSpec>;
+  shots?: Array<Partial<KpopShotSpec>>;
+};
+
+/** 디렉터 응답의 members를 정규화 (이름·외형이 실제 내용인 항목만) */
+function parseMembers(value: unknown): KpopMemberSpec[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((m: any) => ({ name: coerceText(m?.name), appearance: coerceText(m?.appearance) }))
+    .filter((m) => !isStage2SchemaPlaceholder(m.name) && isUsablePrompt(m.appearance, 20));
+}
+
+/** 샷의 memberNames를 members에 있는 이름(대소문자 무시)으로 맞춘다. 중복·미등록 이름은 제외 */
+function matchMemberNames(value: unknown, members: KpopMemberSpec[]): string[] {
+  if (!Array.isArray(value)) return [];
+  const wanted = new Set(value.map((v) => coerceText(v).toLowerCase()));
+  return members.filter((m) => wanted.has(m.name.toLowerCase())).map((m) => m.name);
+}
+
 /** Stage 2 디렉터 응답 검증. 문제가 없으면 null, 있으면 재요청 시 모델에 알려줄 사유를 반환 */
 function validateStage2Payload(
-  candidate: { characterSheet?: Partial<KpopCharacterSheetSpec>; shots?: Array<Partial<KpopShotSpec>> } | null,
-  shotCount: number
+  candidate: Stage2Payload | null,
+  shotCount: number,
+  expectedMembers?: number
 ): string | null {
   if (!candidate) return "유효한 JSON 객체를 찾지 못했습니다";
   const sheet = candidate.characterSheet;
   if (!sheet) return "characterSheet가 없습니다";
-  if (!isUsablePrompt(sheet.masterPrompt)) return "characterSheet.masterPrompt가 예시 문구이거나 비어 있습니다";
-  if (!isUsablePrompt(sheet.membersSummary, 20)) return "characterSheet.membersSummary가 예시 문구이거나 비어 있습니다";
+  const members = parseMembers(sheet.members);
+  if (members.length < 1 || members.length > 9 || members.length !== (sheet.members as unknown[] | undefined)?.length) {
+    return "characterSheet.members는 name과 appearance(영문 상세)를 모두 채운 1~9명이어야 합니다";
+  }
+  if (new Set(members.map((m) => m.name.toLowerCase())).size !== members.length) return "멤버 이름이 중복됩니다";
+  if (expectedMembers && members.length !== expectedMembers) {
+    return `members가 ${members.length}명입니다 (컨셉 기준 ${expectedMembers}명 필요)`;
+  }
   if (!Array.isArray(candidate.shots) || candidate.shots.length === 0) return "shots 배열이 비어 있습니다";
   if (candidate.shots.length < shotCount) {
     return `샷이 ${candidate.shots.length}개뿐입니다 (정확히 ${shotCount}개 필요)`;
   }
+  const used = candidate.shots.slice(0, shotCount);
   for (let i = 0; i < shotCount; i++) {
-    const s = candidate.shots[i];
+    const s = used[i];
     if (!isUsablePrompt(s?.keyframePrompt)) return `shots[${i}].keyframePrompt가 예시 문구이거나 비어 있습니다`;
     if (!isUsablePrompt(s?.visualPrompt)) return `shots[${i}].visualPrompt가 예시 문구이거나 비어 있습니다`;
+    if (!normalizeShotSize(s?.shotSize)) return `shots[${i}].shotSize는 wide, medium, close-up 중 하나여야 합니다`;
+    const names = matchMemberNames(s?.memberNames, members);
+    if (!names.length || names.length !== (s?.memberNames as unknown[] | undefined)?.length) {
+      return `shots[${i}].memberNames는 members의 name 중에서 그 샷에 보이는 멤버만 중복 없이 적어야 합니다`;
+    }
+  }
+  if (new Set(used.map((s) => normalizeShotSize(s.shotSize))).size < 2) {
+    return "모든 샷의 shotSize가 같습니다 (최소 2종류 필요)";
+  }
+  if (!used.some((s) => normalizeShotSize(s.shotSize) !== "wide" && (s.memberNames as unknown[]).length <= 2)) {
+    return "멤버 1~2명만 보이는 medium 또는 close-up 샷이 최소 1개 필요합니다";
   }
   return null;
 }
 
-/** 인원 증식·사복/속옷 혼입·배경 행인 고스팅 방지 (Critic [REVISE] 주요 사유) */
+/** 인원 증식·사복/속옷 혼입 방지 (Critic [REVISE] 주요 사유) */
 // 주의: FLUX(T5)는 부정문을 이해하지 못하고 "underwear", "fifth person" 같은 단어를 오히려 생성 신호로 받아들인다.
 // (5차 Live 실행에서 "no swimwear or underwear" 문구 주입 후 키프레임이 속옷형 의상 + 5명으로 생성됨)
 // → 금지 대상 단어를 쓰지 않고 원하는 상태만 긍정형으로 기술한다.
+// 배경은 곡에 맞춰 디렉터가 설계하므로 여기서 지정하지 않는다.
 const CONSISTENCY_GUARD =
-  "the described group members are the only people in the frame, empty clean background, each member fully dressed in her designated K-pop stage outfit with jacket and full-length or high-waisted bottoms, consistent outfits across shots, natural anatomy, well-formed hands";
+  "the described women are the only people in the frame, each fully dressed in her designated K-pop stage outfit with jacket and full-length or high-waisted bottoms, consistent outfits across shots, natural anatomy, well-formed hands";
 
 const KOREAN_NUMERALS: Record<string, number> = { 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9 };
 const ENGLISH_NUMERALS: Record<string, number> = {
@@ -539,36 +587,82 @@ function inferMemberCount(...texts: Array<string | undefined>): number | undefin
   return undefined;
 }
 
-function buildMemberCountClause(memberCount?: number): string {
-  if (!memberCount) return "";
-  // 긍정형만 사용 (부정문 단어가 FLUX에서 인원 증식을 유발)
-  // (대형은 디렉터의 안무 설계를 따르도록 "한 줄로 서기" 같은 배치 지정은 넣지 않는다)
-  return `exactly ${memberCount} women, ${memberCount} people total, a ${memberCount}-member group`;
+function normalizeShotSize(value: unknown): KpopShotSpec["shotSize"] {
+  const v = coerceText(value).toLowerCase();
+  if (/close/.test(v)) return "close-up";
+  if (/medium|mid/.test(v)) return "medium";
+  if (/wide|full|long/.test(v)) return "wide";
+  return undefined;
 }
 
-function buildConsistentKeyframePrompt(
-  keyframePrompt: string,
-  membersSummary?: string,
-  memberCount?: number
-): string {
-  const kp = keyframePrompt.trim();
-  const summary = (membersSummary || "").trim();
-  // 디렉터가 이미 멤버 외형을 프롬프트에 녹였다면 중복 주입하지 않음
-  const alreadyHasMembers = summary && kp.includes(summary.slice(0, 60));
+/** 샷에 보이는 인원 수. 디렉터 값이 그룹 인원을 넘으면 그룹 인원으로 제한 */
+function resolveVisibleMembers(shot: KpopShotSpec, memberCount?: number): number | undefined {
+  const v = shot.visibleMembers;
+  if (!v) return memberCount;
+  return memberCount ? Math.min(v, memberCount) : v;
+}
+
+/** 멤버 1명의 개별 참조 이미지(FLUX T2I) 프롬프트 */
+function buildMemberReferencePrompt(member: KpopMemberSpec): string {
   // 인원 수는 FLUX(T5)가 앞쪽 토큰을 더 강하게 반영하므로 맨 앞에 둔다
-  return [buildMemberCountClause(memberCount), summary && !alreadyHasMembers ? summary : "", kp, CONSISTENCY_GUARD]
-    .filter(Boolean)
-    .join(", ");
+  return [
+    "solo full-body studio reference photo of exactly one woman, 1 person in the frame",
+    member.appearance.replace(/[.\s]+$/, ""),
+    "standing and facing the camera, whole body visible from head to shoes, plain light grey seamless studio backdrop, soft even lighting, sharp detailed face",
+    CONSISTENCY_GUARD,
+  ].join(", ");
 }
 
 /**
- * Critic 피드백이 키프레임에 이미 박힌 구도 문제(인원 수·인물 증식·멤버 누락)인지 판별.
- * I2V는 키프레임을 시작 프레임으로 쓰므로 이런 문제는 영상 프롬프트 수정만으로 고쳐지지 않는다.
+ * 멤버 참조 이미지를 입력하는 MiniMax-H3-Image 키프레임 프롬프트.
+ * <Picture N>은 members 순서대로 넘기는 reference_images의 N번째를 가리킨다.
  */
-function isKeyframeCompositionIssue(feedback: string): boolean {
-  return /인원|\d+\s*명(?:이|으로|의)?\s*(?:등장|생성|과다|증식)|명으로\s*과다|인물이\s*\d|증식|과다\s*생성|누락|extra\s+(?:people|person|member)|headcount|member\s+count|too\s+many\s+people/i.test(
-    feedback
-  );
+function buildReferenceKeyframePrompt(shot: KpopShotSpec, members: KpopMemberSpec[], extraPrompt?: string): string {
+  const count = members.length;
+  const pictures = members.map((m, i) => `<Picture ${i + 1}> shows ${m.name}.`).join(" ");
+  const subject =
+    count === 1
+      ? `exactly one woman, ${members[0].name} from <Picture 1>, alone in the frame`
+      : `exactly ${count} women, one from each picture, each appearing once and being the only people in the frame`;
+  return [
+    pictures,
+    `Create one new K-pop music video photograph of ${subject}.`,
+    "Keep each face, hair color, hairstyle and stage outfit the same as in her picture.",
+    "The pictures are identity references: take the pose, camera angle, framing and background from the scene description.",
+    `${shot.shotSize ? `${shot.shotSize} shot. ` : ""}${shot.keyframePrompt.trim()}`,
+    extraPrompt?.trim() || "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * MiniMax H3 공식 I2VA 프롬프트 구조 (MiniMaxAI/MiniMax-H3 VIDEO_PROMPT_WRITING_GUIDE_base).
+ * 첫 프레임 참조 지시문 + integrated_multimodal_description / overall_soundscape / non_diegetic_music
+ */
+function buildH3I2VPrompt(shot: KpopShotSpec, memberCount?: number, patch?: string): string {
+  const visible = resolveVisibleMembers(shot, memberCount);
+  const subject = !visible ? "Everyone" : visible === 1 ? "The woman" : `The ${visible} women`;
+  const verb = visible === 1 || !visible ? "keeps" : "keep";
+  const sentence = (t: string) => (/[.!?]["']?$/.test(t) ? t : `${t}.`);
+  const oneLine = (t?: string) => (t || "").replace(/\s*\n+\s*/g, " ").trim();
+  const body = oneLine(shot.visualPrompt)
+    .replace(/^\[Shot 1\]\s*/i, "")
+    .replace(/[,;]$/, "");
+  const extra = oneLine(patch);
+  const description = [
+    `[Shot 1] ${sentence(body)}`,
+    extra ? sentence(extra) : "",
+    `${subject} shown in <Picture 1> ${verb} the same face, hairstyle, outfit and colors throughout the video.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return [
+    "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
+    `integrated_multimodal_description: ${description}`,
+    `overall_soundscape: ${oneLine(shot.audioPrompt) || "N/A"}`,
+    `non_diegetic_music: ${oneLine(shot.musicPrompt) || "N/A"}`,
+  ].join("\n\n");
 }
 
 /**
@@ -734,43 +828,60 @@ async function reviewClipWithVisionCritic(params: {
   concept: string;
   characterSheet: KpopCharacterSheetSpec;
   shot: KpopShotSpec;
+  visibleMembers?: number;
   videoFilename: string;
-  keyframeDataUrl: string | null;
-  keyframePreviewUrl?: string;
+  frames: Array<{ timeSec: number; dataUrl: string }>;
+  sheetDataUrl: string | null;
   attempt: number;
   apiKey: string;
   signal?: AbortSignal;
-}): Promise<{ verdict: "APPROVED" | "REVISE"; feedback: string; promptPatch?: string }> {
+}): Promise<{
+  verdict: "APPROVED" | "REVISE";
+  feedback: string;
+  promptPatch?: string;
+  keyframeIssue: boolean;
+  keyframePatch?: string;
+}> {
   const safeCriticModel = resolveSafeCriticModel(params.criticModel);
 
   const instructionText = [
     `당신은 K-POP MV 비전 품질 검수자(Vision Critic)입니다.`,
-    `아래 샷의 생성 클립을 검수하고 첫 줄에 반드시 [APPROVED] 또는 [REVISE] 중 하나만 출력한 뒤, JSON 또는 한국어 피드백을 제시하세요.`,
+    `아래 샷의 생성 클립을 검수하고 첫 줄에 반드시 [APPROVED] 또는 [REVISE] 중 하나만 출력한 뒤, JSON 피드백을 제시하세요.`,
     ``,
     `- MV 컨셉: ${params.concept}`,
     `- 그룹/캐릭터 일관성 기준: ${params.characterSheet.groupName} / ${params.characterSheet.membersSummary} / ${params.characterSheet.visualStyle}`,
+    `- 이 샷에 나오는 멤버: ${params.shot.memberNames?.join(", ") || "미지정"} (시트는 왼쪽부터 ${params.characterSheet.members?.map((m) => m.name).join(", ") || "미지정"} 순서)`,
     `- 샷 정보: ${params.shot.shotId} (${params.shot.section}, ${params.shot.startSec}~${params.shot.endSec}s)`,
+    `- 샷 크기 / 화면에 보여야 하는 인원: ${params.shot.shotSize || "미지정"} / ${params.visibleMembers ?? "미지정"}명`,
     `- 의상/배경: ${params.shot.outfit} / ${params.shot.background}`,
     `- 안무/카메라: ${params.shot.choreography} / ${params.shot.cameraMovement}`,
     `- 생성된 영상 파일: ${params.videoFilename} (시도 #${params.attempt})`,
-    params.keyframePreviewUrl ? `- 원본 키프레임 URL: ${params.keyframePreviewUrl}` : "",
     ``,
-    `판정 기준: 인물 얼굴/체형 붕괴 여부, 의상·배경 일관성, K-POP 무대 조명 및 카메라 역동성.`,
-    `응답 형식 (JSON 권장):`,
+    `첨부 이미지: ${params.sheetDataUrl ? "마스터 캐릭터 시트 1장, 이어서 " : ""}이 클립에서 시간 순으로 추출한 프레임 ${params.frames.length}장.`,
+    ``,
+    `판정 기준:`,
+    `1. 얼굴/체형 붕괴 여부 (모든 프레임).`,
+    `2. 헤어·의상이 캐릭터 시트 및 위 기준과 일치하고 프레임 사이에 유지되는지. 일부 멤버만 보이는 샷은 보이는 멤버만 비교하세요 (나머지 멤버가 없는 것은 정상).`,
+    `3. 배경·무대 조명.`,
+    `4. 안무와 카메라 동선: 프레임 사이의 자세·구도 변화로 판단하세요. 음원은 제공되지 않으므로 음악·비트 싱크는 평가하지 마세요.`,
+    ``,
+    `응답 형식:`,
     `[APPROVED] 또는 [REVISE]`,
-    `\`\`\`json`,
-    `{"verdict": "APPROVED" | "REVISE", "feedback": "구체적 검수 소견", "promptPatch": "REVISE일 때 visual_prompt 보완 문구"}`,
-    `\`\`\``,
-  ]
-    .filter(Boolean)
-    .join("\n");
+    "```json",
+    `{"verdict": "APPROVED" | "REVISE", "feedback": "구체적 검수 소견(한국어, 프레임 시점 인용)", "promptPatch": "REVISE일 때 영상 동작·카메라를 보완하는 영문 문장", "keyframeIssue": true | false, "keyframePatch": "keyframeIssue가 true일 때 시작 정지 이미지를 보완하는 영문 묘사"}`,
+    "```",
+    `keyframeIssue는 첫 프레임(t=0) 자체에 인원 수, 샷 크기, 헤어·의상, 얼굴 문제가 있어 시작 이미지를 다시 만들어야 할 때만 true입니다.`,
+  ].join("\n");
 
-  const userContent: string | HermesContentPart[] = params.keyframeDataUrl
-    ? [
-      { type: "text", text: instructionText },
-      { type: "image_url", image_url: { url: params.keyframeDataUrl } },
-    ]
-    : instructionText;
+  const content: HermesContentPart[] = [{ type: "text", text: instructionText }];
+  if (params.sheetDataUrl) {
+    content.push({ type: "text", text: "[마스터 캐릭터 시트]" });
+    content.push({ type: "image_url", image_url: { url: params.sheetDataUrl } });
+  }
+  for (const frame of params.frames) {
+    content.push({ type: "text", text: `[클립 프레임 t=${frame.timeSec}s]` });
+    content.push({ type: "image_url", image_url: { url: frame.dataUrl } });
+  }
 
   const raw = await callHermesJsonOrText({
     model: safeCriticModel,
@@ -778,14 +889,14 @@ async function reviewClipWithVisionCritic(params: {
       {
         role: "system",
         content:
-          "You are a multimodal K-POP MV Vision Critic. Inspect visual coherence, idol character consistency, motion quality, and stage lighting. Always start with [APPROVED] or [REVISE].",
+          "You are a multimodal K-POP MV Vision Critic. Do NOT call any tools. Inspect the attached images only: visual coherence, idol character consistency, motion progression across frames, and stage lighting. Always start with [APPROVED] or [REVISE].",
       },
-      { role: "user", content: userContent },
+      { role: "user", content },
     ],
     apiKey: params.apiKey,
     signal: params.signal,
-    timeoutMs: 120000,
-    maxTokens: 900,
+    timeoutMs: 180000,
+    maxTokens: 1500,
     temperature: 0.2,
   });
 
@@ -793,6 +904,8 @@ async function reviewClipWithVisionCritic(params: {
     verdict?: string;
     feedback?: string;
     promptPatch?: string;
+    keyframeIssue?: boolean | string;
+    keyframePatch?: string;
   }>(raw);
 
   const isRevise =
@@ -806,6 +919,8 @@ async function reviewClipWithVisionCritic(params: {
     verdict,
     feedback: feedback || (verdict === "APPROVED" ? "비전 검수 통과" : "모션/인물 디테일 보완 필요"),
     promptPatch: coerceText(parsed?.promptPatch) || undefined,
+    keyframeIssue: String(parsed?.keyframeIssue).toLowerCase() === "true",
+    keyframePatch: coerceText(parsed?.keyframePatch) || undefined,
   };
 }
 
@@ -831,7 +946,7 @@ function normalizeSections(count: number): KpopSongSection[] {
  * 5단계 K-POP MV 메타워크플로우를 실행한다.
  * Stage 1: Suno 음원/가사/BPM 생성
  * Stage 2: 총괄 디렉터 LLM 5초 샷 리스트 JSON 설계
- * Stage 3: 5090-Comfy-Flux 순차 큐 캐릭터 시트 & 키프레임 생성
+ * Stage 3: 멤버 참조(FLUX) → 캐릭터 시트 합성 → 참조 키프레임(MiniMax-H3-Image)
  * Stage 4: 5090-Comfy-MiniMax I2V + gemini3.8 비전 Critic 검수 루프
  * Stage 5: zenos_comfy concat_videos 최종 BGM 합성 MV 완성
  */
@@ -880,7 +995,7 @@ export async function runKpopMvMetaPipeline(
   const stageTitleMap: Record<KpopMetaPipelineStage, string> = {
     1: "Suno 음원·가사·BPM 생성",
     2: "디렉터 스토리보드 & 5초 샷 리스트 설계",
-    3: "5090-Comfy-Flux 캐릭터 시트 & 키프레임 순차 생성",
+    3: "5090-Comfy 멤버 참조(Flux) & 참조 키프레임(H3 Image) 순차 생성",
     4: "5090-Comfy-MiniMax I2V & 비전 Critic 검수 루프",
     5: "최종 BGM 합성 MV 완성 (concat_videos)",
   };
@@ -893,7 +1008,7 @@ export async function runKpopMvMetaPipeline(
   const generateMedia = async (opts: {
     stage: KpopMetaPipelineStage;
     label: string;
-    taskType: "flux" | "video" | "concat";
+    taskType: "flux" | "keyframe_ref" | "video" | "concat";
     directParams: Record<string, unknown>;
     llmSystem: string;
     llmUser: string;
@@ -1365,6 +1480,10 @@ export async function runKpopMvMetaPipeline(
         concept,
         membersSummary:
           "4 young Korean female K-pop idols in their early 20s with distinct hairstyles (silver bob, long jet-black hair, rose-pink waves, sleek high ponytail) wearing coordinated iridescent cyber-futuristic stage outfits",
+        members: ["silver bob", "long jet-black hair", "rose-pink waves", "sleek high ponytail"].map((hair, i) => ({
+          name: ["Ari", "Bomi", "Chae", "Dana"][i],
+          appearance: `Korean female K-pop idol in her early 20s, ${hair}, iridescent cyber-futuristic stage jacket and cargo pants`,
+        })),
         visualStyle: "35mm anamorphic cinema, glossy neon cyberpop lighting, razor-sharp facial detail, 8k editorial photography",
         masterPrompt:
           "Full-body character turnaround sheet of 4 stylish 20s Korean female K-pop idols named NOVA-4, silver bob cut, long jet-black hair, rose-pink wavy hair, sleek high ponytail, wearing coordinated holographic metallic crop jackets and cargo skirts, studio neutral cyber lighting, ultra detailed faces, 35mm photography",
@@ -1386,7 +1505,11 @@ export async function runKpopMvMetaPipeline(
           }, dramatic magenta and cyan rim light, 35mm cinematic still`,
         visualPrompt: `The 4 Korean female idols performing synchronized ${section} choreography, ${idx % 2 === 0 ? "dynamic low-angle push-in" : "smooth orbital camera movement"
           }, neon particles, hair motion, crisp facial consistency`,
-        audioPrompt: `Upbeat K-pop synth-pop beat at ${musicTrack.bpm} BPM, punchy bassline, stage reverb, energetic dance footsteps`,
+        audioPrompt: "Stage reverb and energetic dance footsteps",
+        musicPrompt: `Synth-pop beat at ${musicTrack.bpm} BPM with a punchy bassline`,
+        shotSize: idx % 2 === 0 ? ("wide" as const) : ("close-up" as const),
+        memberNames: idx % 2 === 0 ? ["Ari", "Bomi", "Chae", "Dana"] : ["Chae"],
+        visibleMembers: idx % 2 === 0 ? 4 : 1,
       }));
     } else {
       const sectionsHint = normalizeSections(shotCount).join(" -> ");
@@ -1406,8 +1529,13 @@ export async function runKpopMvMetaPipeline(
         `- 화면 비율: ${aspectRatio}`,
         ``,
         `규칙:`,
-        `1. 모든 prompt(masterPrompt, keyframePrompt, visualPrompt, audioPrompt)는 FLUX.1-dev 및 MiniMax-H3가 바로 이해할 수 있는 상세한 영문 시네마틱 프롬프트로 작성하세요.`,
-        `2. 인물 외형(머리색, 체형, 의상 컨셉)을 모든 샷의 keyframePrompt와 visualPrompt에 일관되게 유지하세요.`,
+        `1. 모든 name, appearance, keyframePrompt, visualPrompt, audioPrompt, musicPrompt, visualStyle은 영문으로 작성하세요.`,
+        `2. characterSheet.members에 멤버별 고정 외형을 정하세요. appearance에는 얼굴 인상, 헤어 색·스타일, 상의, 하의, 신발을 구체적으로 쓰고, 의상은 어깨부터 허리까지 덮는 무대 상의나 재킷과 긴 바지 또는 하이웨이스트 하의로 구성하세요. 멤버끼리 헤어 색이 서로 뚜렷이 달라야 합니다.`,
+        `2-a. 샷 크기를 섞으세요. shotSize는 "wide" | "medium" | "close-up", memberNames는 화면에 보이는 멤버의 name 목록입니다. 인접 샷은 shotSize를 바꾸고, 최소 1개 샷은 1~2명만 보이는 medium 또는 close-up이어야 합니다. keyframePrompt는 멤버를 name으로만 부르고(헤어·의상은 멤버 참조 이미지가 결정하므로 다시 쓰지 않음), 구도를 shotSize와 일치시키며, 자세·시선·카메라 앵글은 그 샷 안무의 0초 상태를 그대로 그리세요. 0초 자세에서는 보이는 모든 멤버의 얼굴이 정면 또는 측면으로 드러나야 합니다(영상은 첫 프레임에 보이는 얼굴만 유지합니다). 등을 돌리는 동작은 0초 이후에 배치하세요.`,
+        `2-b. keyframePrompt는 정지 이미지 1장입니다. 곡의 섹션·가사·BPM·무드에 맞춰 배경 장소와 소품, 색 팔레트, 조명 방향, 렌즈·화각을 구체적으로 쓰세요. 원하는 상태만 긍정형으로 기술하세요.`,
+        `2-c. visualPrompt는 MiniMax H3 I2V 서술입니다. 시작 화면에 이미 보이는 외형은 다시 길게 묘사하지 말고 "첫 프레임 상태 → 동작 시작 → 연속 전개 → 마무리" 순서의 자연스러운 영문 문장으로 쓰세요. 안무는 신체 부위와 방향이 보이는 구체적 동작으로 쓰세요. 의상·장신구·소품은 members의 appearance와 keyframePrompt에 이미 있는 것만 언급하세요(예: appearance에 장갑이 없으면 손은 bare fingers로 표현).`,
+        `2-d. 카메라는 문장 속에 "동작 + 폭 + 속도"로 쓰세요. 동작: pushes in, pulls out, zooms in/out, pans left/right, trucks left/right, tilts up/down, pedestals up/down, arc shot, tracking shot, static shot, shakes, rolls. 폭: "with small amplitude" | "with large amplitude". 속도: "at slow speed" | "at fast speed". 예: "The camera pushes in with large amplitude at fast speed toward her face." 대괄호 카메라 명령은 쓰지 마세요.`,
+        `2-e. 컷 전환은 필요할 때만 샷당 최대 1회, "[Shot 2] At 00:02.500, the camera cuts to ..." 형식(MM:SS.mmm, 5초 이내)으로 쓰세요. "[Shot 1]" 표기와 H3 필드 이름은 쓰지 마세요 (시스템이 조립합니다).`,
         musicTrack.shotTimings?.length
           ? `3. 각 샷은 정확히 5초이며 위 "실제 곡 타이밍"의 구간과 1:1로 대응합니다. 각 샷의 lyricExcerpt는 해당 구간 가사를 그대로 쓰고, 안무 포인트와 카메라 컷·무빙 전환을 표시된 다운비트(샷 기준 초)에 맞추세요. 섹션이 바뀌는 지점에서 장면을 전환하세요.`
           : `3. 각 샷은 정확히 5초 단위(0~5, 5~10 ...)입니다.`,
@@ -1417,9 +1545,8 @@ export async function runKpopMvMetaPipeline(
         `  "characterSheet": {`,
         `    "groupName": "그룹명",`,
         `    "concept": "${concept}",`,
-        `    "membersSummary": "멤버 외형/헤어/분위기 영문 요약",`,
+        `    "members": [{ "name": "멤버 영문 이름", "appearance": "멤버의 고정 얼굴·헤어·상의·하의·신발 영문 묘사" }],`,
         `    "visualStyle": "카메라/조명/질감 영문 스타일",`,
-        `    "masterPrompt": "FLUX 캐릭터 마스터 시트 영문 프롬프트",`,
         `    "aspectRatio": "${aspectRatio}"`,
         `  },`,
         `  "shots": [`,
@@ -1435,19 +1562,17 @@ export async function runKpopMvMetaPipeline(
         `      "background": "배경",`,
         `      "choreography": "안무 동작",`,
         `      "cameraMovement": "카메라 무빙",`,
-        `      "keyframePrompt": "FLUX 키프레임 생성용 영문 프롬프트",`,
-        `      "visualPrompt": "MiniMax I2V 모션/카메라 영문 프롬프트",`,
-        `      "audioPrompt": "MiniMax 환경음/스테레오 비트 영문 프롬프트"`,
+        `      "keyframePrompt": "키프레임 장면·구도·자세·조명 영문 묘사",`,
+        `      "shotSize": "wide | medium | close-up",`,
+        `      "memberNames": ["멤버 영문 이름"],`,
+        `      "visualPrompt": "첫 프레임부터 전개되는 동작·카메라 영문 서술",`,
+        `      "audioPrompt": "환경음·동작음 영문 1~3문장",`,
+        `      "musicPrompt": "배경음악 악기·템포·리듬 영문 1~2문장"`,
         `    }`,
         `  ]`,
         `}`,
         `\`\`\``,
       ].join("\n");
-
-      type Stage2Payload = {
-        characterSheet?: Partial<KpopCharacterSheetSpec>;
-        shots?: Array<Partial<KpopShotSpec>>;
-      };
 
       const MAX_STAGE2_ATTEMPTS = 3;
       let parsedStage2: Stage2Payload | null = null;
@@ -1486,7 +1611,7 @@ export async function runKpopMvMetaPipeline(
           continue;
         }
         const candidate = extractJsonObject<Stage2Payload>(raw);
-        const problem = validateStage2Payload(candidate, shotCount);
+        const problem = validateStage2Payload(candidate, shotCount, inferMemberCount(concept));
         if (!problem) {
           parsedStage2 = candidate;
           break;
@@ -1499,14 +1624,16 @@ export async function runKpopMvMetaPipeline(
         throw new Error(`Stage 2 디렉터 스토리보드 JSON 설계에 실패했습니다. (${lastProblem})`);
       }
 
+      const members = parseMembers(parsedStage2.characterSheet.members);
       characterSheet = {
         groupName: isStage2SchemaPlaceholder(parsedStage2.characterSheet.groupName)
           ? "NOVA-4"
           : coerceText(parsedStage2.characterSheet.groupName),
         concept,
-        membersSummary: coerceText(parsedStage2.characterSheet.membersSummary) || "20s Korean female K-pop idols",
+        members,
+        membersSummary: members.map((m) => `${m.name}: ${m.appearance}`).join(" / "),
         visualStyle: coerceText(parsedStage2.characterSheet.visualStyle) || "35mm cinematic K-pop MV lighting",
-        masterPrompt: coerceText(parsedStage2.characterSheet.masterPrompt),
+        masterPrompt: members.map(buildMemberReferencePrompt).join("\n"),
         aspectRatio,
       };
 
@@ -1526,9 +1653,13 @@ export async function runKpopMvMetaPipeline(
         background: coerceText(s.background) || "Neon Seoul rooftop stage",
         choreography: coerceText(s.choreography) || "Synchronized K-pop dance move",
         cameraMovement: coerceText(s.cameraMovement) || "Dynamic tracking shot",
-        keyframePrompt: coerceText(s.keyframePrompt) || characterSheet.masterPrompt,
+        keyframePrompt: coerceText(s.keyframePrompt),
         visualPrompt: coerceText(s.visualPrompt) || "Dynamic K-pop idol dance motion with neon stage lights",
-        audioPrompt: coerceText(s.audioPrompt) || `Upbeat K-pop beat at ${musicTrack.bpm} BPM`,
+        audioPrompt: coerceText(s.audioPrompt) || "Stage ambience and dance footsteps",
+        musicPrompt: coerceText(s.musicPrompt) || `Upbeat K-pop beat at ${musicTrack.bpm} BPM`,
+        shotSize: normalizeShotSize(s.shotSize),
+        memberNames: matchMemberNames(s.memberNames, members),
+        visibleMembers: matchMemberNames(s.memberNames, members).length,
       }));
     }
 
@@ -1555,69 +1686,86 @@ export async function runKpopMvMetaPipeline(
     throwIfAborted(signal);
 
     // =========================================================================
-    // Stage 3: 5090-Comfy-Flux 순차 큐 (마스터 캐릭터 시트 + 샷별 키프레임)
+    // Stage 3: 멤버 참조(FLUX) → 캐릭터 시트 합성 → 샷별 참조 키프레임(MiniMax-H3-Image)
     // =========================================================================
     startStage(3);
 
     if (!dryRun) {
       pushLog(3, "info", "5090 B-Node를 ComfyUI 모드로 전환 확인 중...");
       await ensure5090Mode("comfy", 90000);
-      pushLog(3, "info", "5090 ComfyUI 활성 상태 확인 완료 — 순차 Flux 큐 시작");
+      pushLog(3, "info", "5090 ComfyUI 활성 상태 확인 완료 — 순차 이미지 큐 시작");
     }
 
+    const members = characterSheet.members || [];
     if (dryRun) {
       characterSheet.imageFilename = "dryrun_character_sheet.png";
       characterSheet.previewUrl = buildComfyImagePreviewUrl("dryrun_character_sheet.png");
     } else {
-      const sheet = await generateMedia({
-        stage: 3,
-        label: "Stage 3 마스터 캐릭터 시트",
-        taskType: "flux",
-        directParams: { prompt: characterSheet.masterPrompt, aspect_ratio: aspectRatio, steps: 20 },
-        llmSystem:
-          "Call mcp__zenos-comfy__generate_image_flux once for the idol character master sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url.",
-        llmUser: [
-          `\`mcp__zenos-comfy__generate_image_flux\` 도구를 호출해 마스터 캐릭터 시트를 생성하세요.`,
-          `- prompt: ${characterSheet.masterPrompt}`,
-          `- aspect_ratio: ${aspectRatio}`,
-          `- steps: 20`,
-          `응답 JSON: {"filename": "...", "preview_url": "..."}`,
-        ].join("\n"),
-      });
-      characterSheet.imageFilename = sheet.filename;
-      characterSheet.previewUrl = sheet.previewUrl || buildComfyImagePreviewUrl(sheet.filename);
+      for (const member of members) {
+        throwIfAborted(signal);
+        const prompt = buildMemberReferencePrompt(member);
+        const ref = await generateMedia({
+          stage: 3,
+          label: `Stage 3 멤버 참조 [${member.name}]`,
+          taskType: "flux",
+          directParams: { prompt, aspect_ratio: "3:4", steps: 20, seed: -1 },
+          llmSystem:
+            "Call mcp__zenos-comfy__generate_image_flux once for this member reference photo. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url.",
+          llmUser: [
+            `\`mcp__zenos-comfy__generate_image_flux\` 도구를 호출해 멤버 참조 이미지를 생성하세요.`,
+            `- prompt: ${prompt}`,
+            `- aspect_ratio: 3:4`,
+            `- steps: 20`,
+            `응답 JSON: {"filename": "...", "preview_url": "..."}`,
+          ].join("\n"),
+        });
+        member.imageFilename = ref.filename;
+        pushLog(3, "info", `멤버 참조 완료: ${member.name} → ${ref.filename}`);
+      }
+
+      const refFiles = members.map((m) => m.imageFilename || "");
+      const composed = await composeCharacterSheetOnBNode(refFiles, `${runId}_sheet.png`);
+      if (!composed) {
+        pushLog(3, "warn", "캐릭터 시트 합성에 실패해 첫 멤버 참조를 대표 이미지로 씁니다.");
+      }
+      characterSheet.imageFilename = composed || refFiles[0];
+      characterSheet.previewUrl = buildComfyImagePreviewUrl(characterSheet.imageFilename);
     }
     pushLog(3, "info", `마스터 캐릭터 시트 완료: ${characterSheet.imageFilename}`);
 
-    // 컨셉("4인조") 또는 멤버 요약("four-member")에서 인원 수 추론 → 키프레임/영상 프롬프트에 숫자로 명시
-    const memberCount = inferMemberCount(concept, characterSheet.membersSummary, characterSheet.masterPrompt);
-    const videoGuard = [buildMemberCountClause(memberCount), CONSISTENCY_GUARD].filter(Boolean).join(", ");
-    if (memberCount) {
-      pushLog(3, "info", `그룹 인원 수 ${memberCount}명으로 고정해 키프레임/영상 프롬프트에 명시합니다.`);
-    }
+    const memberCount = members.length || undefined;
+    pushLog(
+      3,
+      "info",
+      `샷 구성 (그룹 ${memberCount ?? "?"}명): ${shots
+        .map((s) => `${s.shotId} ${s.shotSize ?? "?"} [${s.memberNames?.join(", ") ?? "?"}]`)
+        .join(", ")}`
+    );
 
-    /** 샷 키프레임 생성 (Stage 3 최초 생성 + Stage 4 구도 문제 REVISE 시 새 시드로 재생성에 공용) */
-    const generateKeyframe = (shot: KpopShotSpec, stage: KpopMetaPipelineStage, extraPrompt?: string) => {
-      const prompt = buildConsistentKeyframePrompt(
-        extraPrompt ? `${shot.keyframePrompt}, ${extraPrompt}` : shot.keyframePrompt,
-        characterSheet.membersSummary,
-        memberCount
+    /**
+     * 샷 키프레임 생성 (Stage 3 최초 생성 + Stage 4 시작 프레임 문제 REVISE 시 새 시드로 재생성에 공용).
+     * 샷에 나오는 멤버의 참조 이미지만 입력한다. 참조 없는 T2I 폴백은 일관성을 조용히 잃으므로 두지 않는다.
+     */
+    const generateKeyframe = async (shot: KpopShotSpec, extraPrompt?: string) => {
+      const visible = members.filter((m) => shot.memberNames?.includes(m.name));
+      if (!visible.length || visible.some((m) => !m.imageFilename)) {
+        throw new Error(`${shot.shotId} 키프레임: 참조할 멤버 이미지가 없습니다.`);
+      }
+      const parsed = await runDirectComfyTask(
+        "keyframe_ref",
+        {
+          prompt: buildReferenceKeyframePrompt(shot, visible, extraPrompt),
+          reference_images: visible.map((m) => m.imageFilename),
+          aspect_ratio: aspectRatio,
+          seed: -1,
+        },
+        { signal }
       );
-      return generateMedia({
-        stage,
-        label: `Stage ${stage} [${shot.shotId}] 키프레임`,
-        taskType: "flux",
-        directParams: { prompt, aspect_ratio: aspectRatio, steps: 20, seed: -1 },
-        llmSystem:
-          "Call mcp__zenos-comfy__generate_image_flux sequentially for this single shot keyframe. NEVER call read_image/read_file. Return ONLY JSON with filename and preview_url.",
-        llmUser: [
-          `샷 ${shot.shotId} (${shot.section}) 키프레임을 \`mcp__zenos-comfy__generate_image_flux\`로 생성하세요.`,
-          `- prompt: ${prompt}`,
-          `- aspect_ratio: ${aspectRatio}`,
-          `- steps: 20`,
-          `응답 JSON: {"filename": "...", "preview_url": "..."}`,
-        ].join("\n"),
-      });
+      const media = extractFirstMediaFromDirectResult(parsed);
+      if (!media.filename || !sanitizeMediaFilename(media.filename)) {
+        throw new Error(`${shot.shotId} 키프레임 결과에 filename이 없습니다.`);
+      }
+      return media;
     };
 
     for (let i = 0; i < shots.length; i++) {
@@ -1629,7 +1777,7 @@ export async function runKpopMvMetaPipeline(
         artifact.keyframeFilename = `dryrun_${shot.shotId}_kf.png`;
         artifact.keyframePreviewUrl = buildComfyImagePreviewUrl(artifact.keyframeFilename);
       } else {
-        const kf = await generateKeyframe(shot, 3);
+        const kf = await generateKeyframe(shot);
         artifact.keyframeFilename = kf.filename;
         artifact.keyframePreviewUrl = kf.previewUrl || buildComfyImagePreviewUrl(kf.filename);
       }
@@ -1655,11 +1803,19 @@ export async function runKpopMvMetaPipeline(
     // =========================================================================
     startStage(4);
 
+    const sheetDataUrl =
+      !dryRun && characterSheet.imageFilename
+        ? await extractJpegDataUrl(characterSheet.imageFilename, "image", 1536)
+        : null;
+    if (!dryRun && !sheetDataUrl) {
+      pushLog(4, "warn", "캐릭터 시트 이미지를 읽지 못해 Critic에 시트 없이 검수를 요청합니다.");
+    }
+
     for (let i = 0; i < shots.length; i++) {
       throwIfAborted(signal);
       const shot = shots[i];
       const artifact = state.artifacts[i];
-      let currentVisualPrompt = shot.visualPrompt;
+      let videoPatch: string | undefined;
 
       for (let attempt = 1; attempt <= maxReviseAttempts; attempt++) {
         throwIfAborted(signal);
@@ -1674,6 +1830,7 @@ export async function runKpopMvMetaPipeline(
             artifact.videoFilename
           )}&subfolder=video&type=output`;
         } else {
+          const h3Prompt = buildH3I2VPrompt(shot, memberCount, videoPatch);
           const vid = await generateMedia({
             stage: 4,
             label: `Stage 4 [${shot.shotId}] MiniMax I2V`,
@@ -1681,8 +1838,8 @@ export async function runKpopMvMetaPipeline(
             timeoutMs: VIDEO_MEDIA_TIMEOUT_MS,
             directParams: {
               input_image: artifact.keyframeFilename || "",
-              visual_prompt: `${currentVisualPrompt}, ${videoGuard}`,
-              audio_prompt: shot.audioPrompt,
+              visual_prompt: h3Prompt,
+              audio_prompt: "",
               duration_sec: 5,
               aspect_ratio: aspectRatio,
               turbo_mode: true,
@@ -1692,8 +1849,7 @@ export async function runKpopMvMetaPipeline(
             llmUser: [
               `\`mcp__zenos-comfy__generate_video_minimax\` 도구로 ${shot.shotId} 5초 클립을 생성하세요.`,
               `- input_image: ${artifact.keyframeFilename || ""}`,
-              `- visual_prompt: ${currentVisualPrompt}`,
-              `- audio_prompt: ${shot.audioPrompt}`,
+              `- visual_prompt: ${h3Prompt}`,
               `- duration_sec: 5`,
               `- aspect_ratio: ${aspectRatio}`,
               `- turbo_mode: true`,
@@ -1732,20 +1888,22 @@ export async function runKpopMvMetaPipeline(
             break;
           }
           artifact.status = "revise";
-          currentVisualPrompt = `${shot.visualPrompt}, crisp spotlight rim highlights, sharp synchronized arm choreography`;
+          videoPatch = "Crisp spotlight rim highlights accent sharp synchronized arm choreography";
         } else {
-          const frameDataUrl = artifact.videoFilename
-            ? await extractKeyframeDataUrl(artifact.videoFilename)
-            : null;
+          const frames = artifact.videoFilename ? await extractClipFrames(artifact.videoFilename) : [];
+          if (frames.length < CRITIC_FRAME_TIMES_SEC.length) {
+            pushLog(4, "warn", `[${shot.shotId}] 검수 프레임 ${frames.length}/${CRITIC_FRAME_TIMES_SEC.length}장만 추출됐습니다.`);
+          }
 
           const review = await reviewClipWithVisionCritic({
             criticModel,
             concept,
             characterSheet,
             shot,
+            visibleMembers: resolveVisibleMembers(shot, memberCount),
             videoFilename: artifact.videoFilename || "",
-            keyframeDataUrl: frameDataUrl,
-            keyframePreviewUrl: artifact.keyframePreviewUrl,
+            frames,
+            sheetDataUrl,
             attempt,
             apiKey,
             signal,
@@ -1781,14 +1939,14 @@ export async function runKpopMvMetaPipeline(
             `[${shot.shotId}] [REVISE] 피드백 반영 재렌더 준비: ${review.feedback}`
           );
           if (review.promptPatch) {
-            currentVisualPrompt = `${shot.visualPrompt}, ${review.promptPatch}`;
+            videoPatch = review.promptPatch;
           }
 
-          // 인원 수·인물 증식 같은 구도 문제는 시작 프레임(키프레임)에 박혀 있어 I2V 재렌더만으로는 안 고쳐진다
+          // 인원 수·헤어·의상 같은 시작 프레임 문제는 시작 프레임(키프레임)에 박혀 있어 I2V 재렌더만으로는 안 고쳐진다
           // → 키프레임을 새 시드로 다시 생성한 뒤 재렌더
-          if (isKeyframeCompositionIssue(review.feedback)) {
-            pushLog(4, "warn", `[${shot.shotId}] 구도/인원 문제 감지 → 키프레임을 새 시드로 재생성합니다.`);
-            const kf = await generateKeyframe(shot, 4, review.promptPatch);
+          if (review.keyframeIssue) {
+            pushLog(4, "warn", `[${shot.shotId}] 시작 프레임 문제 판정 → 키프레임을 새 시드로 재생성합니다.`);
+            const kf = await generateKeyframe(shot, review.keyframePatch);
             artifact.keyframeFilename = kf.filename;
             artifact.keyframePreviewUrl = kf.previewUrl || buildComfyImagePreviewUrl(kf.filename);
             pushLog(4, "info", `[${shot.shotId}] 키프레임 재생성 완료: ${kf.filename}`);

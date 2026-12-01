@@ -407,7 +407,16 @@ export type KpopMusicTrack = {
   timingWarning?: string;
 };
 
+export type KpopMemberSpec = {
+  name: string;
+  /** 고정 외형·헤어·의상 영문 묘사 */
+  appearance: string;
+  /** 멤버 개별 참조 이미지 (B-Node output/image) */
+  imageFilename?: string;
+};
+
 export type KpopCharacterSheetSpec = {
+  members?: KpopMemberSpec[];
   groupName: string;
   concept: string;
   membersSummary: string;
@@ -431,8 +440,16 @@ export type KpopShotSpec = {
   choreography: string;
   cameraMovement: string;
   keyframePrompt: string;
+  /** MiniMax H3 integrated_multimodal_description 본문 (영문, 동작·카메라 서술) */
   visualPrompt: string;
+  /** H3 overall_soundscape (환경음·동작음) */
   audioPrompt: string;
+  /** H3 non_diegetic_music (악기·템포·리듬) */
+  musicPrompt?: string;
+  shotSize?: "wide" | "medium" | "close-up";
+  /** 이 샷 화면에 보이는 멤버 이름 (키프레임 참조 이미지 선택) */
+  memberNames?: string[];
+  visibleMembers?: number;
 };
 
 export type KpopShotArtifact = {
