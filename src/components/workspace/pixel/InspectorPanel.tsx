@@ -7,6 +7,29 @@ import {
   WorkspaceAgentRunResult,
   WorkspaceRunStatus,
 } from "@/types/workspace";
+import { getDataTool, getToolPack, LEGACY_ROUTE_TOOLS } from "@/constants/agentCatalog";
+
+/** 에이전트의 LLM·도구팩 표시값 (실행 중 배정값 우선) */
+function resolveLoadoutView(agent: WorkspaceAgent, defaultModel?: string) {
+  // MV 렌더·편집처럼 LLM 없이 파이프라인 단계만 맡는 에이전트
+  const pipelineOnly =
+    !agent.model && !agent.toolPack && (agent.dataTools || []).some((d) => d.startsWith("pipeline."));
+  if (pipelineOnly) {
+    return { pack: undefined, profile: undefined, model: agent.assignedModel, allowedTools: [] as string[], packLabel: "⚙️ 파이프라인 직접 호출" };
+  }
+  const pack = getToolPack(agent.toolPack);
+  const profile = agent.assignedProfile || agent.toolPack;
+  const model = agent.assignedModel || agent.model || (defaultModel ? `${defaultModel} (선택 모델)` : undefined);
+  const allowedTools = pack
+    ? pack.tools
+    : profile === "zena-fast"
+    ? LEGACY_ROUTE_TOOLS["zena-fast"]
+    : profile
+    ? getToolPack(profile)?.tools || LEGACY_ROUTE_TOOLS.zena
+    : LEGACY_ROUTE_TOOLS.zena;
+  const packLabel = pack ? `${pack.icon} ${pack.label}` : profile ? `🚀 ${profile}` : "자동 배정";
+  return { pack, profile, model, allowedTools, packLabel };
+}
 
 type Props = {
   config: WorkspaceConfig;
@@ -20,6 +43,8 @@ type Props = {
   runStatus?: WorkspaceRunStatus;
   finalReport?: string | null;
   onOpenReport?: () => void;
+  /** 에이전트에 모델이 지정되지 않았을 때 쓰이는 상단 선택 모델 */
+  defaultModel?: string;
 };
 
 type InspectorTab = "logs" | "workflow" | "tools";
@@ -33,6 +58,7 @@ export const InspectorPanel = ({
   runStatus = "idle",
   finalReport = null,
   onOpenReport,
+  defaultModel,
 }: Props) => {
   const [activeTab, setActiveTab] = useState<InspectorTab>("logs");
   const [logFilter, setLogFilter] = useState<"all" | "agent">("all");
@@ -158,33 +184,27 @@ export const InspectorPanel = ({
                     ) : null;
                   })()}
                 </div>
-                {selectedAgent.assignedProfile && (
-                  <div className="flex items-center gap-[6px] mt-[4px]">
-                    <span
-                      className="text-[9px] font-bold px-[6px] py-[1px] rounded-[6px] border font-mono"
-                      style={
-                        selectedAgent.assignedProfile === "zena-fast"
-                          ? {
-                              color: "#34d399",
-                              backgroundColor: "rgba(16, 185, 129, 0.14)",
-                              borderColor: "rgba(52, 211, 153, 0.35)",
-                            }
-                          : {
-                              color: "#c4b5fd",
-                              backgroundColor: "rgba(139, 92, 246, 0.16)",
-                              borderColor: "rgba(167, 139, 250, 0.35)",
-                            }
-                      }
-                    >
-                      {selectedAgent.assignedProfile === "zena-fast" ? "⚡ zena-fast" : "🚀 zena"}
-                    </span>
-                    {selectedAgent.assignedModel && (
-                      <span className="text-[9px] font-mono text-white/55 truncate max-w-[120px]">
-                        {selectedAgent.assignedModel}
+                {(() => {
+                  const lv = resolveLoadoutView(selectedAgent, defaultModel);
+                  return (
+                    <div className="flex items-center gap-[6px] mt-[4px] flex-wrap">
+                      <span
+                        className="text-[9px] font-bold px-[6px] py-[1px] rounded-[6px] border font-mono"
+                        style={{
+                          color: "#c4b5fd",
+                          backgroundColor: "rgba(139, 92, 246, 0.16)",
+                          borderColor: "rgba(167, 139, 250, 0.35)",
+                        }}
+                        title={`허용 도구: ${lv.allowedTools.length ? lv.allowedTools.join(", ") : "없음"}`}
+                      >
+                        {lv.packLabel}
                       </span>
-                    )}
-                  </div>
-                )}
+                      <span className="text-[9px] font-mono text-white/55 truncate max-w-[140px]" title="LLM">
+                        🤖 {lv.model || "LLM 없음"}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -517,9 +537,18 @@ export const InspectorPanel = ({
                       {node.description}
                     </div>
 
-                    <div className="text-[10px] text-white/40 font-mono mt-[2px] flex items-center gap-[4px]">
+                    <div className="text-[10px] text-white/40 font-mono mt-[2px] flex items-center gap-[4px] flex-wrap">
                       <span>담당:</span>
-                      <span className="text-white/80 font-bold">{assignedAgent?.name.split(" ")[0]}</span>
+                      <span className="text-white/80 font-bold">{assignedAgent?.name.split(" (")[0]}</span>
+                      {assignedAgent &&
+                        (() => {
+                          const lv = resolveLoadoutView(assignedAgent, defaultModel);
+                          return (
+                            <span className="text-white/50">
+                              · 🤖 {lv.model || "LLM 없음"} · {lv.packLabel}
+                            </span>
+                          );
+                        })()}
                     </div>
                   </div>
                 );
@@ -531,41 +560,64 @@ export const InspectorPanel = ({
         {/* TAB 3: MCP 도구 및 터미널 */}
         {activeTab === "tools" && (
           <div className="flex flex-col gap-[12px]">
-            <div className="text-[11px] text-white/50">
-              {selectedAgent ? (
-                <>
-                  <span className="text-white font-bold">{selectedAgent.name}</span>에 바인딩된 MCP 도구 목록
-                </>
-              ) : (
-                "에이전트를 선택하면 바인딩된 MCP 도구가 표시됩니다."
-              )}
-            </div>
-
-            {selectedAgent?.mcp_tools && selectedAgent.mcp_tools.length > 0 ? (
-              <div className="flex flex-col gap-[8px]">
-                {selectedAgent.mcp_tools.map((toolName) => (
-                  <div
-                    key={toolName}
-                    className="p-[10px] rounded-[8px] bg-white/[0.03] border border-white/10 flex flex-col gap-[4px] hover:border-white/20 transition-all"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[11px] font-bold text-amber-400 flex items-center gap-[5px]">
-                        <span>🛠️</span> {toolName}
-                      </span>
-                      <span className="text-[9px] font-mono px-[5px] py-[1px] rounded bg-white/5 text-white/50">
-                        CALLABLE
-                      </span>
-                    </div>
-                    <div className="text-[10px] font-mono text-white/40">
-                      Hermes Agent 권한: Execution & Streaming
-                    </div>
-                  </div>
-                ))}
-              </div>
+            {!selectedAgent ? (
+              <div className="text-[11px] text-white/50">에이전트를 선택하면 LLM과 허용 도구가 표시됩니다.</div>
             ) : (
-              <div className="text-center text-white/30 text-[11px] py-[24px]">
-                등록된 도구가 없습니다.
-              </div>
+              (() => {
+                const lv = resolveLoadoutView(selectedAgent, defaultModel);
+                const dataTools = selectedAgent.dataTools || [];
+                const card = "p-[10px] rounded-[8px] bg-white/[0.03] border border-white/10 flex flex-col gap-[6px]";
+                return (
+                  <>
+                    <div className={card}>
+                      <div className="text-[10px] font-mono text-white/40">LLM</div>
+                      <div className="text-[12px] font-mono font-bold text-violet-300">🤖 {lv.model || "사용 안 함"}</div>
+                    </div>
+
+                    <div className={card}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono text-white/40">도구팩 (Hermes가 허용하는 도구)</span>
+                        <span className="text-[10px] font-mono text-white/70">{lv.packLabel}</span>
+                      </div>
+                      {lv.allowedTools.length ? (
+                        <div className="flex flex-wrap gap-[4px]">
+                          {lv.allowedTools.map((t) => (
+                            <span key={t} className="text-[10px] font-mono px-[6px] py-[1px] rounded bg-amber-500/10 text-amber-300 border border-amber-500/30">
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-white/50">허용된 Hermes 도구 없음</div>
+                      )}
+                      {!selectedAgent.toolPack && lv.packLabel === "자동 배정" && (
+                        <div className="text-[10px] text-amber-300/80">
+                          도구팩 미지정: 실행 시 zena/zena-fast로 자동 배정되어 위 도구가 모두 열립니다.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className={card}>
+                      <div className="text-[10px] font-mono text-white/40">데이터 도구 (앱이 직접 조회해 프롬프트에 넣음)</div>
+                      {dataTools.length ? (
+                        dataTools.map((id) => {
+                          const t = getDataTool(id);
+                          return (
+                            <div key={id} className="flex flex-col">
+                              <span className="text-[11px] font-bold text-sky-300">
+                                {t?.icon || "📦"} {t?.label || id}
+                              </span>
+                              <span className="text-[10px] text-white/40">{t?.description || id}</span>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="text-[10px] text-white/50">없음</div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()
             )}
           </div>
         )}

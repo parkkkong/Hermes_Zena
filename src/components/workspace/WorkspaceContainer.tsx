@@ -87,7 +87,17 @@ export const WorkspaceContainer = ({
   const [finalReport, setFinalReport] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [runDurationMs, setRunDurationMs] = useState<number | null>(null);
+  const [runArtifacts, setRunArtifacts] = useState<Artifact[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  // 실행 엔진: 범용 LLM 토폴로지 / 트레이딩 데스크 / MV 파이프라인
+  const runner = currentConfig.runner || "llm_topology";
+  const isPipelineRunner = runner !== "llm_topology";
+
+  // MV 작업실 옵션 (Suno 크레딧 절약을 위해 기본은 기존 곡 재사용)
+  const [mvShotCount, setMvShotCount] = useState(2);
+  const [mvReuseTitle, setMvReuseTitle] = useState("NEON ROOFTOP");
+  const [mvDryRun, setMvDryRun] = useState(false);
 
   // 선택된 에이전트 상태
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
@@ -106,6 +116,7 @@ export const WorkspaceContainer = ({
     setFinalReport(null);
     setRunError(null);
     setRunDurationMs(null);
+    setRunArtifacts([]);
     setTopologyOverride(currentConfig.topology || "hierarchical");
     if (currentConfig.agents && currentConfig.agents.length > 0) {
       setSelectedAgentId(currentConfig.agents[0].agent_id);
@@ -267,7 +278,8 @@ export const WorkspaceContainer = ({
   // 에이전트 팀 실전 오케스트레이션 실행 (SSE)
   const handleRunTeam = useCallback(async () => {
     const trimmed = taskInput.trim();
-    if (!trimmed || runStatus === "running") return;
+    if (runStatus === "running") return;
+    if (!trimmed && runner !== "trading_desk") return;
 
     abortControllerRef.current?.abort();
     const controller = new AbortController();
@@ -281,6 +293,7 @@ export const WorkspaceContainer = ({
     setFinalReport(null);
     setRunError(null);
     setRunDurationMs(null);
+    setRunArtifacts([]);
     setIsInspectorOpen(true);
 
     try {
@@ -293,6 +306,17 @@ export const WorkspaceContainer = ({
           topology: topologyOverride,
           leaderModel,
           workerFastModel,
+          ...(runner === "kpop_mv"
+            ? {
+                mvOptions: {
+                  shotCount: mvShotCount,
+                  maxReviseAttempts: 2,
+                  aspectRatio: "16:9",
+                  reuseSunoTitle: mvReuseTitle.trim() || undefined,
+                  dryRun: mvDryRun,
+                },
+              }
+            : {}),
         }),
         signal: controller.signal,
       });
@@ -340,6 +364,7 @@ export const WorkspaceContainer = ({
           finishedByEvent = true;
           setFinalReport(ev.finalReport);
           setRunDurationMs(ev.totalDurationMs);
+          setRunArtifacts(ev.artifacts || []);
           setRunStatus("completed");
         } else if (ev.type === "run_error") {
           finishedByEvent = true;
@@ -382,7 +407,26 @@ export const WorkspaceContainer = ({
         abortControllerRef.current = null;
       }
     }
-  }, [taskInput, runStatus, currentConfig, topologyOverride, leaderModel, workerFastModel]);
+  }, [
+    taskInput,
+    runStatus,
+    runner,
+    currentConfig,
+    topologyOverride,
+    leaderModel,
+    workerFastModel,
+    mvShotCount,
+    mvReuseTitle,
+    mvDryRun,
+  ]);
+
+  const commandPlaceholder =
+    runner === "trading_desk"
+      ? "추가 지시 (비우면 기본 모닝 브리핑: 간밤 지수·관심종목 뉴스·TDS 전략 1·2·3) — Enter 실행"
+      : runner === "kpop_mv"
+      ? "MV 컨셉을 입력하세요 (예: 네온 옥상 4인조 걸그룹 퍼포먼스) — Enter 실행"
+      : `${currentConfig.title} 팀에게 지시할 미션을 입력하세요... (Enter 실행)`;
+  const canRun = runner === "trading_desk" || Boolean(taskInput.trim());
 
   return (
     <div className="flex flex-col h-full w-full bg-[#0e0e16] overflow-hidden select-none">
@@ -541,12 +585,67 @@ export const WorkspaceContainer = ({
                 handleRunTeam();
               }
             }}
-            placeholder={`${currentConfig.title} 팀에게 지시할 미션을 입력하세요... (Enter 실행)`}
+            placeholder={commandPlaceholder}
             disabled={runStatus === "running"}
             className="flex-1 h-[32px] px-[12px] rounded-[8px] bg-[#1a1a28] border border-white/10 text-[12px] text-white placeholder:text-white/35 focus:outline-none focus:border-[#ff5c8a] disabled:opacity-60"
           />
 
-          {/* 토폴로지 5종 선택 */}
+          {/* MV 작업실 실행 옵션 */}
+          {runner === "kpop_mv" && (
+            <div className="flex items-center gap-[6px] shrink-0 text-[11px] text-white/70">
+              <label className="flex items-center gap-[4px]" title="5초 샷 개수">
+                <span>샷</span>
+                <select
+                  value={mvShotCount}
+                  disabled={runStatus === "running"}
+                  onChange={(e) => setMvShotCount(Number(e.target.value))}
+                  className="h-[28px] px-[4px] rounded-[6px] bg-[#1a1a28] border border-white/10 text-white disabled:opacity-60"
+                >
+                  {[2, 3, 4, 6, 8].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <input
+                type="text"
+                value={mvReuseTitle}
+                disabled={runStatus === "running"}
+                onChange={(e) => setMvReuseTitle(e.target.value)}
+                placeholder="새 곡 생성 (크레딧 사용)"
+                title="재사용할 Suno 곡 제목. 비우면 새 곡을 만듭니다 (Suno 크레딧 사용)"
+                className="w-[150px] h-[28px] px-[8px] rounded-[6px] bg-[#1a1a28] border border-white/10 text-white placeholder:text-white/35 disabled:opacity-60"
+              />
+              <label className="flex items-center gap-[4px] cursor-pointer" title="GPU·Suno 호출 없이 흐름만 시험">
+                <input
+                  type="checkbox"
+                  checked={mvDryRun}
+                  disabled={runStatus === "running"}
+                  onChange={(e) => setMvDryRun(e.target.checked)}
+                />
+                <span>Dry-Run</span>
+              </label>
+            </div>
+          )}
+
+          {/* 실제 파이프라인 룸은 실행 흐름이 고정 */}
+          {isPipelineRunner && (
+            <span
+              className="h-[28px] px-[10px] rounded-[8px] border text-[11px] font-bold flex items-center shrink-0 whitespace-nowrap"
+              style={{ backgroundColor: "rgba(16, 185, 129, 0.15)", borderColor: "rgba(52, 211, 153, 0.4)", color: "#6ee7b7" }}
+              title={
+                runner === "trading_desk"
+                  ? "지수·뉴스·TDS 전략 1·2·3 병렬 수집 → CIO 종합 (실데이터)"
+                  : "Suno → 디렉터 → Flux → MiniMax-H3 ↔ Critic → FFmpeg (실제 파이프라인)"
+              }
+            >
+              {runner === "trading_desk" ? "🌐 실데이터 병렬종합" : "⛓️ 실제 MV 파이프라인"}
+            </span>
+          )}
+
+          {/* 토폴로지 5종 선택 (범용 LLM 룸) */}
+          {!isPipelineRunner && (
           <div className="flex items-center rounded-[8px] bg-[#1a1a28] border border-white/10 p-[2px] shrink-0 overflow-x-auto no-scrollbar">
             {(
               [
@@ -607,6 +706,7 @@ export const WorkspaceContainer = ({
               );
             })}
           </div>
+          )}
         </div>
 
         {/* 우측: 자동 모델·프로필 라우팅 배지 & 실행/중지/리포트 버튼 */}
@@ -619,9 +719,15 @@ export const WorkspaceContainer = ({
             }}
             title="총괄/복합 MCP는 zena, 일반 워커는 zena-fast 로컬 모델로 자동 분배됩니다"
           >
-            <span style={{ color: "#c4b5fd" }}>🚀 zena: {leaderModel}</span>
-            <span className="text-white/25">|</span>
-            <span style={{ color: "#34d399" }}>⚡ zena-fast: {workerFastModel}</span>
+            {runner === "kpop_mv" ? (
+              <span style={{ color: "#fda4af" }}>🎬 LLM: gemini3.8 고정 · 미디어: 5090 ComfyUI</span>
+            ) : (
+              <>
+                <span style={{ color: "#c4b5fd" }}>🚀 zena: {leaderModel}</span>
+                <span className="text-white/25">|</span>
+                <span style={{ color: "#34d399" }}>⚡ zena-fast: {workerFastModel}</span>
+              </>
+            )}
           </div>
 
           {runError && (
@@ -636,6 +742,22 @@ export const WorkspaceContainer = ({
             >
               ⚠️ {runError}
             </span>
+          )}
+
+          {runStatus === "completed" && onOpenArtifact && runArtifacts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenArtifact(runArtifacts[0])}
+              className="h-[32px] px-[12px] rounded-[8px] border text-[11px] font-bold flex items-center gap-[5px] transition-all hover:opacity-90"
+              style={{
+                backgroundColor: "rgba(244, 63, 94, 0.2)",
+                borderColor: "rgba(251, 113, 133, 0.5)",
+                color: "#fecdd3",
+              }}
+              title={runArtifacts[0].title}
+            >
+              <span>🎬 최종 영상</span>
+            </button>
           )}
 
           {runStatus === "completed" && finalReport && onOpenArtifact && (
@@ -677,7 +799,7 @@ export const WorkspaceContainer = ({
             <button
               type="button"
               onClick={handleRunTeam}
-              disabled={!taskInput.trim()}
+              disabled={!canRun}
               className="h-[32px] px-[14px] rounded-[8px] border text-[12px] font-bold flex items-center gap-[6px] transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
                 backgroundColor: "rgba(16, 185, 129, 0.22)",
@@ -767,6 +889,7 @@ export const WorkspaceContainer = ({
               runStatus={runStatus}
               finalReport={finalReport}
               onOpenReport={finalReport && onOpenArtifact ? handleOpenFinalReport : undefined}
+              defaultModel={leaderModel}
             />
           </div>
         )}

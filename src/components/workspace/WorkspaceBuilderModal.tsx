@@ -1,4 +1,35 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import {
+  AgentPreset,
+  BUILTIN_AGENT_PRESETS,
+  DATA_TOOLS,
+  DEFAULT_AGENT_MODELS,
+  TOOL_PACKS,
+  getDataTool,
+  getToolPack,
+} from "@/constants/agentCatalog";
+import { ToolPackId } from "@/types/workspace";
+
+const PRESET_STORAGE_KEY = "zena_agent_presets_v1";
+
+function loadSavedPresets(): AgentPreset[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(PRESET_STORAGE_KEY) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 표시·호환용 도구 라벨 (mcp_tools) */
+function loadoutLabels(toolPack?: ToolPackId, dataTools?: string[]): string[] {
+  const pack = getToolPack(toolPack);
+  return [
+    ...(pack ? [`${pack.icon} ${pack.label}`] : []),
+    ...(dataTools || []).map((id) => getDataTool(id)?.label || id),
+  ];
+}
 import {
   CustomWorkspaceInput,
   CustomAgentInput,
@@ -8,7 +39,6 @@ import {
   WorkflowEdge,
 } from "@/types/workspace";
 import {
-  AVAILABLE_MCP_TOOLS,
   TOPOLOGY_TEMPLATES,
   generateDefaultAgentsForTopology,
 } from "@/constants/workspacePresets";
@@ -58,6 +88,81 @@ export const WorkspaceBuilderModal = ({ isOpen, onClose, onCreated }: Props) => 
     TOPOLOGY_TEMPLATES.find((t) => t.id === formData.topology) || TOPOLOGY_TEMPLATES[0];
 
   const currentAgent = formData.agents[selectedAgentIndex] || formData.agents[0];
+
+  // 스마트 에이전트 빌더: 모델 목록과 저장된 프리셋
+  const [modelOptions, setModelOptions] = useState<string[]>(DEFAULT_AGENT_MODELS);
+  const [savedPresets, setSavedPresets] = useState<AgentPreset[]>([]);
+  const [presetNotice, setPresetNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSavedPresets(loadSavedPresets());
+    fetch("/api/models")
+      .then((r) => r.json())
+      .then((d) => {
+        const ids: string[] = Array.isArray(d?.models) ? d.models.map((m: { id: string }) => m.id).filter(Boolean) : [];
+        if (ids.length) setModelOptions(Array.from(new Set([...ids, ...DEFAULT_AGENT_MODELS])));
+      })
+      .catch(() => undefined);
+  }, [isOpen]);
+
+  const allPresets = useMemo(() => [...BUILTIN_AGENT_PRESETS, ...savedPresets], [savedPresets]);
+
+  /** 조합 필드 변경 + 표시용 mcp_tools 동기화 */
+  const updateLoadout = (index: number, patch: { model?: string; toolPack?: ToolPackId; dataTools?: string[] }) => {
+    setFormData((prev) => {
+      const updated = [...prev.agents];
+      const next = { ...updated[index], ...patch };
+      next.mcp_tools = loadoutLabels(next.toolPack, next.dataTools);
+      updated[index] = next;
+      return { ...prev, agents: updated };
+    });
+  };
+
+  const applyPreset = (index: number, presetId: string) => {
+    const p = allPresets.find((x) => x.preset_id === presetId);
+    if (!p) return;
+    setFormData((prev) => {
+      const updated = [...prev.agents];
+      updated[index] = {
+        ...updated[index],
+        name: p.name,
+        role: p.role,
+        goal: p.goal,
+        persona: p.persona,
+        color: p.color || updated[index].color,
+        model: p.model,
+        toolPack: p.toolPack,
+        dataTools: [...(p.dataTools || [])],
+        mcp_tools: loadoutLabels(p.toolPack, p.dataTools),
+      };
+      return { ...prev, agents: updated };
+    });
+    setPresetNotice(`프리셋 "${p.name}" 적용`);
+  };
+
+  const saveCurrentAsPreset = () => {
+    if (!currentAgent) return;
+    const preset: AgentPreset = {
+      preset_id: `user_${Date.now()}`,
+      name: currentAgent.name,
+      role: currentAgent.role,
+      goal: currentAgent.goal,
+      persona: currentAgent.persona,
+      color: currentAgent.color,
+      model: currentAgent.model,
+      toolPack: currentAgent.toolPack,
+      dataTools: currentAgent.dataTools || [],
+    };
+    const next = [...savedPresets.filter((p) => p.name !== preset.name), preset];
+    setSavedPresets(next);
+    try {
+      window.localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(next));
+      setPresetNotice(`"${preset.name}" 프리셋 저장`);
+    } catch {
+      setPresetNotice("프리셋 저장 실패 (브라우저 저장소)");
+    }
+  };
 
   // 1. 토폴로지 변경 핸들러
   const handleSelectTopology = (topoId: MultiAgentTopology) => {
@@ -124,19 +229,6 @@ export const WorkspaceBuilderModal = ({ isOpen, onClose, onCreated }: Props) => 
     });
   };
 
-  // 5. MCP 도구 토글
-  const toggleAgentTool = (agentIdx: number, toolId: string) => {
-    setFormData((prev) => {
-      const updated = [...prev.agents];
-      const target = updated[agentIdx];
-      const currentTools = target.mcp_tools || [];
-      const nextTools = currentTools.includes(toolId)
-        ? currentTools.filter((t) => t !== toolId)
-        : [...currentTools, toolId];
-      updated[agentIdx] = { ...target, mcp_tools: nextTools };
-      return { ...prev, agents: updated };
-    });
-  };
 
   // 6. 런타임 배포
   const handleDeployRuntime = async () => {
@@ -1126,6 +1218,52 @@ export const WorkspaceBuilderModal = ({ isOpen, onClose, onCreated }: Props) => 
                   </div>
                 </div>
 
+                {/* 프리셋 */}
+                <div>
+                  <p className="wb-lbl">에이전트 프리셋</p>
+                  <div style={{ display: "flex", gap: "6px" }}>
+                    <select
+                      value=""
+                      onChange={(e) => e.target.value && applyPreset(selectedAgentIndex, e.target.value)}
+                      className="wb-fld"
+                      style={{ flex: 1 }}
+                    >
+                      <option value="">프리셋 불러오기…</option>
+                      {allPresets.map((p) => (
+                        <option key={p.preset_id} value={p.preset_id}>
+                          {p.builtin ? "★ " : ""}
+                          {p.name} — {p.model || "선택 모델"} · {getToolPack(p.toolPack)?.label || "자동"}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={saveCurrentAsPreset}
+                      className="wb-chip"
+                      style={{ height: "36px", padding: "0 10px", fontSize: "11.5px", flex: "none" }}
+                      title="현재 이름·역할·LLM·도구팩·데이터 도구를 프리셋으로 저장"
+                    >
+                      저장
+                    </button>
+                  </div>
+                  {presetNotice && (
+                    <p className="wb-mono" style={{ fontSize: "11px", color: "#6ff0b6", marginTop: "4px" }}>
+                      {presetNotice}
+                    </p>
+                  )}
+                </div>
+
+                {/* 이름 */}
+                <div>
+                  <p className="wb-lbl">이름</p>
+                  <input
+                    type="text"
+                    value={currentAgent.name}
+                    onChange={(e) => updateAgentField(selectedAgentIndex, "name", e.target.value)}
+                    className="wb-fld"
+                  />
+                </div>
+
                 {/* 역할 */}
                 <div>
                   <p className="wb-lbl">역할</p>
@@ -1189,23 +1327,74 @@ export const WorkspaceBuilderModal = ({ isOpen, onClose, onCreated }: Props) => 
                   </div>
                 </div>
 
-                {/* 연결된 도구 칩 토글러 */}
+                {/* LLM */}
+                <div>
+                  <p className="wb-lbl">LLM</p>
+                  <select
+                    value={currentAgent.model || ""}
+                    onChange={(e) => updateLoadout(selectedAgentIndex, { model: e.target.value || undefined })}
+                    className="wb-fld"
+                  >
+                    <option value="">상단에서 선택한 모델 따름</option>
+                    {modelOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 도구팩 */}
+                <div>
+                  <p className="wb-lbl">도구팩 (Hermes가 실제로 허용하는 도구)</p>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    {[undefined, ...TOOL_PACKS.map((p) => p.id)].map((packId) => {
+                      const pack = getToolPack(packId);
+                      const on = (currentAgent.toolPack || undefined) === packId;
+                      return (
+                        <button
+                          key={packId || "auto"}
+                          type="button"
+                          onClick={() => updateLoadout(selectedAgentIndex, { toolPack: packId })}
+                          className={`wb-chip ${on ? "on" : ""}`}
+                          style={{ height: "auto", padding: "6px 10px", fontSize: "11.5px", textAlign: "left", display: "block" }}
+                          title={pack?.description || "기존 자동 배정: zena(전체 도구) 또는 zena-fast"}
+                        >
+                          <div style={{ fontWeight: 700 }}>
+                            {pack ? `${pack.icon} ${pack.label}` : "↺ 자동 배정 (기존)"}
+                          </div>
+                          <div style={{ fontSize: "10.5px", opacity: 0.7 }}>
+                            {pack ? (pack.tools.length ? pack.tools.join(", ") : "도구 없음") : "zena 전체 도구가 열릴 수 있음"}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 데이터 도구 */}
                 <div>
                   <p className="wb-lbl">
-                    연결된 도구 · {(currentAgent.mcp_tools || []).length}개 활성
+                    데이터 도구 · {(currentAgent.dataTools || []).length}개 (앱이 직접 조회해 프롬프트에 넣음)
                   </p>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                    {AVAILABLE_MCP_TOOLS.slice(0, 8).map((tool) => {
-                      const isChecked = (currentAgent.mcp_tools || []).includes(tool.id);
+                    {DATA_TOOLS.filter((t) => t.selectable).map((tool) => {
+                      const selected = currentAgent.dataTools || [];
+                      const isChecked = selected.includes(tool.id);
                       return (
                         <button
                           key={tool.id}
                           type="button"
-                          onClick={() => toggleAgentTool(selectedAgentIndex, tool.id)}
+                          onClick={() =>
+                            updateLoadout(selectedAgentIndex, {
+                              dataTools: isChecked ? selected.filter((d) => d !== tool.id) : [...selected, tool.id],
+                            })
+                          }
                           className={`wb-chip ${isChecked ? "on" : ""}`}
                           style={{ height: "28px", padding: "0 10px", fontSize: "11.5px" }}
+                          title={tool.description}
                         >
-                          {tool.name}
+                          {tool.icon} {tool.label}
                         </button>
                       );
                     })}

@@ -2057,7 +2057,7 @@ export const PixelCanvasView = ({
           drawPixelMixerConsole(ctx, sx, sy, scale, time);
         }
         // 4) 영상작업실 가구들
-        else if (st.id === "render_cluster") {
+        else if (st.id === "render_cluster" || st.id === "h3_cluster") {
           drawPixelRenderFarm(ctx, sx, sy, scale, time);
         } else if (st.id === "story_table") {
           drawPixelStoryboardTable(ctx, sx, sy, scale);

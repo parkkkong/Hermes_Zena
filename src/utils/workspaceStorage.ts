@@ -622,6 +622,20 @@ export function transformCustomInputToConfig(input: CustomWorkspaceInput): Works
     });
   }
 
+  // 빌더에서 고른 조합(LLM·도구팩·데이터 도구)을 생성된 에이전트에 그대로 옮긴다
+  const loadoutByKey = new Map<string, CustomAgentInput>();
+  rawAgents.forEach((a) => {
+    if (a.agent_id) loadoutByKey.set(`id:${a.agent_id}`, a);
+    loadoutByKey.set(`name:${a.name}`, a);
+  });
+  agents.forEach((ag, idx) => {
+    const src = loadoutByKey.get(`id:${ag.agent_id}`) || loadoutByKey.get(`name:${ag.name}`) || rawAgents[idx];
+    if (!src) return;
+    if (src.model) ag.model = src.model;
+    if (src.toolPack) ag.toolPack = src.toolPack;
+    if (src.dataTools?.length) ag.dataTools = [...src.dataTools];
+  });
+
   return {
     workspace_id: wsId,
     title: input.title,

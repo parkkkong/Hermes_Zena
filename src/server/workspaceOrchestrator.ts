@@ -1,6 +1,6 @@
 import {
   AgentLogEntry,
-  HermesProfileId,
+  GatewayProfileId,
   MultiAgentTopology,
   WorkspaceAgent,
   WorkspaceAgentRoute,
@@ -15,6 +15,8 @@ import {
   resolveAgentToolBindings,
   VISION_CRITIC_MODEL,
 } from "@/server/workflowToolRegistry";
+import { getToolPack, LEGACY_ROUTE_TOOLS } from "@/constants/agentCatalog";
+import { runDataTool } from "@/server/dataToolRegistry";
 
 const HERMES_GATEWAY_BASE = process.env.HERMES_GATEWAY_URL || "http://localhost:8643";
 const DEFAULT_API_KEY = "zena-local-api-key-2026";
@@ -66,6 +68,16 @@ export function resolveAgentRoute(
 ): WorkspaceAgentRoute {
   const safeLeaderModel = leaderModel.trim() || "solar";
   const safeFastModel = workerFastModel.trim();
+
+  // 빌더에서 고른 조합(도구팩 + LLM)이 있으면 그대로 따른다
+  if (agent.toolPack) {
+    const pack = getToolPack(agent.toolPack);
+    return {
+      profile: agent.toolPack,
+      model: agent.model?.trim() || safeLeaderModel,
+      reason: `지정 조합: ${pack ? `${pack.icon} ${pack.label}` : agent.toolPack}${agent.model ? "" : " · 선택 모델"}`,
+    };
+  }
 
   if (isVisionCriticAgent(agent)) {
     return {
@@ -149,7 +161,7 @@ function throwIfAborted(signal?: AbortSignal) {
 }
 
 async function fetchCompletionOnce(
-  profile: HermesProfileId,
+  profile: GatewayProfileId,
   model: string,
   messages: ChatMessage[],
   apiKey: string,
@@ -230,7 +242,7 @@ export async function callHermesAgent(params: {
   signal?: AbortSignal;
   timeoutMs?: number;
   maxTokens?: number;
-}): Promise<{ content: string; usedProfile: HermesProfileId; usedModel: string }> {
+}): Promise<{ content: string; usedProfile: GatewayProfileId; usedModel: string }> {
   const { agent, route, leaderModel, messages, apiKey, emit, signal, timeoutMs, maxTokens } = params;
   throwIfAborted(signal);
 
@@ -281,9 +293,34 @@ export async function callHermesAgent(params: {
   }
 }
 
-function buildAgentSystemPrompt(workspace: WorkspaceConfig, agent: WorkspaceAgent): string {
-  const toolsText = agent.mcp_tools?.length ? agent.mcp_tools.join(", ") : "없음";
+/** 이 에이전트가 실제로 쓸 수 있는 Hermes 도구 (도구팩 기준, 미지정이면 경로 프로필 기준) */
+export function resolveAllowedTools(agent: WorkspaceAgent, profile?: GatewayProfileId): string[] {
+  if (agent.toolPack) return getToolPack(agent.toolPack)?.tools || [];
+  if (profile === "zena-fast") return LEGACY_ROUTE_TOOLS["zena-fast"];
+  return LEGACY_ROUTE_TOOLS.zena;
+}
+
+function buildAgentSystemPrompt(workspace: WorkspaceConfig, agent: WorkspaceAgent, profile?: GatewayProfileId): string {
   const soulHint = agent.log_detail ? `\n참고 컨텍스트/지침:\n${agent.log_detail.slice(0, 600)}` : "";
+
+  // 조합이 지정된 에이전트: 실제 허용 도구만 알려 준다
+  if (agent.toolPack) {
+    const tools = resolveAllowedTools(agent);
+    return [
+      `당신은 멀티에이전트 워크스페이스 "${workspace.title}" 소속 에이전트 "${agent.name}"입니다.`,
+      `- 역할: ${agent.role}`,
+      `- 사용 가능한 도구: ${tools.length ? tools.join(", ") : "없음 (도구를 호출할 수 없습니다)"}`,
+      soulHint,
+      `규칙:`,
+      `1. 한국어로 간결하고 실무적인 마크다운으로 작성하세요.`,
+      `2. "수집 데이터" 절에 있는 값과 도구로 직접 확인한 내용만 근거로 씁니다. 없는 수치·사실·시각을 만들지 마세요.`,
+      `3. 확인할 수 없는 것은 "확인 불가"라고 쓰세요.`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  const toolsText = agent.mcp_tools?.length ? agent.mcp_tools.join(", ") : "없음";
   const bindingPrompt = buildAgentToolBindingPrompt(agent);
   const hasRealBindings = Boolean(bindingPrompt);
 
@@ -291,6 +328,7 @@ function buildAgentSystemPrompt(workspace: WorkspaceConfig, agent: WorkspaceAgen
     `당신은 멀티에이전트 워크스페이스 "${workspace.title}" 소속 에이전트 "${agent.name}"입니다.`,
     `- 역할: ${agent.role}`,
     `- 보유 MCP 도구 목록: ${toolsText}`,
+    profile ? `- 실행 프로필: ${profile}` : "",
     soulHint,
     `규칙:`,
     `1. 한국어로 간결하고 실무적인 마크다운으로 작성하세요.`,
@@ -302,6 +340,35 @@ function buildAgentSystemPrompt(workspace: WorkspaceConfig, agent: WorkspaceAgen
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * 에이전트의 데이터 도구를 실제로 조회해 프롬프트에 붙일 블록을 만든다.
+ * 실패한 도구도 실패 사실을 블록에 남겨 LLM이 빈칸을 지어내지 않게 한다.
+ */
+async function collectAgentData(
+  agent: WorkspaceAgent,
+  task: string,
+  emit: (ev: WorkspaceRunEvent) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  const ids = agent.dataTools || [];
+  if (!ids.length) return "";
+  const blocks: string[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    throwIfAborted(signal);
+    emit({
+      type: "agent_state",
+      agent_id: agent.agent_id,
+      state: "TOOL_CALL",
+      status_message: `데이터 조회 ${i + 1}/${ids.length}: ${ids[i]}`,
+      timestamp: Date.now(),
+    });
+    const r = await runDataTool(ids[i], { task, signal });
+    emit(makeLog(agent.agent_id, agent.name, r.ok ? "tool" : "warn", `[데이터] ${r.label}: ${r.summary}`));
+    blocks.push(`### ${r.label}\n${r.markdown}`);
+  }
+  return `## 수집 데이터 (앱이 실제로 조회한 값)\n${blocks.join("\n\n")}`;
 }
 
 function updateWorkflowNodesForAgent(
@@ -350,6 +417,8 @@ type AgentTaskSpec = {
  */
 async function executeAgentTask(params: {
   workspace: WorkspaceConfig;
+  /** 전체 미션 (데이터 도구 news.mission 검색어 등) */
+  task?: string;
   spec: AgentTaskSpec;
   leaderModel: string;
   apiKey: string;
@@ -357,7 +426,7 @@ async function executeAgentTask(params: {
   signal?: AbortSignal;
   throwOnError?: boolean;
 }): Promise<WorkspaceAgentRunResult> {
-  const { workspace, spec, leaderModel, apiKey, emit, signal, throwOnError = false } = params;
+  const { workspace, task, spec, leaderModel, apiKey, emit, signal, throwOnError = false } = params;
   const { agent, route } = spec;
   throwIfAborted(signal);
 
@@ -391,14 +460,28 @@ async function executeAgentTask(params: {
   );
 
   const resolvedBindings = resolveAgentToolBindings(agent.mcp_tools);
+  // 도구를 쓰는 도구팩(웹 검색·미디어·전체)은 도구 왕복 시간이 길다
   const hasHeavyBinding =
+    (agent.toolPack !== undefined && agent.toolPack !== "pack-none") ||
     resolvedBindings.length > 0 ||
     (agent.mcp_tools || []).some((tool) => {
       const lower = tool.toLowerCase();
       return HEAVY_MCP_KEYWORDS.some((kw) => lower.includes(kw));
     });
 
-  if (agent.mcp_tools && agent.mcp_tools.length > 0) {
+  if (agent.toolPack) {
+    const allowed = resolveAllowedTools(agent);
+    emit(
+      makeLog(
+        agent.agent_id,
+        agent.name,
+        "tool",
+        `도구팩 ${agent.toolPack}: ${allowed.length ? allowed.join(", ") : "도구 없음"}${
+          agent.dataTools?.length ? ` · 데이터 도구 ${agent.dataTools.join(", ")}` : ""
+        }`
+      )
+    );
+  } else if (agent.mcp_tools && agent.mcp_tools.length > 0) {
     const primaryToolLabel =
       resolvedBindings.length > 0
         ? resolvedBindings.map((b) => b.mcpTool).join(", ")
@@ -424,24 +507,27 @@ async function executeAgentTask(params: {
     );
   }
 
-  emit({
-    type: "agent_state",
-    agent_id: agent.agent_id,
-    state: "WORKING",
-    status_message: spec.workingMessage,
-    profile: route.profile,
-    model: route.model,
-    timestamp: Date.now(),
-  });
-
   try {
+    // 데이터 도구는 LLM 호출 전에 앱이 직접 조회한다
+    const dataBlock = await collectAgentData(agent, task || "", emit, signal);
+
+    emit({
+      type: "agent_state",
+      agent_id: agent.agent_id,
+      state: "WORKING",
+      status_message: spec.workingMessage,
+      profile: route.profile,
+      model: route.model,
+      timestamp: Date.now(),
+    });
+
     const { content, usedProfile, usedModel } = await callHermesAgent({
       agent,
       route,
       leaderModel,
       messages: [
-        { role: "system", content: buildAgentSystemPrompt(workspace, agent) },
-        { role: "user", content: spec.userPrompt },
+        { role: "system", content: buildAgentSystemPrompt(workspace, agent, route.profile) },
+        { role: "user", content: dataBlock ? `${spec.userPrompt}\n\n${dataBlock}` : spec.userPrompt },
       ],
       apiKey,
       emit,
@@ -631,6 +717,7 @@ export async function runWorkspaceOrchestration(
         try {
           const stepResult = await executeAgentTask({
             workspace,
+            task,
             spec: {
               agent,
               route,
@@ -694,6 +781,7 @@ export async function runWorkspaceOrchestration(
         ({ agent, route }, idx) =>
           executeAgentTask({
             workspace,
+            task,
             spec: {
               agent,
               route,
@@ -747,6 +835,7 @@ export async function runWorkspaceOrchestration(
 
             return executeAgentTask({
               workspace,
+              task,
               spec: {
                 agent,
                 route,
@@ -779,6 +868,7 @@ export async function runWorkspaceOrchestration(
       // 의장 최종 합의문 작성
       const synthResult = await executeAgentTask({
         workspace,
+        task,
         spec: {
           agent: chair,
           route: chairRoute,
@@ -837,6 +927,7 @@ export async function runWorkspaceOrchestration(
         const soloRoute = resolveAgentRoute({ ...solo, isLeader: true }, leaderModel, workerFastModel);
         const soloRes = await executeAgentTask({
           workspace,
+          task,
           spec: {
             agent: solo,
             route: soloRoute,
@@ -895,6 +986,7 @@ export async function runWorkspaceOrchestration(
           ({ agent, route }, idx) =>
             executeAgentTask({
               workspace,
+              task,
               spec: {
                 agent,
                 route,
@@ -940,6 +1032,7 @@ export async function runWorkspaceOrchestration(
 
         const genRes = await executeAgentTask({
           workspace,
+          task,
           spec: {
             agent: generator,
             route: generatorRoute,
@@ -973,6 +1066,7 @@ export async function runWorkspaceOrchestration(
 
         const criticRes = await executeAgentTask({
           workspace,
+          task,
           spec: {
             agent: critic,
             route: criticRoute,
@@ -1061,6 +1155,7 @@ export async function runWorkspaceOrchestration(
       if (collectors.length === 0) {
         const soloRes = await executeAgentTask({
           workspace,
+          task,
           spec: {
             agent: aggregator,
             route: aggregatorRoute,
@@ -1094,6 +1189,7 @@ export async function runWorkspaceOrchestration(
 
       const dispatchRes = await executeAgentTask({
         workspace,
+        task,
         spec: {
           agent: dispatcher,
           route: dispatcherRoute,
@@ -1132,6 +1228,7 @@ export async function runWorkspaceOrchestration(
         ({ agent, route }, idx) =>
           executeAgentTask({
             workspace,
+            task,
             spec: {
               agent,
               route,
@@ -1161,6 +1258,7 @@ export async function runWorkspaceOrchestration(
       // Phase 3: Fan-In Reduce 종합
       const reduceRes = await executeAgentTask({
         workspace,
+        task,
         spec: {
           agent: aggregator,
           route: aggregatorRoute,
@@ -1310,6 +1408,7 @@ export async function runWorkspaceOrchestration(
       ({ agent: worker, route }, idx) =>
         executeAgentTask({
           workspace,
+          task,
           spec: {
             agent: worker,
             route,
@@ -1340,6 +1439,7 @@ export async function runWorkspaceOrchestration(
     const reportsSection = formatResultsForPrompt(workerResults, "단독 리더 모드입니다.");
     const leaderResult = await executeAgentTask({
       workspace,
+      task,
       spec: {
         agent: leader,
         route: leaderRoute,

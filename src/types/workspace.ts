@@ -30,7 +30,26 @@ export type WorkflowEdge = {
   flowType?: "dispatch" | "relay" | "feedback" | "aggregate" | "peer";
 };
 
-export type CustomAgentInput = {
+/**
+ * 도구팩 = 쓸 수 있는 도구가 고정된 Hermes 프로필.
+ * 에이전트마다 프로필을 만들지 않고, 이 중 하나와 LLM을 조합한다.
+ */
+export type ToolPackId = "pack-none" | "pack-web" | "pack-media" | "zena";
+
+/** 게이트웨이 경로 /p/<profile>/ 에 쓰는 프로필 (기존 zena·zena-fast + 도구팩) */
+export type GatewayProfileId = HermesProfileId | ToolPackId;
+
+/** 에이전트 조합 필드 (LLM + 도구팩 + 앱 데이터 도구) */
+export type AgentLoadout = {
+  /** LLM 모델 별칭. 비우면 상단에서 선택한 모델 */
+  model?: string;
+  /** 비우면 기존 자동 배정 (zena / zena-fast) */
+  toolPack?: ToolPackId;
+  /** 앱이 LLM 호출 전에 직접 조회해 프롬프트에 넣는 데이터 도구 id */
+  dataTools?: string[];
+};
+
+export type CustomAgentInput = AgentLoadout & {
   agent_id: string;
   name: string;
   role: string;
@@ -72,7 +91,7 @@ export type WorkspaceZone = {
   description?: string;
 };
 
-export type WorkspaceAgent = {
+export type WorkspaceAgent = AgentLoadout & {
   agent_id: string;
   name: string;
   role: string;
@@ -87,7 +106,7 @@ export type WorkspaceAgent = {
   avatarIcon?: string;
   isLeader?: boolean;
   zoneId?: string;
-  assignedProfile?: HermesProfileId;
+  assignedProfile?: GatewayProfileId;
   assignedModel?: string;
 };
 
@@ -109,8 +128,17 @@ export type WorkflowNode = {
   description: string;
 };
 
+/**
+ * 팀 실행 엔진.
+ * - llm_topology: 범용 LLM 토폴로지 오케스트레이터 (기본값)
+ * - trading_desk: 실제 지수·뉴스·TDS 스크리너 데이터를 수집해 분석하는 트레이딩룸
+ * - kpop_mv: K-POP MV 메타파이프라인 단계를 에이전트 상태로 중계
+ */
+export type WorkspaceRunner = "llm_topology" | "trading_desk" | "kpop_mv";
+
 export type WorkspaceConfig = {
   workspace_id: WorkspaceCategory;
+  runner?: WorkspaceRunner;
   title: string;
   subtitle: string;
   icon: string;
@@ -304,7 +332,7 @@ export type ZenaBusEvent =
 export type WorkspaceRunStatus = "idle" | "running" | "completed" | "error" | "aborted";
 
 export type WorkspaceAgentRoute = {
-  profile: HermesProfileId;
+  profile: GatewayProfileId;
   model: string;
   reason: string;
 };
@@ -313,7 +341,7 @@ export type WorkspaceAgentRunResult = {
   agent_id: string;
   agent_name: string;
   role: string;
-  profile: HermesProfileId;
+  profile: GatewayProfileId;
   model: string;
   output: string;
   durationMs: number;
@@ -336,7 +364,7 @@ export type WorkspaceRunEvent =
       agent_id: string;
       state: AgentState;
       status_message?: string;
-      profile?: HermesProfileId;
+      profile?: GatewayProfileId;
       model?: string;
       target_coords?: [number, number];
       timestamp: number;
@@ -364,6 +392,8 @@ export type WorkspaceRunEvent =
       finalReport: string;
       results: WorkspaceAgentRunResult[];
       totalDurationMs: number;
+      /** 실행이 만든 미디어 산출물 (예: MV 최종 영상) */
+      artifacts?: Artifact[];
       timestamp: number;
     }
   | {
