@@ -52,3 +52,7 @@ rmvpe.pt
 google-tts-key.json
 *credentials*.json
 *.key.json
+
+# Local session handoff files
+session.md
+*.session.md
