@@ -38,6 +38,14 @@ export const TOOL_PACKS: ToolPackInfo[] = [
     description: "5090 ComfyUI와 Suno MCP만 허용합니다. Suno는 이 프로필에서 따로 로그인해야 합니다.",
   },
   {
+    id: "pack-quant",
+    label: "퀀트 연구",
+    icon: "📈",
+    tools: ["MCP tds"],
+    description:
+      "TDS MCP만 허용합니다: 시세·재무·수급 조회, 스크리너·일봉 시뮬, 분봉 백테스트·최적화·홀드아웃 (최대 16턴).",
+  },
+  {
     id: "zena",
     label: "전체 (zena)",
     icon: "🚀",
@@ -49,7 +57,7 @@ export const TOOL_PACKS: ToolPackInfo[] = [
 /** 도구팩 미지정 에이전트가 기존 자동 배정에서 받는 도구 */
 export const LEGACY_ROUTE_TOOLS: Record<"zena" | "zena-fast", string[]> = {
   zena: TOOL_PACKS.find((p) => p.id === "zena")!.tools,
-  "zena-fast": ["web", "MCP suno"],
+  "zena-fast": ["web", "MCP suno", "MCP tds (조회 전용)"],
 };
 
 export function getToolPack(id?: string): ToolPackInfo | undefined {
@@ -181,6 +189,19 @@ export const BUILTIN_AGENT_PRESETS: AgentPreset[] = [
     toolPack: "pack-none",
     dataTools: ["tds.sim.momentum_breakout"],
     color: "#38bdf8",
+    builtin: true,
+  },
+  {
+    preset_id: "builtin_backtest_researcher",
+    name: "백테스트 연구원",
+    role: "TDS 데이터로 전략 아이디어를 명세로 만들어 백테스트·최적화",
+    goal: "아이디어를 JSON 명세로 검증하고 표본외·강건성 수치로 채택 여부 판단",
+    persona:
+      "홀드아웃을 함부로 보지 않고, 워크포워드·deflated sharpe·비용 2배 결과로만 판단하며 수치를 과장하지 않는 퀀트 연구원",
+    model: "gemini3.8",
+    toolPack: "pack-quant",
+    dataTools: [],
+    color: "#a78bfa",
     builtin: true,
   },
   {

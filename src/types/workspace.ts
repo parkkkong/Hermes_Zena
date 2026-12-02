@@ -34,7 +34,7 @@ export type WorkflowEdge = {
  * 도구팩 = 쓸 수 있는 도구가 고정된 Hermes 프로필.
  * 에이전트마다 프로필을 만들지 않고, 이 중 하나와 LLM을 조합한다.
  */
-export type ToolPackId = "pack-none" | "pack-web" | "pack-media" | "zena";
+export type ToolPackId = "pack-none" | "pack-web" | "pack-media" | "pack-quant" | "zena";
 
 /** 게이트웨이 경로 /p/<profile>/ 에 쓰는 프로필 (기존 zena·zena-fast + 도구팩) */
 export type GatewayProfileId = HermesProfileId | ToolPackId;
