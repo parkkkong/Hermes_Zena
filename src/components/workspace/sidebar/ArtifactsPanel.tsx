@@ -97,14 +97,14 @@ export const ArtifactsPanel = ({
       <SidebarPanelHeader
         title="아티팩트"
         count={artifacts.length}
-        subtitle="Z:\output 렌더팜 & 세션 생성물"
+        subtitle="5090·3090 렌더 노드 & 세션 생성물"
         action={
           onRefreshArtifacts && (
             <button
               type="button"
               onClick={handleRefresh}
               className="h-[28px] px-[9px] rounded-[8px] text-[11px] font-medium bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-              title="Z:\output 스토리지 새로고침"
+              title="렌더 노드 출력(5090 Z:\output · 3090 D:\comfy3090\output) 새로고침"
             >
               <IconRefresh size={12} className={isSpinning ? "animate-spin" : ""} />
               <span>새로고침</span>
@@ -162,7 +162,7 @@ export const ArtifactsPanel = ({
             title="아티팩트가 없습니다"
             description={
               artifacts.length === 0
-                ? "대화 중 생성된 코드나 Z:\\output 렌더팜 미디어가 여기에 표시됩니다."
+                ? "대화 중 생성된 코드나 5090·3090 렌더 노드 미디어가 여기에 표시됩니다."
                 : "선택한 필터 또는 검색어에 해당하는 항목이 없습니다."
             }
           />

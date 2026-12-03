@@ -22,26 +22,21 @@ export function detectGenerationTrigger(text: string): { isTrigger: boolean; typ
     return { isTrigger: true, type: "video", cleanPrompt: videoMatch[3].trim() };
   }
 
-  const imageMatch = trimmed.match(/^\/(이미지|image|그림|사진)(\s*:?\s*|\s+)(.*)$/i);
+  // 이미지: "/이미지!"만 Fast-Path(엔진·LoRA 짧은 질문 후 바로 생성).
+  // "/이미지 ..."와 자연어 이미지 요청은 트리거가 아님 → Hermes LLM + image 스킬(콘셉트 제안·엔진/LoRA 질문)로 간다.
+  const imageMatch = trimmed.match(/^\/(이미지|image|그림|사진)!(?:\s*:?\s*)(.*)$/i);
   if (imageMatch) {
-    return { isTrigger: true, type: "image", cleanPrompt: imageMatch[3].trim() };
+    return { isTrigger: true, type: "image", cleanPrompt: imageMatch[2].trim() };
   }
 
-  // 슬래시 명령어 단독 입력 (/영상, /이미지 등)
+  // 슬래시 명령어 단독 입력 (/영상)
   if (/^\/(영상|video|동영상|비디오)$/i.test(trimmed)) {
     return { isTrigger: true, type: "video", cleanPrompt: "" };
   }
-  if (/^\/(이미지|image|그림|사진)$/i.test(trimmed)) {
-    return { isTrigger: true, type: "image", cleanPrompt: "" };
-  }
 
-  // 자연어 패턴
+  // 자연어 패턴 (영상만 Fast-Path. 이미지는 LLM으로)
   if (/(영상|비디오|동영상|무비).*?(만들어|생성해|뽑아|그려|출력해)/i.test(trimmed)) {
     return { isTrigger: true, type: "video", cleanPrompt: trimmed };
-  }
-
-  if (/(이미지|그림|사진|일러스트|포토).*?(만들어|생성해|뽑아|그려|출력해)/i.test(trimmed)) {
-    return { isTrigger: true, type: "image", cleanPrompt: trimmed };
   }
 
   return { isTrigger: false, cleanPrompt: trimmed };

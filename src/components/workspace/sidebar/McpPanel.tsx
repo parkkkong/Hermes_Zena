@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { McpServer, NewMcpServerInput } from "@/types/workspace";
 import {
   IconCheck,
+  IconChevronDown,
   IconInfo,
   IconPlug,
   IconPlus,
@@ -67,6 +68,9 @@ export const McpPanel = ({
   onReloadGateway,
 }: Props) => {
   const [searchQuery, setSearchQuery] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const toggleExpand = (id: string) =>
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [preset, setPreset] = useState<AddPresetKey>("suno-stdio");
   const [serverId, setServerId] = useState("suno");
@@ -300,8 +304,7 @@ export const McpPanel = ({
             const isConnected = isZenaOn || isFastOn;
             const isHeavy = server.weight === "heavy";
             const isBusy = busyServerId === server.id;
-            const visibleTools = server.tools.slice(0, 4);
-            const hiddenCount = Math.max(0, server.tools.length - visibleTools.length);
+            const isExpanded = Boolean(expandedIds[server.id]);
 
             const commandLine =
               server.type === "sse"
@@ -311,9 +314,15 @@ export const McpPanel = ({
             return (
               <div
                 key={server.id}
-                className="p-[12px] rounded-[12px] bg-[var(--dsh-card-bg)] border border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)] transition-all flex flex-col gap-[8px]"
+                className={`rounded-[12px] bg-[var(--dsh-card-bg)] border border-[var(--dsh-border-subtle)] hover:border-[var(--dsh-border)] transition-all flex flex-col ${
+                  isExpanded ? "p-[12px] gap-[8px]" : "px-[11px] py-[9px]"
+                }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                {/* 요약 행: 상태 · 이름 · 연결 프로필 · 툴 수 · 펼치기 */}
+                <div
+                  className="flex items-center justify-between gap-[6px] cursor-pointer"
+                  onClick={() => toggleExpand(server.id)}
+                >
                   <div className="flex items-center gap-[7px] min-w-0">
                     <span
                       className="w-[7px] h-[7px] rounded-[9999px] shrink-0"
@@ -323,152 +332,217 @@ export const McpPanel = ({
                       }}
                     />
                     <span
-                      className="font-semibold text-[13px] text-[var(--dsh-text-primary)] truncate"
+                      className={`font-semibold text-[12.5px] leading-snug text-[var(--dsh-text-primary)] min-w-0 ${
+                        isExpanded ? "break-words" : "truncate"
+                      }`}
                       title={server.id}
                     >
                       {server.name}
                     </span>
                   </div>
+
                   <div className="flex items-center gap-[4px] shrink-0">
-                    {isHeavy && (
-                      <span
-                        className="text-[9.5px] font-mono px-[5px] py-[1px] rounded-[5px] border"
-                        style={{
-                          backgroundColor: "rgba(245, 158, 11, 0.14)",
-                          borderColor: "rgba(251, 191, 36, 0.38)",
-                          color: "#fbbf24",
-                        }}
-                        title="툴 개수가 많아 외부 모델(zena) 전용 권장"
-                      >
-                        대용량
-                      </span>
+                    {!isExpanded && (
+                      <>
+                        {isFastOn && (
+                          <span
+                            className="font-mono text-[9.5px] font-semibold px-[5px] py-[1px] rounded-[5px] border"
+                            style={{
+                              backgroundColor: "rgba(16, 185, 129, 0.14)",
+                              borderColor: "rgba(52, 211, 153, 0.42)",
+                              color: "#34d399",
+                            }}
+                            title="로컬 (zena-fast) 연결됨"
+                          >
+                            fast
+                          </span>
+                        )}
+                        {isZenaOn && (
+                          <span
+                            className="font-mono text-[9.5px] font-semibold px-[5px] py-[1px] rounded-[5px] border"
+                            style={{
+                              backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                              borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                              color: "var(--zena-pink, #ff5c8a)",
+                            }}
+                            title="외부 (zena) 연결됨"
+                          >
+                            zena
+                          </span>
+                        )}
+                        {server.tools.length > 0 && (
+                          <span className="font-mono text-[9.5px] px-[5px] py-[1px] rounded-[5px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-muted)]">
+                            툴 {server.tools.length}
+                          </span>
+                        )}
+                      </>
                     )}
-                    <span className="text-[9.5px] font-mono px-[6px] py-[1px] rounded-[5px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-muted)] uppercase">
-                      {server.type}
-                    </span>
                     <button
                       type="button"
-                      disabled={isBusy}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `'${server.name}' (${server.id}) MCP 서버를 Hermes 설정에서 삭제할까요?`
-                          )
-                        ) {
-                          onDeleteMcpServer(server.id);
-                        }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleExpand(server.id);
                       }}
-                      className="w-[22px] h-[22px] rounded-[6px] flex items-center justify-center text-[var(--dsh-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-40"
-                      title="MCP 서버 삭제"
+                      className="w-[22px] h-[22px] rounded-[6px] flex items-center justify-center border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] transition-colors cursor-pointer shrink-0"
+                      title={isExpanded ? "상세 정보 접기" : "상세 정보 펼치기"}
+                      aria-expanded={isExpanded}
                     >
-                      <IconTrash size={12} />
+                      <span
+                        className="flex items-center justify-center"
+                        style={{
+                          transform: isExpanded ? "rotate(180deg)" : "rotate(0deg)",
+                          transition: "transform 150ms ease",
+                        }}
+                      >
+                        <IconChevronDown size={12} />
+                      </span>
                     </button>
                   </div>
                 </div>
 
-                <p className="text-[11px] text-[var(--dsh-text-secondary)] leading-relaxed">
-                  {server.description}
-                </p>
-
-                {commandLine && (
-                  <div className="px-[8px] py-[6px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[10px] font-mono text-[var(--dsh-text-secondary)] flex flex-col gap-[2px]">
-                    <div className="truncate" title={commandLine}>
-                      {server.type === "sse" ? "URL: " : "CMD: "}
-                      {commandLine}
+                {isExpanded && (
+                  <>
+                    <div className="flex items-start justify-between gap-[6px]">
+                      <p className="text-[11px] text-[var(--dsh-text-secondary)] leading-relaxed">
+                        {server.description}
+                      </p>
+                      <div className="flex items-center gap-[4px] shrink-0">
+                        {isHeavy && (
+                          <span
+                            className="text-[9.5px] font-mono px-[5px] py-[1px] rounded-[5px] border"
+                            style={{
+                              backgroundColor: "rgba(245, 158, 11, 0.14)",
+                              borderColor: "rgba(251, 191, 36, 0.38)",
+                              color: "#fbbf24",
+                            }}
+                            title="툴 개수가 많아 외부 모델(zena) 전용 권장"
+                          >
+                            대용량
+                          </span>
+                        )}
+                        <span className="text-[9.5px] font-mono px-[6px] py-[1px] rounded-[5px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-muted)] uppercase">
+                          {server.type}
+                        </span>
+                      </div>
                     </div>
-                    {((server.envKeys && server.envKeys.length > 0) ||
-                      (server.headerKeys && server.headerKeys.length > 0)) && (
-                      <div className="truncate text-[var(--dsh-text-muted)]">
-                        {server.envKeys && server.envKeys.length > 0
-                          ? `ENV: ${server.envKeys.join(", ")}`
-                          : `HDR: ${server.headerKeys?.join(", ")}`}
+
+                    {server.tools.length > 0 && (
+                      <div className="flex flex-col gap-[3px]">
+                        {server.tools.map((tool) => (
+                          <div key={tool.name} className="flex items-baseline justify-between gap-[6px] min-w-0">
+                            <span className="font-mono text-[10px] text-[var(--dsh-text-secondary)] truncate min-w-0">
+                              {tool.name}
+                            </span>
+                            {tool.description && (
+                              <span className="text-[10px] text-[var(--dsh-text-muted)] truncate shrink-0 max-w-[50%]">
+                                {tool.description}
+                              </span>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     )}
-                  </div>
-                )}
 
-                {visibleTools.length > 0 && (
-                  <div className="flex flex-wrap gap-[4px]">
-                    {visibleTools.map((tool) => (
-                      <span
-                        key={tool.name}
-                        className="px-[6px] py-[2px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] rounded-[5px] text-[10px] font-mono text-[var(--dsh-text-secondary)]"
-                        title={tool.description}
-                      >
-                        {tool.name}
-                      </span>
-                    ))}
-                    {hiddenCount > 0 && (
-                      <span className="px-[6px] py-[2px] rounded-[5px] text-[10px] font-mono text-[var(--dsh-text-muted)]">
-                        +{hiddenCount}
-                      </span>
+                    {commandLine && (
+                      <div className="px-[8px] py-[6px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[10px] font-mono text-[var(--dsh-text-secondary)] flex flex-col gap-[2px]">
+                        <div className="truncate" title={commandLine}>
+                          {server.type === "sse" ? "URL: " : "CMD: "}
+                          {commandLine}
+                        </div>
+                        {((server.envKeys && server.envKeys.length > 0) ||
+                          (server.headerKeys && server.headerKeys.length > 0)) && (
+                          <div className="truncate text-[var(--dsh-text-muted)]">
+                            {server.envKeys && server.envKeys.length > 0
+                              ? `ENV: ${server.envKeys.join(", ")}`
+                              : `HDR: ${server.headerKeys?.join(", ")}`}
+                          </div>
+                        )}
+                      </div>
                     )}
-                  </div>
-                )}
 
-                {isHeavy && isFastOn && (
-                  <div
-                    className="flex items-start gap-[5px] px-[8px] py-[5px] rounded-[7px] border text-[10.5px] leading-snug"
-                    style={{
-                      backgroundColor: "rgba(245, 158, 11, 0.12)",
-                      borderColor: "rgba(251, 191, 36, 0.35)",
-                      color: "#fcd34d",
-                    }}
-                  >
-                    <IconInfo size={12} className="shrink-0 mt-[1.5px]" />
-                    <span>툴이 많아 20~30B 로컬 모델은 느려지거나 루프가 돌 수 있습니다.</span>
-                  </div>
-                )}
+                    {isHeavy && isFastOn && (
+                      <div
+                        className="flex items-start gap-[5px] px-[8px] py-[5px] rounded-[7px] border text-[10.5px] leading-snug"
+                        style={{
+                          backgroundColor: "rgba(245, 158, 11, 0.12)",
+                          borderColor: "rgba(251, 191, 36, 0.35)",
+                          color: "#fcd34d",
+                        }}
+                      >
+                        <IconInfo size={12} className="shrink-0 mt-[1.5px]" />
+                        <span>툴이 많아 20~30B 로컬 모델은 느려지거나 루프가 돌 수 있습니다.</span>
+                      </div>
+                    )}
 
-                <div className="flex items-center justify-between gap-[6px] pt-[6px] border-t border-[var(--dsh-border-subtle)]">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => onToggleMcpProfile(server.id, "zena-fast", !isFastOn)}
-                    className={`flex-1 h-[26px] px-[8px] rounded-[7px] text-[10.5px] font-semibold border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-[4px] disabled:opacity-50 ${
-                      isFastOn
-                        ? ""
-                        : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border-[var(--dsh-border-subtle)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
-                    }`}
-                    style={
-                      isFastOn
-                        ? {
-                            backgroundColor: "rgba(16, 185, 129, 0.14)",
-                            borderColor: "rgba(52, 211, 153, 0.5)",
-                            color: "#34d399",
+                    <div className="flex items-center gap-[6px] pt-[6px] border-t border-[var(--dsh-border-subtle)]">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => onToggleMcpProfile(server.id, "zena-fast", !isFastOn)}
+                        className={`flex-1 h-[26px] px-[8px] rounded-[7px] text-[10.5px] font-semibold border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-[4px] disabled:opacity-50 ${
+                          isFastOn
+                            ? ""
+                            : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border-[var(--dsh-border-subtle)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
+                        }`}
+                        style={
+                          isFastOn
+                            ? {
+                                backgroundColor: "rgba(16, 185, 129, 0.14)",
+                                borderColor: "rgba(52, 211, 153, 0.5)",
+                                color: "#34d399",
+                              }
+                            : undefined
+                        }
+                        title="로컬 20~30B 모델(zena-fast)에 연결 토글"
+                      >
+                        {isFastOn && <IconCheck size={11} />}
+                        <span>로컬 (fast)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => onToggleMcpProfile(server.id, "zena", !isZenaOn)}
+                        className={`flex-1 h-[26px] px-[8px] rounded-[7px] text-[10.5px] font-semibold border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-[4px] disabled:opacity-50 ${
+                          isZenaOn
+                            ? ""
+                            : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border-[var(--dsh-border-subtle)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
+                        }`}
+                        style={
+                          isZenaOn
+                            ? {
+                                backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                                borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                                color: "var(--zena-pink, #ff5c8a)",
+                              }
+                            : undefined
+                        }
+                        title="외부/워크플로 모델(zena)에 연결 토글"
+                      >
+                        {isZenaOn && <IconCheck size={11} />}
+                        <span>외부 (zena)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `'${server.name}' (${server.id}) MCP 서버를 Hermes 설정에서 삭제할까요?`
+                            )
+                          ) {
+                            onDeleteMcpServer(server.id);
                           }
-                        : undefined
-                    }
-                    title="로컬 20~30B 모델(zena-fast)에 연결 토글"
-                  >
-                    {isFastOn && <IconCheck size={11} />}
-                    <span>로컬 (fast)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => onToggleMcpProfile(server.id, "zena", !isZenaOn)}
-                    className={`flex-1 h-[26px] px-[8px] rounded-[7px] text-[10.5px] font-semibold border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-[4px] disabled:opacity-50 ${
-                      isZenaOn
-                        ? ""
-                        : "bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] border-[var(--dsh-border-subtle)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
-                    }`}
-                    style={
-                      isZenaOn
-                        ? {
-                            backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
-                            borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
-                            color: "var(--zena-pink, #ff5c8a)",
-                          }
-                        : undefined
-                    }
-                    title="외부/워크플로 모델(zena)에 연결 토글"
-                  >
-                    {isZenaOn && <IconCheck size={11} />}
-                    <span>외부 (zena)</span>
-                  </button>
-                </div>
+                        }}
+                        className="w-[26px] h-[26px] rounded-[7px] flex items-center justify-center border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)] text-[var(--dsh-text-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                        title="MCP 서버 삭제"
+                      >
+                        <IconTrash size={12} />
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })
