@@ -55,6 +55,8 @@ type MetaRunRequestBody = {
   imageModel?: "klein4b" | "dev";
   /** true면 키프레임(Stage 3)까지만 실행 */
   stopAfterKeyframes?: boolean;
+  /** true면 같은 곡·샷 수의 이전 Stage 1 결과를 재사용 */
+  cacheStage1?: boolean;
   apiKey?: string;
 };
 
@@ -126,6 +128,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         imageNode: body.imageNode === "5090" || body.imageNode === "3090" ? body.imageNode : "hybrid",
         imageModel: body.imageModel === "dev" ? "dev" : "klein4b",
         stopAfterKeyframes: body.stopAfterKeyframes === true,
+        cacheStage1: body.cacheStage1 === true,
         apiKey: body.apiKey,
       },
       emit,
