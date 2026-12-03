@@ -46,6 +46,9 @@ export type MvStudioOptions = {
   /** 비우면 새 곡 생성 (Suno 크레딧 사용) */
   reuseSunoTitle?: string;
   dryRun?: boolean;
+  /** Stage 3 이미지 노드 (기본 hybrid) · 3090 턴어라운드 엔진 (기본 klein4b). 영상은 항상 5090 */
+  imageNode?: "hybrid" | "3090" | "5090";
+  imageModel?: "klein4b" | "dev";
 };
 
 export type MvStudioParams = {
@@ -331,6 +334,8 @@ export async function runMvStudio(
         aspectRatio: opts.aspectRatio || "16:9",
         dryRun: Boolean(opts.dryRun),
         reuseSunoTitle: opts.reuseSunoTitle?.trim() || undefined,
+        imageNode: opts.imageNode === "5090" || opts.imageNode === "3090" ? opts.imageNode : "hybrid",
+        imageModel: opts.imageModel === "dev" ? "dev" : "klein4b",
         apiKey: params.apiKey,
       },
       (ev) => {

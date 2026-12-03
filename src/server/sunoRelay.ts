@@ -97,6 +97,11 @@ export async function callSunoTool(
   if (parsed.relay_error) {
     throw new SunoRelayError(`Suno ${tool} 호출 실패: ${String(parsed.relay_error).slice(0, 300)}`);
   }
+  // Hermes가 MCP 호출 자체에 실패하면 {"error": "MCP call failed: ..."} 만 돌려준다 (status 없음).
+  // 그대로 두면 audio-wait 루프가 "pending"으로 오해해 최대 10회(~30분) 재시도한다 (13차 Live, Suno MCP 세션 끊김).
+  if (typeof parsed.error === "string" && /MCP call failed/i.test(parsed.error)) {
+    throw new SunoRelayError(`Suno ${tool} 호출 실패 (Hermes MCP 연결 문제, 게이트웨이 reload 필요): ${parsed.error.slice(0, 300)}`);
+  }
   return parsed;
 }
 

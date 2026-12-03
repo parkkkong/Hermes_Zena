@@ -1,0 +1,91 @@
+import fs from "fs";
+import path from "path";
+
+/**
+ * ComfyUI 렌더 노드별 출력 저장소.
+ * - 5090: B-Node 렌더팜 (Z:\output SMB)
+ * - 3090: A-Node 로컬 RTX 3090 Ti (zenos_b_setting/anode_comfy, D:\comfy3090\output)
+ * 첫 번째(5090)가 기본값이라 src 파라미터 없는 기존 /api/artifacts/stream URL도 그대로 동작한다.
+ */
+export type MediaSource = {
+  id: "5090" | "3090";
+  label: string;
+  dirs: string[];
+};
+
+export const MEDIA_SOURCES: MediaSource[] = [
+  {
+    id: "5090",
+    label: "RTX 5090",
+    dirs: [process.env.COMFY_OUTPUT_DIR || "Z:\\output", "\\\\192.168.0.26\\comfy\\output"],
+  },
+  {
+    id: "3090",
+    label: "RTX 3090 Ti",
+    dirs: [process.env.COMFY3090_OUTPUT_DIR || "D:\\comfy3090\\output"],
+  },
+];
+
+export function getMediaSource(id?: string | string[]): MediaSource | null {
+  const key = Array.isArray(id) ? id[0] : id;
+  if (!key) return MEDIA_SOURCES[0];
+  return MEDIA_SOURCES.find((s) => s.id === key) || null;
+}
+
+const CHECK_INTERVAL_MS = 20000; // 20초 동안 확인 결과 캐시 재사용
+const rootCache = new Map<string, { dir: string | null; at: number }>();
+
+function checkDirAccessible(dirPath: string, timeoutMs = 300): Promise<boolean> {
+  return new Promise((resolve) => {
+    let finished = false;
+    const done = (ok: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), timeoutMs);
+    fs.promises.access(dirPath, fs.constants.R_OK).then(() => done(true)).catch(() => done(false));
+  });
+}
+
+/** 접근 가능한 첫 출력 디렉터리 (SMB 오프라인 시 0ms 블로킹을 피하려고 결과를 20초 캐시). */
+export async function resolveSourceRoot(source: MediaSource): Promise<string | null> {
+  const cached = rootCache.get(source.id);
+  if (cached && Date.now() - cached.at < CHECK_INTERVAL_MS) return cached.dir;
+
+  let found: string | null = null;
+  for (const dir of source.dirs) {
+    if (await checkDirAccessible(dir, 300)) {
+      found = dir;
+      break;
+    }
+  }
+  rootCache.set(source.id, { dir: found, at: Date.now() });
+  return found;
+}
+
+/** 파일명 접두사로 생성 모델 라벨 추정. */
+export function guessModelUsed(sourceId: MediaSource["id"], filename: string, type: string): string {
+  const n = filename.toLowerCase();
+  if (sourceId === "3090") {
+    if (n.startsWith("klein4b_edit")) return "FLUX.2 klein 4B Edit (3090 Ti)";
+    if (n.startsWith("klein4b")) return "FLUX.2 klein 4B (3090 Ti)";
+    if (n.startsWith("flux1dev")) return "FLUX.1 dev fp8 (3090 Ti)";
+    if (n.startsWith("sdxl")) return "SDXL 1.0 (3090 Ti)";
+    return "ComfyUI Render (3090 Ti)";
+  }
+  if (n.startsWith("h3")) return type === "video" ? "MiniMax-H3 FL2VA" : "MiniMax-H3 Image";
+  return "ComfyUI Render";
+}
+
+export function streamUrl(sourceId: MediaSource["id"], relPath: string): string {
+  const base = `/api/artifacts/stream?path=${encodeURIComponent(relPath)}`;
+  return sourceId === MEDIA_SOURCES[0].id ? base : `${base}&src=${sourceId}`;
+}
+
+export function safeJoin(root: string, relPath: string): string | null {
+  const target = path.resolve(root, relPath);
+  const normalizedRoot = path.resolve(root);
+  return target === normalizedRoot || target.startsWith(normalizedRoot + path.sep) ? target : null;
+}

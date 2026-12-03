@@ -22,6 +22,25 @@ import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
 import { detectGenerationTrigger, optimizePrompt } from "@/utils/promptOptimizer";
+import {
+  ImageNode,
+  NODE_CHOICE_QUESTION,
+  detectExplicitImageNode,
+  fetchImageNodeStatus,
+  parseNodeChoice,
+  pickImageNode,
+} from "@/utils/imageNodeRouting";
+import {
+  type EngineChoice,
+  type LoraInfo,
+  buildEngineQuestion,
+  buildLoraLetters,
+  detectExplicitPreset,
+  engineLabel,
+  fetchLoras,
+  parseEngineChoice,
+  resolveEngineRequest,
+} from "@/utils/imageEnginePresets";
 import { cleanDisplayMessage, cleanTtsSpeech } from "@/utils/textSanitizer";
 import {
   SpeechStyle,
@@ -627,6 +646,13 @@ export default function Home() {
   const activeReaderRef = useRef<ReadableStreamDefaultReader<any> | null>(null);
   const busRef = useRef<BroadcastChannel | null>(null);
   const chatLogRef = useRef<Message[]>([]);
+  // 이미지 노드 선택 대기 중인 요청 (5090·3090 둘 다 켜져 있을 때)
+  // /이미지! 보류 질문: node = "3090/5090 어디서?", engine = "3090 엔진·LoRA 뭘로?"
+  const pendingImageRef = useRef<
+    | { stage: "node"; cleanPrompt: string }
+    | { stage: "engine"; cleanPrompt: string; letters: Record<string, LoraInfo>; installed: LoraInfo[] | null }
+    | null
+  >(null);
   const currentSessionIdRef = useRef<string | undefined>(undefined);
   const currentArtifactRef = useRef<Artifact | null>(null);
   const profileOverrideRef = useRef<HermesProfileOverride>("auto");
@@ -1116,8 +1142,30 @@ export default function Home() {
         return;
       }
 
-      // [Fast-Path] 미디어 직통 생성 트리거 (/영상, /이미지, 자연어) -> 5090 B-Node 직통 렌더팜 실행
-      const genTrigger = detectGenerationTrigger(cleanText);
+      // [Fast-Path] "둘 다 켜져 있어, 어디서 그릴까?"에 대한 답이면 보류된 이미지 요청을 그 노드로 실행
+      let genTrigger = detectGenerationTrigger(cleanText);
+      let forcedNode: ImageNode | undefined;
+      let forcedEngine: { choice: EngineChoice; installed: LoraInfo[] | null } | undefined;
+      if (pendingImageRef.current) {
+        const pending = pendingImageRef.current;
+        pendingImageRef.current = null;
+        if (pending.stage === "node") {
+          const choice = parseNodeChoice(cleanText);
+          if (choice) {
+            genTrigger = { isTrigger: true, type: "image", cleanPrompt: pending.cleanPrompt };
+            forcedNode = choice;
+          }
+        } else {
+          const engineChoice = parseEngineChoice(cleanText, pending.letters);
+          if (engineChoice) {
+            genTrigger = { isTrigger: true, type: "image", cleanPrompt: pending.cleanPrompt };
+            forcedNode = "3090";
+            forcedEngine = { choice: engineChoice, installed: pending.installed };
+          }
+        }
+      }
+
+      // [Fast-Path] 미디어 직통 생성 트리거: /영상 -> 5090 고정, /이미지 -> 노드 지정/접속 상태로 선택
       if (genTrigger.isTrigger && genTrigger.type) {
         console.log(`[Fast-Path/Index] 미디어 직통 생성 트리거 감지 (${genTrigger.type}): ${genTrigger.cleanPrompt}`);
         const isVideo = genTrigger.type === "video";
@@ -1126,12 +1174,73 @@ export default function Home() {
         if (!genTrigger.cleanPrompt) {
           const emptyGuide = isVideo
             ? "어떤 영상을 만들지 프롬프트를 함께 적어줘! (예: /영상 신카이 마코토 감성의 푸른 하늘과 언덕)"
-            : "어떤 이미지를 만들지 프롬프트를 함께 적어줘! (예: /이미지 사이버펑크 도시의 네온 야경)";
+            : "어떤 이미지를 만들지 프롬프트를 함께 적어줘! (예: /이미지! 사이버펑크 도시의 네온 야경)";
           setAssistantMessage(`💡 ${emptyGuide}`);
           return;
         }
 
-        const optimized = optimizePrompt(genTrigger.cleanPrompt, genTrigger.type);
+        // 렌더 노드 결정
+        let imageNode: ImageNode = "3090";
+        let promptText = genTrigger.cleanPrompt;
+        const pushQuickReply = (reply: string) => {
+          const log: Message[] = [
+            ...(chatLogRef.current.length > 0 ? chatLogRef.current : chatLog),
+            { role: "user", content: cleanText },
+            { role: "assistant", content: reply },
+          ];
+          setChatLog(log);
+          chatLogRef.current = log;
+          setAssistantMessage(reply);
+        };
+        if (isVideo) {
+          const st = await fetchImageNodeStatus();
+          if (st && !st["5090"].available) {
+            pushQuickReply("⚠️ 영상은 5090 렌더팜에서만 만들 수 있는데 지금 B컴이 꺼져 있어. B컴을 켠 뒤 다시 요청해줘.");
+            return;
+          }
+        } else if (forcedNode) {
+          imageNode = forcedNode;
+        } else {
+          const explicit = detectExplicitImageNode(promptText);
+          promptText = explicit.cleanPrompt || promptText;
+          if (explicit.node) {
+            imageNode = explicit.node;
+          } else {
+            const picked = pickImageNode(await fetchImageNodeStatus());
+            if (!picked) {
+              pendingImageRef.current = { stage: "node", cleanPrompt: promptText };
+              pushQuickReply(NODE_CHOICE_QUESTION);
+              return;
+            }
+            imageNode = picked;
+          }
+        }
+        const is5090Image = !isVideo && imageNode === "5090";
+
+        // 3090이면 엔진 프리셋 + 추가 LoRA 결정 (프롬프트에 엔진이 적혀 있으면 묻지 않음)
+        let engineSel = forcedEngine;
+        if (!isVideo && !is5090Image && !engineSel) {
+          const explicitPreset = detectExplicitPreset(promptText);
+          const installed = await fetchLoras();
+          if (explicitPreset) {
+            engineSel = { choice: { preset: explicitPreset, extra: [] }, installed };
+          } else {
+            const letters = buildLoraLetters(installed || []);
+            pendingImageRef.current = { stage: "engine", cleanPrompt: promptText, letters, installed };
+            pushQuickReply(buildEngineQuestion(letters));
+            return;
+          }
+        }
+
+        const baseOptimized = optimizePrompt(promptText, genTrigger.type);
+        const resolved =
+          !isVideo && !is5090Image && engineSel
+            ? resolveEngineRequest(engineSel.choice, baseOptimized.visualPrompt, promptText, baseOptimized.aspectRatio, engineSel.installed)
+            : null;
+        const optimized = resolved
+          ? { ...baseOptimized, visualPrompt: resolved.prompt, aspectRatio: resolved.aspectRatio as typeof baseOptimized.aspectRatio }
+          : baseOptimized;
+        const engineName3090 = resolved ? engineLabel(resolved.engine) : "FLUX.2 klein 4B";
         const activeSessId = ensureActiveSessionId();
 
         // 1. 대화창 처리 중 상태 활성화 (페이드아웃 차단 & 아바타 상태 표시)
@@ -1147,11 +1256,15 @@ export default function Home() {
 
         const noticeVoice = isVideo
           ? "B컴 5090 렌더팜으로 비디오 생성을 시작했어. 80초 정도 걸리니까 조금만 기다려."
-          : "RTX 5090 H3 이미지 렌더팜으로 요청했어. 금방 완성되니까 기다려봐.";
+          : is5090Image
+          ? "5090 렌더팜에 H3 이미지로 요청했어. 금방 완성되니까 기다려봐."
+          : "3090 이미지 스튜디오로 요청했어. 금방 완성되니까 기다려봐.";
 
         const displayNotice = isVideo
           ? `🎬 [RTX 5090 렌더팜] MiniMax-H3 비디오+오디오 생성 중...\n(B컴 32GB 연산 슬레이브 가동 중, 약 80초 소요)`
-          : `🎨 [RTX 5090 렌더팜] MiniMax-H3 초고화질 이미지 생성 중...\n(B컴 32GB 연산 슬레이브 가동 중, 약 10~15초 소요)`;
+          : is5090Image
+          ? `🎨 [RTX 5090 렌더팜] MiniMax-H3 초고화질 이미지 생성 중...\n(약 10~20초 소요)`
+          : `🎨 [3090 이미지 스튜디오] ${resolved?.summary || engineName3090} 이미지 생성 중...\n(로컬 RTX 3090 Ti, 약 5~25초 소요)`;
 
         setAssistantMessage(displayNotice);
 
@@ -1188,7 +1301,11 @@ export default function Home() {
         fetch("/api/generate/direct", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ task: optimized }),
+          body: JSON.stringify({
+            task: optimized,
+            node: isVideo ? "5090" : imageNode,
+            ...(resolved ? { engine: resolved.engine, loras: resolved.loras, negativePrompt: resolved.negativePrompt } : {}),
+          }),
         })
           .then((res) => res.json())
           .then(async (data) => {
@@ -1197,9 +1314,10 @@ export default function Home() {
                 ? "영상 렌더링 끝났어! 워크스페이스를 열어서 확인해 봐."
                 : "이미지 완성됐어! 워크스페이스를 열어서 확인해 봐.";
 
+              const nodeLabel = data.node === "3090" ? "RTX 3090 Ti" : "RTX 5090";
               const finDisplay = isVideo
-                ? "✨ [RTX 5090 생성 완료] 비디오 생성이 완료되었습니다!\n워크스페이스를 열어 아티팩트를 확인합니다."
-                : "✨ [RTX 5090 생성 완료] 이미지 생성이 완료되었습니다!\n워크스페이스를 열어 아티팩트를 확인합니다.";
+                ? `✨ [${nodeLabel} 생성 완료] 비디오 생성이 완료되었습니다!\n워크스페이스를 열어 아티팩트를 확인합니다.`
+                : `✨ [${nodeLabel} 생성 완료] 이미지 생성이 완료되었습니다!\n워크스페이스를 열어 아티팩트를 확인합니다.`;
 
               setAssistantMessage(finDisplay);
 
@@ -1235,7 +1353,7 @@ export default function Home() {
               // 세션에 어시스턴트 메시지 추가
               const doneLog: Message[] = [
                 ...newLog,
-                { role: "assistant", content: `✨ **[RTX 5090 생성 완료]** ${isVideo ? "영상" : "이미지"} 렌더링이 완료되었습니다. 워크스페이스 아티팩트에서 확인하세요.` },
+                { role: "assistant", content: `✨ **[${nodeLabel} 생성 완료]** ${isVideo ? "영상" : "이미지"} 렌더링이 완료되었습니다. 워크스페이스 아티팩트에서 확인하세요.` },
               ];
               setChatLog(doneLog);
               chatLogRef.current = doneLog;
@@ -1262,12 +1380,17 @@ export default function Home() {
 
               // 2. 최신 미디어 아티팩트 목록에서 생성된 파일 조회
               let targetArtifact: Artifact | null = null;
+              const is3090 = data.node === "3090";
+              const genFile: string | undefined = data?.data?.media?.[0]?.filename;
               try {
                 const mResp = await fetch("/api/artifacts/media");
                 if (mResp.ok) {
                   const mData = await mResp.json();
                   if (mData.artifacts && mData.artifacts.length > 0) {
-                    targetArtifact = mData.artifacts[0];
+                    // 방금 만든 파일을 우선 매칭 (5090·3090 목록이 합쳐져 있으므로)
+                    targetArtifact =
+                      (genFile && mData.artifacts.find((a: Artifact) => a.metadata?.filename === genFile)) ||
+                      mData.artifacts[0];
                   }
                 }
               } catch (e) {
@@ -1276,23 +1399,23 @@ export default function Home() {
 
               // 2-1. 목록 갱신 지연 시 반환된 결과로부터 즉시 Fallback 아티팩트 합성
               if (!targetArtifact) {
-                const inner = (data && data.data) || {};
-                const mediaList = inner.media || [];
-                const fn = mediaList.length > 0 ? mediaList[0].filename : (isVideo ? "H3_video.mp4" : "H3_image.png");
+                const fn = genFile || (isVideo ? "H3_video.mp4" : is3090 ? "klein4b.png" : "H3_image.png");
                 const sub = isVideo ? "video" : "image";
                 const ext = fn.split(".").pop() || (isVideo ? "mp4" : "png");
+                const streamPath = `/api/artifacts/stream?path=${encodeURIComponent(`${sub}/${fn}`)}`;
                 targetArtifact = {
-                  id: `media-${sub}-${fn}`,
+                  id: is3090 ? `media-3090-${sub}-${fn}` : `media-${sub}-${fn}`,
                   title: fn,
                   type: isVideo ? "video" : "image",
                   category: isVideo ? "video" : "image",
                   language: ext,
-                  content: `/api/artifacts/stream?path=${encodeURIComponent(`${sub}/${fn}`)}`,
+                  content: is3090 ? `${streamPath}&src=3090` : streamPath,
                   createdAt: new Date().toISOString(),
                   metadata: {
                     filename: fn,
-                    modelUsed: isVideo ? "MiniMax-H3 FL2VA" : "MiniMax-H3 Image",
-                    resolution: optimized.resolution || (isVideo ? "1080p (25fps)" : "2K"),
+                    modelUsed: isVideo ? "MiniMax-H3 FL2VA" : is3090 ? "FLUX.2 klein 4B (3090 Ti)" : "MiniMax-H3 Image",
+                    renderNode: is3090 ? "RTX 3090 Ti" : "RTX 5090",
+                    resolution: is3090 ? "~1 MP" : optimized.resolution || (isVideo ? "1080p (25fps)" : "2K"),
                   },
                 };
               }

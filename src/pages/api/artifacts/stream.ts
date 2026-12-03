@@ -1,22 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import fs from "fs";
 import path from "path";
-
-const OUTPUT_DIRS = [
-  process.env.COMFY_OUTPUT_DIR || "Z:\\output",
-  "\\\\192.168.0.26\\comfy\\output",
-];
-
-function getValidRootDir(): string | null {
-  for (const dir of OUTPUT_DIRS) {
-    try {
-      if (fs.existsSync(dir)) return dir;
-    } catch {
-      // Ignore network timeout
-    }
-  }
-  return null;
-}
+import { getMediaSource, resolveSourceRoot, safeJoin } from "@/server/mediaSources";
 
 const MIME_MAP: Record<string, string> = {
   ".mp4": "video/mp4",
@@ -33,7 +18,7 @@ const MIME_MAP: Record<string, string> = {
   ".ogg": "audio/ogg",
 };
 
-export default function handler(req: NextApiRequest, res: NextApiResponse) {
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed" });
   }
@@ -43,15 +28,20 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.status(400).json({ error: "Missing required query parameter: path" });
   }
 
-  const rootDir = getValidRootDir();
+  // src 없으면 5090 (기존 URL 호환), src=3090이면 A-Node 로컬 출력
+  const source = getMediaSource(req.query.src);
+  if (!source) {
+    return res.status(400).json({ error: `Unknown media source: ${req.query.src}` });
+  }
+
+  const rootDir = await resolveSourceRoot(source);
   if (!rootDir) {
-    return res.status(503).json({ error: "ComfyUI storage (Z:\\output) is not available" });
+    return res.status(503).json({ error: `ComfyUI storage for ${source.label} is not available` });
   }
 
   // Prevent path traversal
-  const resolvedTarget = path.resolve(rootDir, relPath);
-  const normalizedRoot = path.resolve(rootDir);
-  if (!resolvedTarget.startsWith(normalizedRoot)) {
+  const resolvedTarget = safeJoin(rootDir, relPath);
+  if (!resolvedTarget) {
     return res.status(403).json({ error: "Access denied: Invalid path" });
   }
 

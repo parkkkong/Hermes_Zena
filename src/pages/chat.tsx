@@ -31,6 +31,25 @@ import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
 import { detectGenerationTrigger, optimizePrompt } from "@/utils/promptOptimizer";
+import {
+  ImageNode,
+  NODE_CHOICE_QUESTION,
+  detectExplicitImageNode,
+  fetchImageNodeStatus,
+  parseNodeChoice,
+  pickImageNode,
+} from "@/utils/imageNodeRouting";
+import {
+  type EngineChoice,
+  type LoraInfo,
+  buildEngineQuestion,
+  buildLoraLetters,
+  detectExplicitPreset,
+  engineLabel,
+  fetchLoras,
+  parseEngineChoice,
+  resolveEngineRequest,
+} from "@/utils/imageEnginePresets";
 
 
 
@@ -372,6 +391,13 @@ export default function ChatWorkspacePage() {
   // BroadcastChannel 및 싱크 레퍼런스
   const busRef = useRef<BroadcastChannel | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  // 이미지 노드 선택 대기 중인 요청 (5090·3090 둘 다 켜져 있을 때)
+  // /이미지! 보류 질문: node = "3090/5090 어디서?", engine = "3090 엔진·LoRA 뭘로?"
+  const pendingImageRef = useRef<
+    | { stage: "node"; cleanPrompt: string }
+    | { stage: "engine"; cleanPrompt: string; letters: Record<string, LoraInfo>; installed: LoraInfo[] | null }
+    | null
+  >(null);
   const activeReaderRef = useRef<ReadableStreamDefaultReader<any> | null>(null);
   const cancelGuardUntilRef = useRef<number>(0);
 
@@ -1146,21 +1172,93 @@ export default function ChatWorkspacePage() {
     }
   };
 
-  // [Fast-Path] 5090 B-Node 직통 미디어 렌더팜 실행 핸들러 (LLM 추론 바이패스)
-  const handleDirectGeneration = async (rawText: string, cleanPrompt: string, taskType: "video" | "image") => {
+  // [Fast-Path] 직통 미디어 생성 핸들러 (LLM 추론 바이패스)
+  // /영상 -> 5090 고정, /이미지 -> 노드 지정 or 접속 상태로 선택 (둘 다 켜져 있으면 질문)
+  const handleDirectGeneration = async (
+    rawText: string,
+    cleanPrompt: string,
+    taskType: "video" | "image",
+    forcedNode?: ImageNode,
+    forcedEngine?: { choice: EngineChoice; installed: LoraInfo[] | null }
+  ) => {
     // 1. 사용자 메시지 등록
     const userMsg: Message = { role: "user", content: rawText };
     const updatedMessages = [...messages, userMsg];
     setMessages(updatedMessages);
 
     const activeSessionId = ensureSessionId();
+    const isVideo = taskType === "video";
+
+    // 1-1. 렌더 노드 결정
+    let imageNode: ImageNode = "3090";
+    let promptText = cleanPrompt;
+    if (isVideo) {
+      const st = await fetchImageNodeStatus();
+      if (st && !st["5090"].available) {
+        setMessages([
+          ...updatedMessages,
+          { role: "assistant", content: "⚠️ 영상은 5090 렌더팜에서만 만들 수 있는데 지금 B컴(5090)이 꺼져 있거나 응답이 없어. B컴을 켠 뒤 다시 요청해줘." },
+        ]);
+        setIsStreaming(false);
+        return;
+      }
+    } else if (forcedNode) {
+      imageNode = forcedNode;
+    } else {
+      const explicit = detectExplicitImageNode(cleanPrompt);
+      promptText = explicit.cleanPrompt || cleanPrompt;
+      if (explicit.node) {
+        imageNode = explicit.node;
+      } else {
+        const picked = pickImageNode(await fetchImageNodeStatus());
+        if (!picked) {
+          // 둘 다 켜져 있음 → 사용자에게 선택을 묻고 다음 답을 기다린다
+          pendingImageRef.current = { stage: "node", cleanPrompt: promptText };
+          setMessages([...updatedMessages, { role: "assistant", content: NODE_CHOICE_QUESTION }]);
+          setIsStreaming(false);
+          return;
+        }
+        imageNode = picked;
+      }
+    }
+
+    if (!isVideo && !promptText.trim()) {
+      setMessages([
+        ...updatedMessages,
+        { role: "assistant", content: "💡 어떤 이미지를 만들지 프롬프트를 함께 적어줘! (예: `/이미지! 사이버펑크 도시의 네온 야경`)" },
+      ]);
+      setIsStreaming(false);
+      return;
+    }
+
+    // 1-2. 3090이면 엔진 프리셋 + 추가 LoRA 결정 (프롬프트에 엔진이 적혀 있으면 묻지 않음)
+    let engineSel = forcedEngine;
+    if (!isVideo && imageNode === "3090" && !engineSel) {
+      const explicitPreset = detectExplicitPreset(promptText);
+      const installed = await fetchLoras();
+      if (explicitPreset) {
+        engineSel = { choice: { preset: explicitPreset, extra: [] }, installed };
+      } else {
+        const letters = buildLoraLetters(installed || []);
+        pendingImageRef.current = { stage: "engine", cleanPrompt: promptText, letters, installed };
+        setMessages([...updatedMessages, { role: "assistant", content: buildEngineQuestion(letters) }]);
+        setIsStreaming(false);
+        return;
+      }
+    }
 
     // 2. 미들웨어: 추상 워크플로우 모듈 배당 & 노드 구조 최적화 프롬프트 생성
-    const optimized = optimizePrompt(cleanPrompt, taskType);
-    const isVideo = taskType === "video";
-    const assignedWorkflowId = isVideo ? "5090-comfy-minimax" : "5090-comfy-flux";
-    const assignedWorkflowName = isVideo ? "5090-Comfy-MiniMax" : "5090-Comfy-Flux";
-    const assignedEngine = isVideo ? "minimax_h3" : "flux";
+    const optimized = optimizePrompt(promptText, taskType);
+    const is5090Image = !isVideo && imageNode === "5090";
+    const resolved =
+      !isVideo && !is5090Image && engineSel
+        ? resolveEngineRequest(engineSel.choice, optimized.visualPrompt, promptText, optimized.aspectRatio, engineSel.installed)
+        : null;
+    const engineName3090 = resolved ? engineLabel(resolved.engine) : "FLUX.2 klein 4B";
+    const assignedWorkflowId = isVideo ? "5090-comfy-minimax" : is5090Image ? "5090-h3-image" : "3090-comfy-klein";
+    const assignedWorkflowName = isVideo ? "5090-Comfy-MiniMax" : is5090Image ? "5090-H3-Image" : `3090-${engineName3090}`;
+    const assignedEngine = isVideo ? "minimax_h3" : is5090Image ? "minimax" : resolved?.engine || "klein4b";
+    const sendTask = resolved ? { ...optimized, visualPrompt: resolved.prompt, aspectRatio: resolved.aspectRatio } : optimized;
 
     // 3. 접수 알림 메시지 즉각 출력
     const statusMsgContent = isVideo
@@ -1169,10 +1267,16 @@ export default function ChatWorkspacePage() {
         `* **오디오 프롬프트**: \`${optimized.audioPrompt}\`\n` +
         `* **규격**: \`${optimized.resolution} (${optimized.aspectRatio}), 약 ${optimized.durationSec}초\`\n\n` +
         `⏳ *5090 텐서코어 렌더링 진행 중... (예상 소요시간: 약 85~95초)*`
-      : `🖼️ **[${assignedWorkflowName} 직통 모듈 가동]**\n자연어 프롬프트를 FLUX.1-dev 이미지 노드 구조에 최적화해서 \`${assignedWorkflowName}\`로 전송했어!\n\n` +
+      : is5090Image
+      ? `🖼️ **[${assignedWorkflowName} 직통 모듈 가동]**\n프롬프트를 MiniMax-H3 Image에 맞춰 5090 미디어 렌더팜으로 보냈어!\n\n` +
         `* **프롬프트**: \`${optimized.visualPrompt}\`\n` +
-        `* **비율**: \`${optimized.aspectRatio}\`\n\n` +
-        `⏳ *고화질 이미지 렌더링 진행 중... (약 15~25초)*`;
+        `* **규격**: \`${optimized.resolution} (${optimized.aspectRatio})\`\n\n` +
+        `⏳ *5090 렌더링 중... (약 10~20초)*`
+      : `🖼️ **[${assignedWorkflowName} 직통 모듈 가동]**\n프롬프트를 ${engineName3090}에 맞춰 3090 이미지 스튜디오로 보냈어!\n\n` +
+        (resolved ? `* **엔진·LoRA**: \`${resolved.summary}\`\n` : "") +
+        `* **프롬프트**: \`${sendTask.visualPrompt}\`\n` +
+        `* **비율**: \`${sendTask.aspectRatio}\`\n\n` +
+        `⏳ *3090 Ti 렌더링 중... (klein 약 5초 · SDXL 약 15~25초, 엔진이 바뀌면 +15초, 컨테이너가 꺼져 있으면 +10초)*`;
 
     const statusMsg: Message = { role: "assistant", content: statusMsgContent };
     setMessages([...updatedMessages, statusMsg]);
@@ -1189,7 +1293,9 @@ export default function ChatWorkspacePage() {
         body: JSON.stringify({
           workflowId: assignedWorkflowId,
           engine: assignedEngine,
-          task: optimized,
+          node: isVideo ? "5090" : imageNode,
+          task: sendTask,
+          ...(resolved ? { loras: resolved.loras, negativePrompt: resolved.negativePrompt } : {}),
         }),
       });
 
@@ -1209,12 +1315,22 @@ export default function ChatWorkspacePage() {
       const elapsed = typeof rawElapsed === "number" ? `${rawElapsed.toFixed(1)}초` : "완료";
       const promptId = innerData.prompt_id || "N/A";
       const latestFile = firstMedia?.filename || "";
-      const previewUrl = firstMedia?.preview_url || "";
+      const is3090 = resData.node === "3090";
+      // 3090 결과는 로컬 디스크(D:\comfy3090\output)를 스트리밍해서, 컨테이너를 꺼도 링크가 살아 있게 한다
+      const previewUrl =
+        is3090 && latestFile
+          ? `/api/artifacts/stream?path=${encodeURIComponent(
+              `${firstMedia?.subfolder || "image"}/${latestFile}`
+            )}&src=3090`
+          : firstMedia?.preview_url || "";
 
       // Z:\ SMB 마운트 여부와 무관하게 ComfyUI HTTP view URL로 즉시 아티팩트 생성·오픈
       if (previewUrl) {
         const directArtifact: Artifact = {
-          id: `media-direct-${promptId}-${latestFile || Date.now()}`,
+          // 3090은 /api/artifacts/media 목록과 같은 id를 써서 중복 카드가 생기지 않게 한다
+          id: is3090
+            ? `media-3090-${firstMedia?.subfolder || "image"}-${latestFile}`
+            : `media-direct-${promptId}-${latestFile || Date.now()}`,
           title: latestFile || `${assignedWorkflowName} Output`,
           type: isVideo ? "video" : "image",
           category: isVideo ? "video" : "image",
@@ -1224,9 +1340,10 @@ export default function ChatWorkspacePage() {
             filename: latestFile,
             comfyViewUrl: previewUrl,
             smbPath: firstMedia?.local_windows_path,
-            modelUsed: isVideo ? "MiniMax-H3" : "FLUX.1-dev",
+            modelUsed: isVideo ? "MiniMax-H3" : is3090 ? `${resolved?.summary || engineName3090} (3090 Ti)` : "MiniMax-H3 Image",
+            renderNode: is3090 ? "RTX 3090 Ti" : "RTX 5090",
             workflowModule: assignedWorkflowName,
-            prompt: optimized.visualPrompt,
+            prompt: sendTask.visualPrompt,
           },
         };
         setArtifacts((prev) => [directArtifact, ...prev.filter((a) => a.id !== directArtifact.id)]);
@@ -1289,7 +1406,7 @@ export default function ChatWorkspacePage() {
       );
       const errorMsg: Message = {
         role: "assistant",
-        content: `❌ **[렌더링 실패]** 5090-Comfy 처리 중 문제가 발생했어: ${err.message}\n(ComfyUI 상태나 네트워크 연결을 확인해 봐)`,
+        content: `❌ **[렌더링 실패]** ${isVideo || imageNode === "5090" ? "5090 렌더팜" : "3090 이미지 스튜디오"} 처리 중 문제가 발생했어: ${err.message}\n(ComfyUI 상태나 네트워크 연결을 확인해 봐)`,
       };
       setMessages([...updatedMessages, errorMsg]);
     }
@@ -1343,7 +1460,30 @@ export default function ChatWorkspacePage() {
       return;
     }
 
-    // [Fast-Path] 미디어 생성 트리거 (/영상, /이미지, 자연어) -> 5090 직통 렌더팜 바이패스
+    // [Fast-Path] /이미지! 보류 질문에 대한 답: 노드 선택("어디서?") 또는 3090 엔진·LoRA 선택
+    if (pendingImageRef.current) {
+      const pending = pendingImageRef.current;
+      pendingImageRef.current = null;
+      if (pending.stage === "node") {
+        const choice = parseNodeChoice(text);
+        if (choice) {
+          await handleDirectGeneration(text, pending.cleanPrompt, "image", choice);
+          return;
+        }
+      } else {
+        const engineChoice = parseEngineChoice(text, pending.letters);
+        if (engineChoice) {
+          await handleDirectGeneration(text, pending.cleanPrompt, "image", "3090", {
+            choice: engineChoice,
+            installed: pending.installed,
+          });
+          return;
+        }
+      }
+      // 선택 답이 아니면 보류 요청은 버리고 평소대로 처리
+    }
+
+    // [Fast-Path] 미디어 생성 트리거: /영상 -> 5090 고정, /이미지 -> 노드 지정/접속 상태로 선택
     const genTrigger = detectGenerationTrigger(text);
     if (genTrigger.isTrigger && genTrigger.type) {
       console.log(`[Fast-Path/Chat] 미디어 생성 직통 트리거 감지 (${genTrigger.type}): ${genTrigger.cleanPrompt}`);

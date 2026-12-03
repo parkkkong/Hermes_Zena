@@ -2,64 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import fs from "fs";
 import path from "path";
 import { Artifact, ArtifactCategory } from "@/types/workspace";
-
-const OUTPUT_DIRS = [
-  process.env.COMFY_OUTPUT_DIR || "Z:\\output",
-  "\\\\192.168.0.26\\comfy\\output",
-];
-
-let cachedRootDir: string | null = null;
-let lastCheckTime = 0;
-const CHECK_INTERVAL_MS = 20000; // 20초 동안 확인 결과 캐시 재사용
-
-async function checkDirAccessible(dirPath: string, timeoutMs = 300): Promise<boolean> {
-  return new Promise((resolve) => {
-    let finished = false;
-    const timer = setTimeout(() => {
-      if (!finished) {
-        finished = true;
-        resolve(false);
-      }
-    }, timeoutMs);
-
-    fs.promises.access(dirPath, fs.constants.R_OK)
-      .then(() => {
-        if (!finished) {
-          finished = true;
-          clearTimeout(timer);
-          resolve(true);
-        }
-      })
-      .catch(() => {
-        if (!finished) {
-          finished = true;
-          clearTimeout(timer);
-          resolve(false);
-        }
-      });
-  });
-}
-
-async function getValidRootDir(): Promise<string | null> {
-  const now = Date.now();
-  // 20초 이내면 이전 검사 결과 즉각 반환 (0ms 블로킹 방지)
-  if (now - lastCheckTime < CHECK_INTERVAL_MS) {
-    return cachedRootDir;
-  }
-
-  for (const dir of OUTPUT_DIRS) {
-    const ok = await checkDirAccessible(dir, 300);
-    if (ok) {
-      cachedRootDir = dir;
-      lastCheckTime = Date.now();
-      return dir;
-    }
-  }
-
-  cachedRootDir = null;
-  lastCheckTime = Date.now();
-  return null;
-}
+import { MEDIA_SOURCES, MediaSource, guessModelUsed, resolveSourceRoot, streamUrl } from "@/server/mediaSources";
 
 const EXT_MAP: Record<string, { type: "video" | "image" | "audio"; category: ArtifactCategory }> = {
   ".mp4": { type: "video", category: "video" },
@@ -81,81 +24,90 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function scanSource(source: MediaSource, rootDir: string): Artifact[] {
+  const results: Artifact[] = [];
+  for (const sub of ["video", "image", "audio"]) {
+    const folderPath = path.join(rootDir, sub);
+    if (!fs.existsSync(folderPath)) continue;
+
+    for (const entry of fs.readdirSync(folderPath, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      const mapping = EXT_MAP[ext];
+      if (!mapping) continue;
+
+      const fullPath = path.join(folderPath, entry.name);
+      try {
+        const stat = fs.statSync(fullPath);
+        const relPath = `${sub}/${entry.name}`;
+        const is5090 = source.id === "5090";
+        results.push({
+          // 5090은 기존 id 형식 유지 (Fast-Path 폴백 아티팩트와 id가 맞아야 중복이 안 생김)
+          id: is5090 ? `media-${sub}-${entry.name}` : `media-${source.id}-${sub}-${entry.name}`,
+          title: entry.name,
+          type: mapping.type,
+          category: mapping.category,
+          language: ext.replace(".", ""),
+          content: streamUrl(source.id, relPath),
+          createdAt: stat.mtime.toISOString(),
+          metadata: {
+            filename: entry.name,
+            size: formatBytes(stat.size),
+            smbPath: fullPath,
+            modelUsed: guessModelUsed(source.id, entry.name, mapping.type),
+            renderNode: source.label,
+            resolution: is5090
+              ? mapping.type === "video" ? "1080p (25fps)" : mapping.type === "image" ? "2K / 1080p" : undefined
+              : mapping.type === "image" ? "~1 MP" : undefined,
+            mtimeMs: stat.mtimeMs,
+          },
+        });
+      } catch {
+        // Skip inaccessible file
+      }
+    }
+  }
+  return results;
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const rootDir = await getValidRootDir();
-  if (!rootDir) {
+  const roots = await Promise.all(MEDIA_SOURCES.map(async (s) => ({ source: s, root: await resolveSourceRoot(s) })));
+  const online = roots.filter((r): r is { source: MediaSource; root: string } => r.root !== null);
+
+  if (online.length === 0) {
     return res.status(200).json({
       available: false,
-      message: "ComfyUI output storage (Z:\\output) is not mounted or offline.",
+      message: "ComfyUI output storage (Z:\\output, D:\\comfy3090\\output) is not mounted or offline.",
       artifacts: [],
     });
   }
 
   try {
-    const subfolders = ["video", "image", "audio"];
     const results: Artifact[] = [];
-
-    for (const sub of subfolders) {
-      const folderPath = path.join(rootDir, sub);
-      if (!fs.existsSync(folderPath)) continue;
-
-      const entries = fs.readdirSync(folderPath, { withFileTypes: true });
-      for (const entry of entries) {
-        if (!entry.isFile()) continue;
-
-        const ext = path.extname(entry.name).toLowerCase();
-        const mapping = EXT_MAP[ext];
-        if (!mapping) continue;
-
-        const fullPath = path.join(folderPath, entry.name);
-        try {
-          const stat = fs.statSync(fullPath);
-          const relPath = `${sub}/${entry.name}`;
-          const isH3 = entry.name.toLowerCase().startsWith("h3");
-          const modelUsed = isH3
-            ? mapping.type === "video"
-              ? "MiniMax-H3 FL2VA"
-              : "MiniMax-H3 Image"
-            : "ComfyUI Render";
-
-          results.push({
-            id: `media-${sub}-${entry.name}`,
-            title: entry.name,
-            type: mapping.type,
-            category: mapping.category,
-            language: ext.replace(".", ""),
-            content: `/api/artifacts/stream?path=${encodeURIComponent(relPath)}`,
-            createdAt: stat.mtime.toISOString(),
-            metadata: {
-              filename: entry.name,
-              size: formatBytes(stat.size),
-              smbPath: fullPath,
-              modelUsed,
-              resolution: mapping.type === "video" ? "1080p (25fps)" : mapping.type === "image" ? "2K / 1080p" : undefined,
-              mtimeMs: stat.mtimeMs,
-            },
-          });
-        } catch {
-          // Skip inaccessible file
-        }
+    for (const { source, root } of online) {
+      try {
+        results.push(...scanSource(source, root));
+      } catch (err) {
+        console.warn(`[Artifacts/Media] ${source.label} scan failed:`, err);
       }
     }
 
-    // Sort by mtime descending (most recent first)
+    // Sort by mtime descending (most recent first), across all render nodes
     results.sort((a, b) => (b.metadata?.mtimeMs || 0) - (a.metadata?.mtimeMs || 0));
 
     return res.status(200).json({
       available: true,
-      rootDir,
+      rootDir: online[0].root,
+      sources: roots.map((r) => ({ id: r.source.id, label: r.source.label, rootDir: r.root, online: r.root !== null })),
       count: results.length,
       artifacts: results,
     });
   } catch (err: any) {
-    console.error("[Artifacts/Media] Error scanning output directory:", err);
+    console.error("[Artifacts/Media] Error scanning output directories:", err);
     return res.status(500).json({
       available: false,
       error: err.message,
@@ -163,4 +115,3 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
   }
 }
-

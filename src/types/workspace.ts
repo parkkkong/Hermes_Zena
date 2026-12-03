@@ -441,8 +441,14 @@ export type KpopMemberSpec = {
   name: string;
   /** 고정 외형·헤어·의상 영문 묘사 */
   appearance: string;
-  /** 멤버 개별 참조 이미지 (B-Node output/image) */
+  /** 멤버 4-View 턴어라운드 참조 이미지 (B-Node output/image) */
   imageFilename?: string;
+  /** 턴어라운드에서 생성한 흰 배경 체스트샷 (1~2인 샷의 얼굴 참조) */
+  chestFilename?: string;
+  /** 체스트샷 + 턴어라운드를 가로로 배치한 5-View (Critic·검수용) */
+  fiveViewFilename?: string;
+  /** 완성된 참조에 실제로 그려진 머리·겉옷을 비전 모델이 요약한 짧은 식별 단서 (키프레임 참조 문장에 붙인다) */
+  signature?: string;
 };
 
 export type KpopCharacterSheetSpec = {
@@ -480,6 +486,33 @@ export type KpopShotSpec = {
   /** 이 샷 화면에 보이는 멤버 이름 (키프레임 참조 이미지 선택) */
   memberNames?: string[];
   visibleMembers?: number;
+  /** 큐시트: mvBible.locations 의 id (같은 장소면 모든 샷에 같은 장소 묘사를 쓴다) */
+  locationId?: string;
+  /** 큐시트: 화면 속 멤버의 왼쪽→오른쪽 순서 (memberNames와 같은 집합) */
+  positions?: string[];
+  /** 큐시트: 0초(첫 프레임) 자세·시선 영문 묘사 */
+  startPose?: string;
+  /** 큐시트: 샷 안 시각(초)별 동작·카메라. 첫 큐는 0초 */
+  cues?: KpopCue[];
+};
+
+/** 큐시트 한 칸: 샷 기준 atSec 부터 다음 큐까지 */
+export type KpopCue = {
+  atSec: number;
+  /** 멤버 이름으로 쓴 영문 동작 */
+  action: string;
+  /** 카메라 동작 + 폭 + 속도 (영문). 비우면 이전 큐의 카메라를 이어 간다 */
+  camera?: string;
+};
+
+/** MV 전체에 고정하는 시각 규칙 (캐릭터 시트와 함께 통일성의 기준) */
+export type KpopMvBible = {
+  /** 색 팔레트 (영문, 모든 키프레임에 같은 문장) */
+  palette: string;
+  /** 조명 방식 (영문, 모든 키프레임에 같은 문장) */
+  lighting: string;
+  /** 곡 섹션별 장소. 같은 id 를 쓰는 샷은 장소 묘사가 글자 그대로 같다 */
+  locations: Array<{ id: string; sections: string[]; description: string }>;
 };
 
 export type KpopShotArtifact = {
@@ -508,6 +541,10 @@ export type KpopMetaPipelineState = {
   dryRun: boolean;
   musicTrack?: KpopMusicTrack;
   characterSheet?: KpopCharacterSheetSpec;
+  /** MV 바이블 (팔레트·조명·섹션별 장소) */
+  mvBible?: KpopMvBible;
+  /** 사람이 검토하는 큐시트 문서 경로 (data/meta_runs/<runId>_cuesheet.md) */
+  cueSheetPath?: string;
   shots: KpopShotSpec[];
   artifacts: KpopShotArtifact[];
   finalVideo?: {

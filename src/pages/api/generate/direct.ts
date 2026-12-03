@@ -19,21 +19,25 @@ type DirectGenerateRequest = {
     type: "video" | "image";
     visualPrompt: string;
     audioPrompt?: string;
-    aspectRatio?: "16:9" | "9:16" | "1:1";
+    aspectRatio?: string;
     resolution?: "1080p" | "2K" | "4K";
     durationSec?: number;
     rawPrompt?: string;
     seed?: number;
     engine?: string;
   };
+  // 3090 /이미지! 엔진·LoRA 선택 결과 (engine: klein4b | dev | sdxl | illustrious)
+  loras?: string;
+  negativePrompt?: string;
   type?: "video" | "image";
   visualPrompt?: string;
   audioPrompt?: string;
   prompt?: string;
-  aspectRatio?: "16:9" | "9:16" | "1:1";
+  aspectRatio?: string;
   resolution?: "1080p" | "2K" | "4K";
   durationSec?: number;
   seed?: number;
+  node?: "3090" | "5090";
 };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -49,13 +53,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const body: DirectGenerateRequest = req.body;
     const taskType = (body.task?.type || body.type || "video").toLowerCase();
+    // /영상 -> 항상 B-Node RTX 5090.
+    // /이미지 -> body.node(클라이언트가 접속 상태로 고른 노드)를 따르고, 없으면 엔진으로 추론(기본 3090).
+    const FIVE090_IMAGE_ENGINES = ["minimax", "h3", "minimax_h3", "flux", "flux5090"];
+    let engine = (body.engine || body.task?.engine || "").toLowerCase();
+    let node: "3090" | "5090" = "5090";
+    if (taskType === "image") {
+      node = body.node === "5090" || body.node === "3090"
+        ? body.node
+        : FIVE090_IMAGE_ENGINES.includes(engine) ? "5090" : "3090";
+      if (node === "5090" && !FIVE090_IMAGE_ENGINES.includes(engine)) engine = "minimax"; // 5090 이미지는 H3
+      if (node === "3090" && FIVE090_IMAGE_ENGINES.includes(engine)) engine = "klein4b";
+      if (!engine) engine = "klein4b";
+    } else if (!engine) {
+      engine = "minimax_h3";
+    }
+    const isImage3090 = taskType === "image" && node === "3090";
+    const runnerTask = isImage3090 ? "image3090" : taskType;
     const workflowId =
       body.workflowId ||
-      (taskType === "image" ? "5090-comfy-flux" : "5090-comfy-minimax");
-    const engine =
-      body.engine ||
-      body.task?.engine ||
-      (taskType === "image" ? "flux" : "minimax_h3");
+      (isImage3090 ? "3090-comfy-klein" : taskType === "image" ? "5090-h3-image" : "5090-comfy-minimax");
 
     // 파라미터 매핑
     const visualPrompt = body.task?.visualPrompt || body.visualPrompt || body.prompt || "";
@@ -79,7 +96,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       turbo_mode: true,
       seed: seed,
       engine: engine,
+      // 3090 러너용 모델 선택 (klein4b 기본, "dev"면 FLUX.1 dev; sdxl/illustrious는 engine으로 분기)
+      model: engine === "dev" || engine === "flux1dev" ? "dev" : "klein4b",
     };
+    if (isImage3090) {
+      if (body.loras) runnerParams.loras = String(body.loras);
+      if (body.negativePrompt) runnerParams.negative_prompt = String(body.negativePrompt);
+    }
 
     // 파이썬 및 direct_runner.py 경로 확인
     const pythonPath = "D:\\GitHub\\zenos_b_setting\\.venv\\Scripts\\python.exe";
@@ -92,7 +115,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(500).json({ error: `Runner script not found at ${runnerScript}` });
     }
 
-    console.log(`[Fast-Path API] 5090 B-Node ${taskType.toUpperCase()} 생성 실행 시작...`);
+    console.log(`[Fast-Path API] ${node} ${taskType.toUpperCase()} 생성 실행 시작 (runner=${runnerTask}, engine=${engine})...`);
     console.log(`[Fast-Path API] Prompt: ${visualPrompt.slice(0, 100)}...`);
 
     const jsonArg = JSON.stringify(runnerParams);
@@ -101,7 +124,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const result = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
       execFile(
         pythonPath,
-        [runnerScript, taskType, jsonArg],
+        [runnerScript, runnerTask, jsonArg],
         {
           maxBuffer: 20 * 1024 * 1024,
           timeout: 240000,
@@ -161,6 +184,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       taskType,
       workflowId,
       engine,
+      node,
       data: parsed,
     });
   } catch (error: any) {
