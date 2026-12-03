@@ -23,6 +23,9 @@ import { InspectorPanel } from "./pixel/InspectorPanel";
 import { WorkspaceBuilderModal } from "./WorkspaceBuilderModal";
 import { OfficeBgSvg, OfficeThemeKey } from "./pixel/OfficeBackgrounds";
 
+/** MV Stage 3 이미지 노드·엔진 선택 */
+type MvImageEngine = "hybrid" | "3090-klein" | "3090-dev" | "5090-h3";
+
 type Props = {
   category: WorkspaceCategory;
   onChangeCategory: (category: WorkspaceCategory) => void;
@@ -98,6 +101,9 @@ export const WorkspaceContainer = ({
   const [mvShotCount, setMvShotCount] = useState(2);
   const [mvReuseTitle, setMvReuseTitle] = useState("NEON ROOFTOP");
   const [mvDryRun, setMvDryRun] = useState(false);
+  // Stage 3 이미지 노드·엔진 (영상은 항상 5090). 기본 hybrid: 턴어라운드는 3090 klein, 체스트샷·키프레임은 5090 H3
+  // (2026-12-03 비교: klein 체스트샷·4인 키프레임은 품질이 크게 떨어짐)
+  const [mvImageEngine, setMvImageEngine] = useState<MvImageEngine>("hybrid");
 
   // 선택된 에이전트 상태
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
@@ -314,6 +320,8 @@ export const WorkspaceContainer = ({
                   aspectRatio: "16:9",
                   reuseSunoTitle: mvReuseTitle.trim() || undefined,
                   dryRun: mvDryRun,
+                  imageNode: mvImageEngine === "5090-h3" ? "5090" : mvImageEngine === "hybrid" ? "hybrid" : "3090",
+                  imageModel: mvImageEngine === "3090-dev" ? "dev" : "klein4b",
                 },
               }
             : {}),
@@ -418,6 +426,7 @@ export const WorkspaceContainer = ({
     mvShotCount,
     mvReuseTitle,
     mvDryRun,
+    mvImageEngine,
   ]);
 
   const commandPlaceholder =
@@ -606,6 +615,20 @@ export const WorkspaceContainer = ({
                       {n}
                     </option>
                   ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-[4px]" title="Stage 3 캐릭터·키프레임 이미지를 그릴 노드와 엔진. 영상(I2V)은 항상 5090">
+                <span>이미지</span>
+                <select
+                  value={mvImageEngine}
+                  disabled={runStatus === "running"}
+                  onChange={(e) => setMvImageEngine(e.target.value as MvImageEngine)}
+                  className="h-[28px] px-[4px] rounded-[6px] bg-[#1a1a28] border border-white/10 text-white disabled:opacity-60"
+                >
+                  <option value="hybrid">하이브리드 · 3090 턴어라운드 + 5090 H3</option>
+                  <option value="3090-klein">3090 · klein</option>
+                  <option value="3090-dev">3090 · FLUX.1 dev</option>
+                  <option value="5090-h3">5090 · H3</option>
                 </select>
               </label>
               <input

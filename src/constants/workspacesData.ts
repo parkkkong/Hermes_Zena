@@ -660,7 +660,7 @@ export const WORKSPACES_CONFIG: Record<WorkspaceCategory, WorkspaceConfig> = {
     workflow_nodes: [
       { id: "wf_v1", label: "Stage 1 · Suno 음원·비트", agent_id: "mv_suno", status: "idle", description: "작사/재사용, 정렬, BGM 컷" },
       { id: "wf_v2", label: "Stage 2 · 스토리보드", agent_id: "mv_director", status: "idle", description: "멤버·샷 리스트" },
-      { id: "wf_v3", label: "Stage 3 · 멤버 참조·시트", agent_id: "mv_flux", status: "idle", description: "FLUX 3:4 참조 + 시트" },
+      { id: "wf_v3", label: "Stage 3 · 멤버 참조·시트", agent_id: "mv_flux", status: "idle", description: "FLUX 4-View 턴어라운드 + 시트" },
       { id: "wf_v4", label: "Stage 3·4 · 키프레임·I2V", agent_id: "mv_minimax", status: "idle", description: "H3 Image + H3 I2V" },
       { id: "wf_v5", label: "Stage 4 · 비전 검수", agent_id: "mv_critic", status: "idle", description: "5프레임 + 시트 대조" },
       { id: "wf_v6", label: "Stage 5 · 최종 편집", agent_id: "mv_editor", status: "idle", description: "concat + BGM" },

@@ -441,8 +441,12 @@ export type KpopMemberSpec = {
   name: string;
   /** 고정 외형·헤어·의상 영문 묘사 */
   appearance: string;
-  /** 멤버 개별 참조 이미지 (B-Node output/image) */
+  /** 멤버 4-View 턴어라운드 참조 이미지 (B-Node output/image) */
   imageFilename?: string;
+  /** 턴어라운드에서 생성한 흰 배경 체스트샷 (1~2인 샷의 얼굴 참조) */
+  chestFilename?: string;
+  /** 체스트샷 + 턴어라운드를 가로로 배치한 5-View (Critic·검수용) */
+  fiveViewFilename?: string;
 };
 
 export type KpopCharacterSheetSpec = {
