@@ -441,6 +441,8 @@ export type KpopMemberSpec = {
   name: string;
   /** 고정 외형·헤어·의상 영문 묘사 */
   appearance: string;
+  /** SDXL + K-POP LoRA로 뽑은 멤버 히어로 전신 단컷 (3090 sdxl_klein 모드) */
+  heroFilename?: string;
   /** 멤버 4-View 턴어라운드 참조 이미지 (B-Node output/image) */
   imageFilename?: string;
   /** 턴어라운드에서 생성한 흰 배경 체스트샷 (1~2인 샷의 얼굴 참조) */

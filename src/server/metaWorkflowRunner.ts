@@ -77,8 +77,13 @@ export type KpopMetaPipelineParams = {
    * "5090": 전부 5090 (FLUX.1 dev 턴어라운드 + MiniMax-H3 Image).
    */
   imageNode?: "hybrid" | "3090" | "5090";
-  /** 3090 턴어라운드 엔진: FLUX.2 klein 4B(기본) | FLUX.1 dev. 체스트샷·키프레임은 klein 다중 참조 편집 */
-  imageModel?: "klein4b" | "dev";
+  /** 3090 턴어라운드 엔진: FLUX.2 klein 4B(기본) | FLUX.1 dev | SDXL 히어로→klein 4-View 분업 */
+  imageModel?: "klein4b" | "dev" | "sdxl_klein";
+  /**
+   * true면 Stage 3(멤버 히어로·4-View·체스트샷·마스터 시트·식별 단서)까지만 돌리고
+   * 샷 키프레임 및 영상 렌더 없이 끝낸다 (3090 Ti 단독 시트 튜닝용).
+   */
+  stopAfterCharacterSheet?: boolean;
   /**
    * true면 Stage 3(캐릭터 시트·샷 키프레임)까지만 돌리고 영상 렌더(Stage 4·5) 없이 끝낸다.
    * 영상 1클립이 ~100초라, 시트·키프레임 단계를 반복 최적화할 때 쓴다.
@@ -867,7 +872,10 @@ function writeCueSheet(state: KpopMetaPipelineState): string | undefined {
       ``,
       `## 멤버 (캐릭터 시트 고정)`,
       ...(state.characterSheet?.members || []).map(
-        (m) => `- **${m.name}**: ${m.appearance}${m.fiveViewFilename ? ` — 5-View \`${m.fiveViewFilename}\`` : ""}`
+        (m) =>
+          `- **${m.name}**: ${m.appearance}${m.heroFilename ? ` — 히어로 \`${m.heroFilename}\`` : ""}${
+            m.fiveViewFilename ? ` — 5-View \`${m.fiveViewFilename}\`` : ""
+          }`
       ),
       ``,
       `## 샷 타임라인`,
@@ -960,6 +968,55 @@ function buildMemberReferencePrompt(member: KpopMemberSpec): string {
 /** 턴어라운드 레이아웃이 안정적으로 4칸으로 나오는 검증 시드 (character_sheet 템플릿 기본값) */
 const MEMBER_TURNAROUND_SEED = 795726;
 
+/** 3090 2단계 분업(sdxl_klein): SDXL + K-POP LoRA 히어로 전신 단컷 설정 */
+const SDXL_KPOP_HERO_LORAS =
+  "sdxl/angelface-xl:0.55, sdxl/kpop-aesthetics-xl:0.45, sdxl/korean-instagram-xl:0.4, sdxl/hands-xl:0.5, sdxl/add-detail-xl:0.5";
+const SDXL_KPOP_BASE_NEGATIVE =
+  "old, mature, 30s, wrinkles, heavy dated makeup, 2000s fashion, blurry, low quality, worst quality, deformed hands, extra limbs, cropped head, cut off feet, colored background, props, text, watermark, cgi, 3d render, plastic skin";
+const SDXL_HERO_BASE_SEED = 20261203;
+
+/**
+ * 3090 sdxl_klein 1단계: 멤버 1명의 전신 히어로 단컷(9:16)용 SDXL 프롬프트/네거티브 조립.
+ * K-beauty LoRA의 흑발 편향 때문에 비흑발 멤버에는 흑발 차단 네거티브를 자동 추가한다.
+ */
+function buildSdxlHeroPrompt(member: KpopMemberSpec): { prompt: string; negativePrompt: string } {
+  const app = member.appearance.replace(/[.\s]+$/, "");
+  const hasNonBlackHair =
+    /\b(silver|platinum|blonde|blond|ash|white|pink|rose|red|crimson|burgundy|blue|cyan|teal|green|emerald|mint|purple|lilac|violet|lavender|orange|amber|ginger|copper|peach)\b/i.test(
+      app
+    );
+  const hasBlackHair = /\b(jet[- ]?black|black hair|raven[- ]?black)\b/i.test(app);
+  const negativePrompt =
+    hasNonBlackHair && !hasBlackHair
+      ? `black hair, dark hair, brown hair, brunette, ${SDXL_KPOP_BASE_NEGATIVE}`
+      : SDXL_KPOP_BASE_NEGATIVE;
+  const prompt = [
+    "kpop, kpopsdxl, perfect hands, full body studio fashion photo of 1girl, young Korean female K-pop idol in her early 20s,",
+    "trendy 5th-gen girl group visual, clean porcelain glass skin, clean natural K-beauty makeup, glossy lips,",
+    `${app},`,
+    "standing full body head to shoes facing camera on pure seamless white studio background, crisp cool-neutral studio lighting, 85mm editorial photography",
+  ].join(" ");
+  return { prompt, negativePrompt };
+}
+
+/** 3090 sdxl_klein 2단계(4-View): SDXL 히어로 단컷 1장을 정면·측면·후면·3/4 턴어라운드로 전개 */
+const MEMBER_TURNAROUND_FROM_HERO_PROMPT = [
+  "image 1 shows a young Korean female K-pop idol in her full stage outfit.",
+  "Create a clean quad-view character turnaround reference sheet of this exact same woman on a seamless pure white studio background,",
+  "four full-body views side by side from head to boots with two separate legs clearly visible in every view:",
+  "1. full body front view, 2. full body 90-degree side profile view, 3. full body back view from behind showing the back of her hair and the back of her jacket and pants, 4. full body three-quarter pose view.",
+  "Keep her exact youthful Korean idol face, K-beauty makeup, exact hair color and hairstyle, and exact complete outfit including her outer jacket and boots strictly identical to image 1 across all four views.",
+  "Crisp cool-neutral studio lighting, 50mm lens, editorial studio photography.",
+].join(" ");
+
+/** 3090 sdxl_klein 2단계(체스트샷): SDXL 히어로 단컷 1장에서 9:16 흉상 포트레이트 생성 */
+const MEMBER_CHEST_FROM_HERO_PROMPT = [
+  "image 1 shows a young Korean female K-pop idol.",
+  "Create a single chest-up studio portrait photograph of this exact same woman, alone in the frame, facing the camera, head and shoulders centered.",
+  "Keep her exact youthful Korean idol face, eyes, nose, lips, clean glass skin, soft K-beauty makeup, exact hair color and hairstyle, and the exact top of her jacket from image 1.",
+  "Clean pure white seamless studio background, diffused cool-neutral studio light, 85mm portrait lens.",
+].join(" ");
+
 /**
  * 턴어라운드 1장을 참조로 그 멤버의 흰 배경 체스트샷을 만드는 H3 Image 프롬프트.
  * 외형 설명은 넣지 않는다: 넣으면 텍스트가 턴어라운드보다 우선해 이너웨어 등이 바뀐다 (2026-12-02 비교 B).
@@ -992,25 +1049,29 @@ function orderMembersByScene(members: KpopMemberSpec[], scene: string): KpopMemb
     .map((x) => x.m);
 }
 
-/** 샷 키프레임의 참조 이미지 목록과 체스트샷 사용 여부 */
-function selectKeyframeReferences(members: KpopMemberSpec[]): { refs: string[]; withChest: boolean } {
+/** 샷 키프레임의 참조 이미지 목록과 체스트샷·히어로 사용 여부 */
+function selectKeyframeReferences(
+  members: KpopMemberSpec[],
+  preferHero = false
+): { refs: string[]; withChest: boolean; usedHero: boolean } {
+  const usedHero = preferHero && members.every((m) => Boolean(m.heroFilename));
+  const bodyRef = (m: KpopMemberSpec) => (usedHero ? (m.heroFilename as string) : (m.imageFilename as string));
   const withChest = members.length <= CHEST_REF_MAX_MEMBERS && members.every((m) => m.chestFilename);
-  const refs = withChest
-    ? members.flatMap((m) => [m.chestFilename as string, m.imageFilename as string])
-    : members.map((m) => m.imageFilename as string);
-  return { refs, withChest };
+  const refs = withChest ? members.flatMap((m) => [m.chestFilename as string, bodyRef(m)]) : members.map(bodyRef);
+  return { refs, withChest, usedHero };
 }
 
 /**
- * 멤버 참조 이미지를 입력하는 MiniMax-H3-Image 키프레임 프롬프트.
+ * 멤버 참조 이미지를 입력하는 MiniMax-H3-Image / klein 키프레임 프롬프트.
  * <Picture N>은 selectKeyframeReferences 의 refs 순서를 가리킨다.
- * withChest: 멤버마다 [체스트샷, 턴어라운드] 2장. 아니면 턴어라운드 1장.
+ * withChest: 멤버마다 [체스트샷, 전신참조] 2장. 아니면 전신참조 1장.
  */
 function buildReferenceKeyframePrompt(
   shot: KpopShotSpec,
   members: KpopMemberSpec[],
   extraPrompt?: string,
-  withChest = false
+  withChest = false,
+  usedHero = false
 ): string {
   const count = members.length;
   const scene = `${shot.shotSize ? `${shot.shotSize} shot. ` : ""}${shot.keyframePrompt.trim()}`;
@@ -1018,10 +1079,11 @@ function buildReferenceKeyframePrompt(
     "The pictures are identity references: take the pose, camera angle, framing and background from the scene description.";
 
   if (withChest) {
+    const bodyLabel = usedHero ? "full-body reference photo" : "full-body turnaround sheet";
     const pictures = members
       .map(
         (m, i) =>
-          `<Picture ${2 * i + 1}> is a close-up portrait of ${m.name}${m.signature ? ` (${m.signature})` : ""} and <Picture ${2 * i + 2}> is ${m.name}'s full-body turnaround sheet.`
+          `<Picture ${2 * i + 1}> is a close-up portrait of ${m.name}${m.signature ? ` (${m.signature})` : ""} and <Picture ${2 * i + 2}> is ${m.name}'s ${bodyLabel}.`
       )
       .join(" ");
     const subject =
@@ -1164,6 +1226,7 @@ async function loadCachedMusicTrack(opts: {
   sunoClipId?: string;
   title?: string;
   shotCount: number;
+  skipBNodeAudioCheck?: boolean;
 }): Promise<{ track: KpopMusicTrack; fromRunId: string } | null> {
   const clip = opts.sunoClipId?.trim();
   const title = opts.title?.trim().toLowerCase();
@@ -1174,6 +1237,7 @@ async function loadCachedMusicTrack(opts: {
     .map((f) => ({ f, t: fs.statSync(path.join(META_RUNS_DIR, f)).mtimeMs }))
     .sort((a, b) => b.t - a.t)
     .slice(0, 60);
+  let fallbackCandidate: { track: KpopMusicTrack; fromRunId: string } | null = null;
   for (const { f } of files) {
     let run: Partial<KpopMetaPipelineState>;
     try {
@@ -1183,18 +1247,34 @@ async function loadCachedMusicTrack(opts: {
     }
     const t = run.musicTrack;
     if (run.dryRun || !t || t.provider !== "suno" || !t.audioFilename) continue;
-    if ((t.shotTimings?.length ?? 0) !== opts.shotCount) continue;
     const matches = clip ? t.sunoClipId === clip : t.title?.trim().toLowerCase() === title;
     if (!matches) continue;
     const safe = sanitizeMediaFilename(t.audioFilename);
     if (!safe) continue;
+    if ((t.shotTimings?.length ?? 0) !== opts.shotCount) {
+      if (opts.skipBNodeAudioCheck && !fallbackCandidate) {
+        const expandedTimings = computeShotTimings({
+          shotCount: opts.shotCount,
+          shotDurationSec: 5,
+          songStartSec: t.songStartSec ?? 0,
+          words: [],
+          lyrics: t.lyrics,
+        });
+        fallbackCandidate = {
+          track: { ...t, durationSec: opts.shotCount * 5, shotTimings: expandedTimings },
+          fromRunId: run.runId || f,
+        };
+      }
+      continue;
+    }
+    if (opts.skipBNodeAudioCheck) return { track: { ...t }, fromRunId: run.runId || f };
     const check = await execSshText(
       `for D in /mnt/archive/comfyui/output/audio /opt/comfyui/output/audio; do [ -s "$D/${safe}" ] && echo FOUND && exit 0; done; echo MISSING`,
       15000
     );
     if (check.ok && check.stdout.includes("FOUND")) return { track: { ...t }, fromRunId: run.runId || f };
   }
-  return null;
+  return fallbackCandidate;
 }
 
 /**
@@ -1645,14 +1725,20 @@ export async function runKpopMvMetaPipeline(
   // Stage 3 이미지 노드 (기본 hybrid: 턴어라운드는 3090, 체스트샷·키프레임은 5090 H3)
   const imageNode: "hybrid" | "3090" | "5090" =
     params.imageNode === "5090" ? "5090" : params.imageNode === "3090" ? "3090" : "hybrid";
-  const imageModel: "klein4b" | "dev" = params.imageModel === "dev" ? "dev" : "klein4b";
+  const imageModel: "klein4b" | "dev" | "sdxl_klein" =
+    params.imageModel === "dev" ? "dev" : params.imageModel === "sdxl_klein" ? "sdxl_klein" : "klein4b";
   /** 턴어라운드를 3090에서 그리는가 (hybrid·3090) */
   const turnaroundOn3090 = imageNode !== "5090";
   /** 체스트샷·5-View·시트·키프레임까지 3090에서 처리하는가 (3090 전용 모드) */
   const on3090 = imageNode === "3090";
+  /** 3090 단독 실행으로 5090 B-Node 전환·복사가 필요 없는 경우 */
+  const skip5090 = on3090 && Boolean(params.stopAfterCharacterSheet || params.stopAfterKeyframes);
   /** 체스트샷 이후 산출물이 있는 노드 */
   const sheetNode: "3090" | "5090" = on3090 ? "3090" : "5090";
   const imagePreviewUrl = (filename: string) => buildComfyImagePreviewUrl(filename, "image", sheetNode);
+
+  const imageModelLabel =
+    imageModel === "sdxl_klein" ? "SDXL+K-POP LoRA→klein" : imageModel === "dev" ? "FLUX.1 dev" : "FLUX.2 klein 4B";
 
   const state: KpopMetaPipelineState = {
     runId,
@@ -1680,9 +1766,9 @@ export async function runKpopMvMetaPipeline(
     2: "디렉터 스토리보드 & 5초 샷 리스트 설계",
     3:
       imageNode === "3090"
-        ? `3090 멤버 4-View 턴어라운드(${imageModel === "dev" ? "FLUX.1 dev" : "FLUX.2 klein"}) & 참조 키프레임(klein 편집) 생성`
+        ? `3090 멤버 4-View 턴어라운드(${imageModelLabel}) & 참조 키프레임(klein 편집) 생성`
         : imageNode === "hybrid"
-          ? `3090 턴어라운드(${imageModel === "dev" ? "FLUX.1 dev" : "FLUX.2 klein"}) + 5090 체스트샷·참조 키프레임(H3 Image) 생성`
+          ? `3090 턴어라운드(${imageModelLabel}) + 5090 체스트샷·참조 키프레임(H3 Image) 생성`
           : "5090-Comfy 멤버 4-View 턴어라운드(Flux) & 참조 키프레임(H3 Image) 순차 생성",
     4: "5090-Comfy-MiniMax I2V & 비전 Critic 검수 루프",
     5: "최종 BGM 합성 MV 완성 (concat_videos)",
@@ -1984,6 +2070,7 @@ export async function runKpopMvMetaPipeline(
             sunoClipId: params.sunoClipId,
             title: params.reuseSunoTitle,
             shotCount,
+            skipBNodeAudioCheck: Boolean(params.stopAfterCharacterSheet || params.stopAfterKeyframes),
           })
         : null;
     if (!dryRun && params.cacheStage1 && !cached) {
@@ -2237,7 +2324,7 @@ export async function runKpopMvMetaPipeline(
         ``,
         `규칙:`,
         `1. 모든 name, appearance, keyframePrompt, visualPrompt, audioPrompt, musicPrompt, visualStyle은 영문으로 작성하세요.`,
-        `2. characterSheet.members에 멤버별 고정 외형을 정하세요. appearance에는 얼굴 인상, 헤어 색·스타일, 상의, 하의, 신발을 구체적으로 쓰고, 의상은 어깨부터 허리까지 덮는 무대 상의나 재킷과 긴 바지 또는 하이웨이스트 하의로 구성하세요. 멤버끼리 헤어 색이 서로 뚜렷이 달라야 합니다. 재킷(겉옷)과 바지의 주 색상도 멤버마다 다른 색 계열로 정하세요 — 두 멤버가 같은 색 계열(예: 라일락·보라·바이올렛)의 상의나 하의를 공유하면 영상에서 한 사람으로 합쳐집니다. 겉옷 안에 다른 색 이너를 넣지 말고, 겉옷 색이 그 멤버의 상의 색이 되게 하세요.`,
+        `2. characterSheet.members에 멤버별 고정 외형을 정하세요. appearance에는 얼굴 인상, 헤어 색·스타일, 상의, 하의, 신발을 구체적으로 쓰고, 의상은 현역 4~5세대 K-POP 걸그룹 스타일링(세련된 팀 컬러 무드 — 예: 실버·오프화이트·차콜·블랙·워시드 데님·파스텔·버건디 등 — 안에서 멤버별로 크롭 봄버·바시티·트렌치·카고·플리츠·데님 등 아우터 실루엣과 주 색상을 뚜렷이 구분)으로 구성하세요. 어깨부터 허리까지 덮는 무대 상의나 재킷과 긴 바지 또는 하이웨이스트 하의를 착용합니다. 멤버끼리 헤어 색이 서로 뚜렷이 달라야 하며, 재킷(겉옷)과 바지의 주 색상도 멤버마다 다른 색 계열로 정하세요(두 멤버가 같은 색 계열의 상의나 하의를 공유하면 영상에서 한 사람으로 합쳐집니다). 겉옷 안에 다른 색 이너를 넣지 말고, 겉옷 색이 그 멤버의 상의 색이 되게 하세요.`,
         `2-a. 샷 크기를 섞으세요. shotSize는 "wide" | "medium" | "close-up", memberNames는 화면에 보이는 멤버의 name 목록입니다. 인접 샷은 shotSize를 바꾸고, 최소 1개 샷은 1~2명만 보이는 medium 또는 close-up이어야 합니다. keyframePrompt는 멤버를 name으로만 부르고(헤어·의상은 멤버 참조 이미지가 결정하므로 다시 쓰지 않음), 구도를 shotSize와 일치시키며, 자세·시선·카메라 앵글은 그 샷 안무의 0초 상태를 그대로 그리세요. 0초 자세에서는 보이는 모든 멤버의 얼굴이 정면 또는 측면으로 드러나야 합니다(영상은 첫 프레임에 보이는 얼굴만 유지합니다). 등을 돌리는 동작은 0초 이후에 배치하세요.`,
         // 2026-12-03 13차: "Minji in front with Sua, Hana, Yuna in a diamond behind her"가 5자리로 읽혀 10/10 멤버 복제.
         // 15-1차 비교(같은 참조·시드 4개): 4자리 다이아몬드도 1/4, 끝에 인원 목록 추가 0/4, 한 줄로 나란히 3/4.
@@ -2459,13 +2546,15 @@ export async function runKpopMvMetaPipeline(
       pushLog(stage, "info", "5090 ComfyUI 준비 완료");
     };
     if (!dryRun) {
-      if (turnaroundOn3090) {
+      if (turnaroundOn3090 && skip5090) {
+        pushLog(3, "info", `5090 없이 3090 단독 실행 (${imageModelLabel} + klein 편집)`);
+      } else if (turnaroundOn3090) {
         pushLog(
           3,
           "info",
           on3090
-            ? `이미지는 3090 이미지 스튜디오(${imageModel === "dev" ? "FLUX.1 dev" : "FLUX.2 klein 4B"} + klein 참조 편집)에서 생성 — 5090 ComfyUI 전환은 병렬 진행`
-            : `턴어라운드는 3090(${imageModel === "dev" ? "FLUX.1 dev" : "FLUX.2 klein 4B"}), 체스트샷·키프레임은 5090 H3 — 5090 ComfyUI 전환은 병렬 진행`
+            ? `이미지는 3090 이미지 스튜디오(${imageModelLabel} + klein 참조 편집)에서 생성 — 5090 ComfyUI 전환은 병렬 진행`
+            : `턴어라운드는 3090(${imageModelLabel}), 체스트샷·키프레임은 5090 H3 — 5090 ComfyUI 전환은 병렬 진행`
         );
         comfyReady = ensure5090Mode("comfy", 90000).then(
           () => null,
@@ -2483,34 +2572,76 @@ export async function runKpopMvMetaPipeline(
       characterSheet.imageFilename = "dryrun_character_sheet.png";
       characterSheet.previewUrl = imagePreviewUrl("dryrun_character_sheet.png");
     } else {
-      // 턴어라운드(3090)는 멤버 순서대로 미리 연달아 돌려 두고, 체스트샷(5090)은 준비된 것부터 소비한다.
-      // 5090이 멤버 i의 체스트샷을 만드는 동안 3090이 멤버 i+1의 턴어라운드를 만든다 (기준선 ~82s, 순차).
-      const makeTurnaround = async (member: KpopMemberSpec) => {
+      // 턴어라운드(3090)는 멤버 순서대로 미리 연달아 돌려 두고, 체스트샷은 준비된 것부터 소비한다.
+      // sdxl_klein 모드: SDXL+K-POP LoRA 히어로 단컷(9:16) → edit3090 4-View(16:9) & 체스트샷(9:16).
+      const makeTurnaround = async (member: KpopMemberSpec, memberIdx: number) => {
         throwIfAborted(signal);
-        const prompt = buildMemberReferencePrompt(member);
-        const turnaroundSteps = turnaroundOn3090 && imageModel === "klein4b" ? 4 : 28;
-        const ref = await generateMedia({
-          stage: 3,
-          label: `Stage 3 멤버 턴어라운드 [${member.name}]`,
-          taskType: turnaroundOn3090 ? "image3090" : "flux",
-          directParams: turnaroundOn3090
-            ? { prompt, model: imageModel, aspect_ratio: "16:9", steps: turnaroundSteps, seed: MEMBER_TURNAROUND_SEED }
-            : { prompt, aspect_ratio: "16:9", steps: 28, seed: MEMBER_TURNAROUND_SEED },
-          llmSystem: turnaroundOn3090
-            ? "Call mcp__zenos-comfy-3090__generate_image_flux once for this member turnaround reference sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url."
-            : "Call mcp__zenos-comfy__generate_image_flux once for this member turnaround reference sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url.",
-          llmUser: [
-            turnaroundOn3090
-              ? `\`mcp__zenos-comfy-3090__generate_image_flux\` 도구를 호출해 멤버 4-View 턴어라운드 참조 이미지를 생성하세요.`
-              : `\`mcp__zenos-comfy__generate_image_flux\` 도구를 호출해 멤버 4-View 턴어라운드 참조 이미지를 생성하세요.`,
-            `- prompt: ${prompt}`,
-            ...(turnaroundOn3090 ? [`- model: ${imageModel}`] : []),
-            `- aspect_ratio: 16:9`,
-            `- steps: ${turnaroundSteps}`,
-            `- seed: ${MEMBER_TURNAROUND_SEED}`,
-            `응답 JSON: {"filename": "...", "preview_url": "..."}`,
-          ].join("\n"),
-        });
+        let ref: { filename: string; previewUrl?: string; localWindowsPath?: string };
+        if (turnaroundOn3090 && imageModel === "sdxl_klein") {
+          const { prompt: heroPrompt, negativePrompt } = buildSdxlHeroPrompt(member);
+          const heroSeed = SDXL_HERO_BASE_SEED + memberIdx * 101;
+          const heroParsed = await runDirectComfyTask(
+            "image3090",
+            {
+              engine: "sdxl",
+              prompt: heroPrompt,
+              negative_prompt: negativePrompt,
+              aspect_ratio: "9:16",
+              steps: 30,
+              cfg: 6.5,
+              seed: heroSeed,
+              loras: SDXL_KPOP_HERO_LORAS,
+            },
+            { signal }
+          );
+          const hero = extractFirstMediaFromDirectResult(heroParsed);
+          if (!hero.filename || !sanitizeMediaFilename(hero.filename)) {
+            throw new Error(`${member.name} SDXL 히어로 결과에 filename이 없습니다.`);
+          }
+          member.heroFilename = hero.filename;
+          pushLog(3, "info", `멤버 SDXL 히어로 완료: ${member.name} → ${hero.filename}`);
+
+          const turnParsed = await runDirectComfyTask(
+            "edit3090",
+            {
+              prompt: MEMBER_TURNAROUND_FROM_HERO_PROMPT,
+              reference_images: [hero.filename],
+              aspect_ratio: "16:9",
+              seed: MEMBER_TURNAROUND_SEED,
+            },
+            { signal }
+          );
+          ref = extractFirstMediaFromDirectResult(turnParsed);
+          if (!ref.filename || !sanitizeMediaFilename(ref.filename)) {
+            throw new Error(`${member.name} 4-View 턴어라운드 결과에 filename이 없습니다.`);
+          }
+          if (on3090) ref.previewUrl = imagePreviewUrl(ref.filename);
+        } else {
+          const prompt = buildMemberReferencePrompt(member);
+          const turnaroundSteps = turnaroundOn3090 && imageModel === "klein4b" ? 4 : 28;
+          ref = await generateMedia({
+            stage: 3,
+            label: `Stage 3 멤버 턴어라운드 [${member.name}]`,
+            taskType: turnaroundOn3090 ? "image3090" : "flux",
+            directParams: turnaroundOn3090
+              ? { prompt, model: imageModel, aspect_ratio: "16:9", steps: turnaroundSteps, seed: MEMBER_TURNAROUND_SEED }
+              : { prompt, aspect_ratio: "16:9", steps: 28, seed: MEMBER_TURNAROUND_SEED },
+            llmSystem: turnaroundOn3090
+              ? "Call mcp__zenos-comfy-3090__generate_image_flux once for this member turnaround reference sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url."
+              : "Call mcp__zenos-comfy__generate_image_flux once for this member turnaround reference sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url.",
+            llmUser: [
+              turnaroundOn3090
+                ? `\`mcp__zenos-comfy-3090__generate_image_flux\` 도구를 호출해 멤버 4-View 턴어라운드 참조 이미지를 생성하세요.`
+                : `\`mcp__zenos-comfy__generate_image_flux\` 도구를 호출해 멤버 4-View 턴어라운드 참조 이미지를 생성하세요.`,
+              `- prompt: ${prompt}`,
+              ...(turnaroundOn3090 ? [`- model: ${imageModel}`] : []),
+              `- aspect_ratio: 16:9`,
+              `- steps: ${turnaroundSteps}`,
+              `- seed: ${MEMBER_TURNAROUND_SEED}`,
+              `응답 JSON: {"filename": "...", "preview_url": "..."}`,
+            ].join("\n"),
+          });
+        }
         member.imageFilename = ref.filename;
         pushLog(3, "info", `멤버 턴어라운드 완료: ${member.name} → ${ref.filename}`);
 
@@ -2519,6 +2650,9 @@ export async function runKpopMvMetaPipeline(
           if (!(await copyANodeImageToBNode(ref.filename))) {
             throw new Error(`3090 턴어라운드를 B-Node로 복사하지 못했습니다: ${ref.filename}`);
           }
+          if (member.heroFilename) {
+            await copyANodeImageToBNode(member.heroFilename);
+          }
         }
 
         return ref;
@@ -2526,11 +2660,12 @@ export async function runKpopMvMetaPipeline(
       const turnarounds: Array<Promise<Awaited<ReturnType<typeof makeTurnaround>>>> = [];
       members.forEach((member, idx) => {
         const prev = idx === 0 ? Promise.resolve() : turnarounds[idx - 1].then(() => undefined);
-        const job = prev.then(() => makeTurnaround(member));
+        const job = prev.then(() => makeTurnaround(member, idx));
         job.catch(() => undefined); // 기다리기 전에 실패해도 unhandled 로 새지 않게 (await 에서 다시 던짐)
         turnarounds.push(job);
       });
 
+      const sigPromises: Array<Promise<number>> = [];
       for (let mi = 0; mi < members.length; mi++) {
         const member = members[mi];
         const ref = await turnarounds[mi];
@@ -2538,22 +2673,28 @@ export async function runKpopMvMetaPipeline(
         // 체스트샷부터 5090 H3를 쓴다 (턴어라운드는 3090에서 계속 앞서 나간다)
         if (imageNode === "hybrid") await waitFor5090Comfy(3);
 
-        // 체스트샷은 턴어라운드를 참조해 생성한다 (잘라 붙이는 합성 없음). 실패해도 턴어라운드만으로 진행한다.
+        // 체스트샷은 턴어라운드(또는 sdxl_klein 히어로)를 참조해 생성한다 (잘라 붙이는 합성 없음). 실패해도 턴어라운드만으로 진행한다.
         try {
+          const useHeroChest = on3090 && imageModel === "sdxl_klein" && Boolean(member.heroFilename);
           const chestParsed = on3090
             ? await runDirectComfyTask(
                 "edit3090",
                 {
-                  prompt: toKleinReferencePrompt(MEMBER_CHEST_PROMPT),
-                  reference_images: [ref.filename],
+                  prompt: useHeroChest ? MEMBER_CHEST_FROM_HERO_PROMPT : toKleinReferencePrompt(MEMBER_CHEST_PROMPT),
+                  reference_images: [useHeroChest ? (member.heroFilename as string) : ref.filename],
                   aspect_ratio: "9:16",
-                  seed: -1,
+                  seed: useHeroChest ? SDXL_HERO_BASE_SEED + mi * 101 : -1,
                 },
                 { signal }
               )
             : await runDirectComfyTask(
                 "keyframe_ref",
-                { prompt: MEMBER_CHEST_PROMPT, reference_images: [ref.filename], aspect_ratio: "9:16", seed: -1 },
+                {
+                  prompt: MEMBER_CHEST_PROMPT,
+                  reference_images: [member.heroFilename || ref.filename],
+                  aspect_ratio: "9:16",
+                  seed: -1,
+                },
                 { signal }
               );
           const chest = extractFirstMediaFromDirectResult(chestParsed);
@@ -2571,6 +2712,13 @@ export async function runKpopMvMetaPipeline(
           if (signal?.aborted) throw err;
           pushLog(3, "warn", `${member.name} 체스트샷 생성 실패 — 턴어라운드만 참조로 씁니다: ${(err as Error).message.slice(0, 200)}`);
         }
+
+        // 멤버별 5-View(또는 턴어라운드)가 나오자마자 백그라운드에서 식별 단서 추출을 시작해 다음 GPU 작업과 겹친다
+        const sigJob = describeMemberSignatures({ criticModel, members: [member], apiKey, signal }).catch((err) => {
+          if (signal?.aborted) throw err;
+          return 0;
+        });
+        sigPromises.push(sigJob);
       }
 
       const refFiles = members.map((m) => m.fiveViewFilename || m.imageFilename || "");
@@ -2579,7 +2727,12 @@ export async function runKpopMvMetaPipeline(
         pushLog(3, "warn", "캐릭터 시트 합성에 실패해 첫 멤버 참조를 대표 이미지로 씁니다.");
       }
       characterSheet.imageFilename = composed || refFiles[0];
-      const signed = await describeMemberSignatures({ criticModel, members, apiKey, signal });
+      await Promise.all(sigPromises);
+      const missingSignatures = members.filter((m) => !m.signature);
+      if (missingSignatures.length) {
+        await describeMemberSignatures({ criticModel, members: missingSignatures, apiKey, signal });
+      }
+      const signed = members.filter((m) => Boolean(m.signature)).length;
       pushLog(
         3,
         signed === members.length ? "info" : "warn",
@@ -2588,6 +2741,23 @@ export async function runKpopMvMetaPipeline(
       characterSheet.previewUrl = imagePreviewUrl(characterSheet.imageFilename);
     }
     pushLog(3, "info", `마스터 캐릭터 시트 완료: ${characterSheet.imageFilename}`);
+
+    if (params.stopAfterCharacterSheet) {
+      emit({
+        type: "stage_complete",
+        runId,
+        stage: 3,
+        summary: `캐릭터 시트("${characterSheet.groupName}") 및 멤버 5-View ${members.length}건 완료`,
+        data: { characterSheet },
+        timestamp: Date.now(),
+      });
+      state.status = "completed";
+      pushLog(3, "info", "stopAfterCharacterSheet: 캐릭터 시트까지 완료 — 키프레임·영상 렌더는 건너뜁니다.");
+      state.cueSheetPath = writeCueSheet(state);
+      savePipelineState(state);
+      emit({ type: "pipeline_complete", runId, state, timestamp: Date.now() });
+      return state;
+    }
 
     const memberCount = members.length || undefined;
     pushLog(
@@ -2614,16 +2784,18 @@ export async function runKpopMvMetaPipeline(
       if (!visible.length || visible.some((m) => !m.imageFilename)) {
         throw new Error(`${shot.shotId} 키프레임: 참조할 멤버 이미지가 없습니다.`);
       }
-      let { refs, withChest } = selectKeyframeReferences(visible);
-      // klein 편집은 참조 최대 4장 (3090 VRAM). 넘치면 체스트샷을 빼고 턴어라운드만 쓴다.
+      const preferHero = on3090 && visible.every((m) => Boolean(m.heroFilename));
+      let { refs, withChest, usedHero } = selectKeyframeReferences(visible, preferHero);
+      // klein 편집은 참조 최대 4장 (3090 VRAM). 넘치면 체스트샷을 빼고 전신 참조(히어로 우선)만 쓴다.
       if (on3090 && refs.length > 4) {
-        refs = visible.map((m) => m.imageFilename as string).slice(0, 4);
+        refs = visible.map((m) => (preferHero && m.heroFilename ? m.heroFilename : (m.imageFilename as string))).slice(0, 4);
         withChest = false;
+        usedHero = preferHero;
         if (visible.length > 4) {
           pushLog(logStage, "warn", `[${shot.shotId}] 멤버 ${visible.length}명 중 앞 4명만 참조로 넣습니다 (klein 참조 4장 제한).`);
         }
       }
-      const h3Prompt = buildReferenceKeyframePrompt(shot, visible, extraPrompt, withChest);
+      const h3Prompt = buildReferenceKeyframePrompt(shot, visible, extraPrompt, withChest, usedHero);
       const prompt = on3090 ? toKleinReferencePrompt(h3Prompt) : h3Prompt;
 
       let last: ReturnType<typeof extractFirstMediaFromDirectResult> | undefined;
@@ -2649,7 +2821,7 @@ export async function runKpopMvMetaPipeline(
           apiKey,
           signal,
         });
-        const refNote = withChest ? "체스트+턴어라운드" : "턴어라운드";
+        const refNote = withChest ? (usedHero ? "체스트+히어로" : "체스트+턴어라운드") : usedHero ? "히어로" : "턴어라운드";
         if (qc.ok) {
           pushLog(
             logStage,

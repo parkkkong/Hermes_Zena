@@ -51,8 +51,10 @@ type MetaRunRequestBody = {
   reuseSunoTitle?: string;
   /** Stage 3 이미지 노드: hybrid(기본, 턴어라운드 3090 + 체스트샷·키프레임 5090) | 3090 | 5090 */
   imageNode?: "hybrid" | "3090" | "5090";
-  /** 3090 턴어라운드 모델: klein4b(기본) | dev */
-  imageModel?: "klein4b" | "dev";
+  /** 3090 턴어라운드 모델: klein4b(기본) | dev | sdxl_klein */
+  imageModel?: "klein4b" | "dev" | "sdxl_klein";
+  /** true면 Stage 3 캐릭터 시트·식별 단서까지만 실행 */
+  stopAfterCharacterSheet?: boolean;
   /** true면 키프레임(Stage 3)까지만 실행 */
   stopAfterKeyframes?: boolean;
   /** true면 같은 곡·샷 수의 이전 Stage 1 결과를 재사용 */
@@ -126,7 +128,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         sunoClipId: typeof body.sunoClipId === "string" ? body.sunoClipId : undefined,
         reuseSunoTitle: typeof body.reuseSunoTitle === "string" ? body.reuseSunoTitle : undefined,
         imageNode: body.imageNode === "5090" || body.imageNode === "3090" ? body.imageNode : "hybrid",
-        imageModel: body.imageModel === "dev" ? "dev" : "klein4b",
+        imageModel:
+          body.imageModel === "dev"
+            ? "dev"
+            : body.imageModel === "sdxl_klein"
+            ? "sdxl_klein"
+            : "klein4b",
+        stopAfterCharacterSheet: body.stopAfterCharacterSheet === true,
         stopAfterKeyframes: body.stopAfterKeyframes === true,
         cacheStage1: body.cacheStage1 === true,
         apiKey: body.apiKey,
