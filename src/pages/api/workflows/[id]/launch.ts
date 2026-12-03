@@ -80,7 +80,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             wf.lastRun = `방금 전 (${nowStr})`;
             wf.logs = [
               setupRes.logs || `[${nowStr}] [${target.name}] ComfyUI 기동 완료 (${comfyUrl})`,
-              `[${nowStr}] [Module] engine=${engineLabel}, mcp=${target.mcpTool || "zenos-comfy"}`,
+              `[${nowStr}] [Module] engine=${engineLabel}, mcp=${target.mcpTool || "5090-comfy"}`,
               `[${nowStr}] [Agent Setup] 대화 에이전트: ${recommendedModel} (${recommendedProfile}) 준비 완료`,
             ].join("\n");
           }

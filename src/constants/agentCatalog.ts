@@ -34,7 +34,7 @@ export const TOOL_PACKS: ToolPackInfo[] = [
     id: "pack-media",
     label: "미디어 생성",
     icon: "🎞️",
-    tools: ["MCP zenos-comfy", "MCP suno"],
+    tools: ["MCP 5090-comfy", "MCP suno"],
     description: "5090 ComfyUI와 Suno MCP만 허용합니다. Suno는 이 프로필에서 따로 로그인해야 합니다.",
   },
   {
@@ -49,7 +49,7 @@ export const TOOL_PACKS: ToolPackInfo[] = [
     id: "zena",
     label: "전체 (zena)",
     icon: "🚀",
-    tools: ["web", "memory", "terminal", "MCP vault-ai4pkm", "MCP zenos-comfy", "MCP filesystem", "MCP suno"],
+    tools: ["web", "memory", "terminal", "MCP vault-ai4pkm", "MCP 5090-comfy", "MCP filesystem", "MCP suno"],
     description: "기존 zena 프로필의 모든 도구 (터미널·파일 접근 포함).",
   },
 ];

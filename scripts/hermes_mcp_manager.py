@@ -22,7 +22,7 @@ META_FILE = HERMES_HOME / "mcp_ui_meta.json"
 ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,48}$")
 
 KNOWN_META: Dict[str, Dict[str, Any]] = {
-    "zenos-comfy": {
+    "5090-comfy": {
         "name": "5090 미디어 렌더팜",
         "description": "영상·이미지·음악 생성 (B-Node)",
         "weight": "light",
@@ -38,7 +38,7 @@ KNOWN_META: Dict[str, Dict[str, Any]] = {
             {"name": "manage_b_node_mode", "description": "Basalt↔ComfyUI 전환"},
         ],
     },
-    "zenos-comfy-3090": {
+    "3090ti-comfy": {
         "name": "3090 이미지 스튜디오",
         "description": "이미지 생성·편집, 캐릭터 시트 (로컬)",
         "weight": "light",

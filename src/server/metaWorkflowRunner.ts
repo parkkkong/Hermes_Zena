@@ -2627,12 +2627,12 @@ export async function runKpopMvMetaPipeline(
               ? { prompt, model: imageModel, aspect_ratio: "16:9", steps: turnaroundSteps, seed: MEMBER_TURNAROUND_SEED }
               : { prompt, aspect_ratio: "16:9", steps: 28, seed: MEMBER_TURNAROUND_SEED },
             llmSystem: turnaroundOn3090
-              ? "Call mcp__zenos-comfy-3090__generate_image_flux once for this member turnaround reference sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url."
-              : "Call mcp__zenos-comfy__generate_image_flux once for this member turnaround reference sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url.",
+              ? "Call mcp__3090ti-comfy__generate_image_flux once for this member turnaround reference sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url."
+              : "Call mcp__5090-comfy__generate_image_flux once for this member turnaround reference sheet. NEVER call read_image/read_file on images. Return ONLY JSON with filename and preview_url.",
             llmUser: [
               turnaroundOn3090
-                ? `\`mcp__zenos-comfy-3090__generate_image_flux\` 도구를 호출해 멤버 4-View 턴어라운드 참조 이미지를 생성하세요.`
-                : `\`mcp__zenos-comfy__generate_image_flux\` 도구를 호출해 멤버 4-View 턴어라운드 참조 이미지를 생성하세요.`,
+                ? `\`mcp__3090ti-comfy__generate_image_flux\` 도구를 호출해 멤버 4-View 턴어라운드 참조 이미지를 생성하세요.`
+                : `\`mcp__5090-comfy__generate_image_flux\` 도구를 호출해 멤버 4-View 턴어라운드 참조 이미지를 생성하세요.`,
               `- prompt: ${prompt}`,
               ...(turnaroundOn3090 ? [`- model: ${imageModel}`] : []),
               `- aspect_ratio: 16:9`,
@@ -2933,9 +2933,9 @@ export async function runKpopMvMetaPipeline(
               turbo_mode: true,
             },
             llmSystem:
-              "Call mcp__zenos-comfy__generate_video_minimax sequentially for this single 5s I2V clip. NEVER call read_image/read_file on media files. Return ONLY JSON with filename and preview_url.",
+              "Call mcp__5090-comfy__generate_video_minimax sequentially for this single 5s I2V clip. NEVER call read_image/read_file on media files. Return ONLY JSON with filename and preview_url.",
             llmUser: [
-              `\`mcp__zenos-comfy__generate_video_minimax\` 도구로 ${shot.shotId} 5초 클립을 생성하세요.`,
+              `\`mcp__5090-comfy__generate_video_minimax\` 도구로 ${shot.shotId} 5초 클립을 생성하세요.`,
               `- input_image: ${artifact.keyframeFilename || ""}`,
               `- visual_prompt: ${h3Prompt}`,
               `- duration_sec: 5`,
@@ -3118,9 +3118,9 @@ export async function runKpopMvMetaPipeline(
         directParams: concatParams,
         maxTokens: 900,
         llmSystem:
-          "Call mcp__zenos-comfy__concat_videos to assemble the final MV with BGM. NEVER call read_image/read_file on media files. Return ONLY JSON.",
+          "Call mcp__5090-comfy__concat_videos to assemble the final MV with BGM. NEVER call read_image/read_file on media files. Return ONLY JSON.",
         llmUser: [
-          `\`mcp__zenos-comfy__concat_videos\` 도구를 호출해 최종 K-POP MV를 합성하세요.`,
+          `\`mcp__5090-comfy__concat_videos\` 도구를 호출해 최종 K-POP MV를 합성하세요.`,
           `- clips: ${JSON.stringify(clipFilenames)}`,
           `- output_filename: "${targetOutputFilename}"`,
           `- clip_duration_sec: 5.0`,

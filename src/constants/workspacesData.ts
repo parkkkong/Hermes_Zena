@@ -651,7 +651,7 @@ export const WORKSPACES_CONFIG: Record<WorkspaceCategory, WorkspaceConfig> = {
         zoneId: "z_editorial",
         status_message: "대기 중 — 최종 편집",
         log_detail: "B-Node FFmpeg concat_videos.",
-        mcp_tools: ["mcp__zenos-comfy__concat_videos"],
+        mcp_tools: ["mcp__5090-comfy__concat_videos"],
         dataTools: ["pipeline.ffmpeg"],
         color: "#e11d48",
         avatarIcon: "✂️",
