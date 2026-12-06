@@ -702,7 +702,7 @@ export default function Home() {
     try {
       console.log(`[ZENA] 모델(${modelId}) 백그라운드 사전 로드 및 워밍업 요청...`);
       if (!silent) {
-        setAssistantMessage(`⚙️ [${modelId}] 모델 변경 중입니다...`);
+        setAssistantMessage(`[${modelId}] 변경 중...`);
       }
 
       // 1. VRAM 사전 로드 (필요시 기존 모델 언로드 후 대상 모델 적재)
@@ -714,7 +714,7 @@ export default function Home() {
 
       if (!preloadRes.ok) {
         if (!silent) {
-          setAssistantMessage(`⚠️ [${modelId}] 모델 변경 실패`);
+          setAssistantMessage(`[${modelId}] 변경 실패`);
         }
         return;
       }
@@ -723,7 +723,7 @@ export default function Home() {
       if (!preloadData.isLmStudio) {
         // 외부 API 모델은 워밍업 생략 및 상시 대기
         if (!silent) {
-          setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
+          setAssistantMessage(`[${modelId}] 변경 완료`);
         }
         return;
       }
@@ -739,15 +739,15 @@ export default function Home() {
       if (!silent) {
         if (warmupRes.ok) {
           // 트리거 응답 본문은 버리고, '모델 변경 완료' 알림만 대화창에 상시 표시 대기
-          setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
+          setAssistantMessage(`[${modelId}] 변경 완료`);
         } else {
-          setAssistantMessage(`✨ [${modelId}] 모델 변경 완료! 바로 말씀해 주세요.`);
+          setAssistantMessage(`[${modelId}] 변경 완료`);
         }
       }
     } catch (e) {
       console.warn(`[ZENA] 모델(${modelId}) 사전 로드/워밍업 실패:`, e);
       if (!silent) {
-        setAssistantMessage(`⚠️ [${modelId}] 모델 변경 중 오류가 발생했습니다.`);
+        setAssistantMessage(`[${modelId}] 변경 실패`);
       }
     }
   }, [getEffectiveSystemPrompt]);
