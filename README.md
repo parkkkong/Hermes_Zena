@@ -1,44 +1,111 @@
-# MY_ZENA - 대화형 AI 에이전트 프로젝트
+# Hermes ZENA — 3D VRM Proxy & Multi-Agent Workspace for Hermes Agent
 
-이 프로젝트는 **LM Studio**, **VRM**, 그리고 **Electron**을 활용하여 사용자에게 몰입감 있는 경험을 제공하는 **데스크탑 대화형 AI 에이전트**를 만드는 것을 목표로 합니다.
+![Next.js](https://img.shields.io/badge/Next.js-13-000000?style=flat-square&logo=nextdotjs)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Three.js](https://img.shields.io/badge/Three.js-VRM-000000?style=flat-square&logo=threedotjs)
+![Electron](https://img.shields.io/badge/Electron-Desktop%20Widget-47848F?style=flat-square&logo=electron&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
-기존 ChatVRM 프로젝트를 기반으로 하여, 로컬 환경에서 구동되는 강력한 LLM과 3D 캐릭터 아바타를 결합하여 개인화된 AI 동반자를 구축합니다.
+> An interactive **3D VRM desktop/web proxy interface and multi-agent studio** built on top of **Hermes Agent Gateway**.
 
-## 🚀 프로젝트 목표
-- **LM Studio 연동**: OpenAI API 대신 로컬에서 구동되는 다양한 LLM(Gemma, Llama 등)을 사용하여 프라이버시와 성능을 동시에 확보합니다.
-- **VRM 아바타 활용**: 표준 VRM 모델을 사용하여 자유로운 캐릭터 교체와 정교한 표현력을 구현합니다.
-- **Electron 기반 데스크탑 위젯**: 웹 브라우저를 넘어 바탕화면 어디에나 배치할 수 있는 투명한 인터페이스의 독립형 어플리케이션을 지향합니다.
+[🇰🇷 한국어 안내](#-한국어-안내) | [🇺🇸 English Guide](#-english-guide)
 
-## ✨ 주요 구현 기능
-- **로컬 LLM 스트리밍 연동**: LM Studio 서버와의 실시간 통신 및 모델 자동 감지 기능.
-- **한국어 특화 비주얼 립싱크**: 한글 모음을 분석하여 발음에 맞는 최적의 입 모양 가중치(A, I, U, E, O)를 실시간으로 적용.
-- **감정 기반 표정 시스템**: LLM 응답에 포함된 감정 태그(`[happy]`, `[sad]` 등)를 파싱하여 아바타의 표정을 자동으로 변화시키고 UI에서는 태그를 제거.
-- **데스크탑 최적화 UI**: 
-  - 윈도우 바탕화면과 일체감을 주는 배경 투명화 처리.
-  - 마우스 드래그를 통한 자유로운 창 위치 이동.
-  - 대화 종료 후 자동 투명화 및 마우스 오버 시 즉시 노출되는 지능형 말풍선.
-- **영구 저장 시스템**: 마지막으로 사용한 VRM 모델(IndexedDB)과 시스템 프롬프트(LocalStorage) 자동 저장 및 복구.
+<p align="center">
+  <img src="public/ogp.png" alt="Hermes ZENA Preview" width="760" />
+</p>
 
-## 🛠️ 실행 방법
+<!-- TODO: Replace with a short screen-recorded demo GIF (e.g. docs/images/demo.gif) -->
 
-### 1. 사전 준비
-- [LM Studio](https://lmstudio.ai/)가 설치되어 있고 로컬 서버(기본 포트 1234)가 실행 중이어야 합니다.
-- 사용하려는 모델이 LM Studio에서 로드되어 있어야 합니다.
+---
 
-### 2. 설치 및 실행
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    U["User / Electron Transparent 3D Avatar"] <--> UI["Hermes ZENA (Next.js Proxy & Workspace UI)"]
+    UI <--> HG["Hermes Gateway (:8643 / Profiles & Aliases)"]
+    HG <--> LLM["Local & Cloud LLMs (LM Studio / Gemini / OpenRouter)"]
+    HG <--> MCP["MCP Servers (ComfyUI / Suno / Vault / Custom)"]
+    UI --> TTS["Voice Pipeline (Google Chirp 3 HD / Edge TTS / RVC)"]
+    UI --> TG["Telegram Bot Notifier (Workflow Completion Alerts)"]
+```
+
+---
+
+## 🇰🇷 한국어 안내
+
+**Hermes ZENA**는 **Hermes Agent**의 게이트웨이(`:8643`)와 프로필/별칭 라우팅, MCP 도구 생태계를 시각적인 **3D VRM 캐릭터** 및 **2D 픽셀 멀티에이전트 워크스페이스**로 감싸 주는 프록시 인터페이스입니다.
+
+### ✨ 주요 기능
+
+- **3D VRM 인터랙티브 아바타 & 한국어 비주얼 립싱크**
+  - Three.js + `@pixiv/three-vrm` 기반 실시간 표정 제어(감정 태그 자동 파싱), 눈 깜빡임, 시선 추적, VRMA 모션.
+  - 한국어 모음 분석 기반 입 모양 가중치(`A / I / U / E / O`) 실시간 립싱크.
+- **Electron 투명 데스크톱 위젯**
+  - 바탕화면 위에 띄워 두고 드래그·창 위치 기억·대화 종료 후 자동 페이드 아웃.
+- **Hermes Gateway 프록시 & 멀티 프로바이더 동적 라우팅**
+  - **클라우드 API(Gemini API, OpenRouter, 커스텀 OpenAI 호환 엔드포인트)** 와 **로컬 LLM(LM Studio, Basalt 등)** 을 `config.yaml` 별칭(`aliases`)으로 통합 라우팅.
+  - 프로필 전환(Profile Switching) 및 로컬 모델 사전 워밍업·VRAM 언로드 제어 지원.
+- **2D 픽셀 멀티에이전트 워크스페이스 & 스마트 빌더**
+  - 오피스·한옥·스튜디오 등 테마 룸에서 다중 에이전트 토폴로지 협업 및 실시간 SSE 로그 인스펙터 제공.
+  - K-POP MV 메타 파이프라인 등 멀티모달(이미지·영상·음악) MCP 워크플로 실행 지원.
+- **음성 합성(TTS / RVC) & 텔레그램 완료 보고**
+  - Google Cloud Chirp 3 HD / Edge TTS + 선택형 RVC 음성 변환 지원.
+  - 장시간 워크플로 완료/오류 시 환경변수 기반 텔레그램 알림 발송.
+
+### 🚀 빠른 시작 (Quick Start)
+
+1. **사전 준비**
+   - Node.js 18+ 및 실행 중인 **Hermes Gateway** (기본 `http://localhost:8643`)
+2. **환경 변수 설정**
+   ```bash
+   git clone https://github.com/parkkkong/Hermes_Zena.git
+   cd Hermes_Zena
+   cp .env.example .env.local
+   # .env.local 에 필요한 API 키와 게이트웨이 주소를 입력 (Git 추적 제외됨)
+   ```
+3. **웹 인터페이스 실행**
+   ```bash
+   npm install
+   npm run dev
+   ```
+   브라우저에서 `http://localhost:3000`으로 접속합니다.
+4. **Electron 투명 3D 아바타 위젯 실행 (선택)**
+   ```bash
+   cd desktop-avatar
+   npm install
+   npm start
+   ```
+
+---
+
+## 🇺🇸 English Guide
+
+**Hermes ZENA** is a 3D VRM desktop & web proxy frontend for **Hermes Agent**, combining live character interaction, Hermes Gateway profile/alias routing, MCP orchestration, and a 2D pixel multi-agent workspace studio.
+
+### ✨ Key Features
+
+- **Real-Time 3D VRM Avatar**: Emotion-tag-driven facial expressions, gaze tracking, VRMA idle loops, and vowel-based visual lip-sync.
+- **Transparent Desktop Widget**: Electron overlay mode with drag positioning and auto-fade chat bubbles.
+- **Hermes Gateway Proxy & Multi-Provider Routing**: Seamlessly routes across **cloud APIs (Gemini API, OpenRouter, custom OpenAI-compatible endpoints)** and **local LLMs (LM Studio, Basalt, etc.)** via `config.yaml` `aliases`, with profile switching, pre-warming, and MCP tool management.
+- **Multi-Agent Pixel Workspace**: Visual agent collaboration rooms with live SSE execution logs and multimodal ComfyUI/Suno workflows.
+- **Voice & Notifications**: Google Chirp 3 HD / Edge TTS with optional RVC conversion, plus env-based Telegram completion alerts.
+
+### 🚀 Quick Start
+
 ```bash
-# 패키지 설치
+git clone https://github.com/parkkkong/Hermes_Zena.git
+cd Hermes_Zena
+cp .env.example .env.local
 npm install
-
-# 개발 모드 실행
 npm run dev
 ```
 
-### 3. 접속
-브라우저에서 `http://localhost:3000`으로 접속하거나 Electron 환경에서 실행합니다. (API 키 입력란에 기본값으로 `lm-studio`가 설정되어 있습니다.)
-
-## 📝 라이선스
-이 프로젝트는 원본 [pixiv/ChatVRM](https://github.com/pixiv/ChatVRM)의 라이선스를 따릅니다.
+Open `http://localhost:3000` in your browser, or run `npm install && npm start` inside `desktop-avatar/` for the transparent desktop widget.
 
 ---
-**My Name Is ZENA**
+
+## 📜 Credits & License
+
+- Built upon [pixiv/ChatVRM](https://github.com/pixiv/ChatVRM).
+- Distributed under the [MIT License](LICENSE).

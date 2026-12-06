@@ -344,7 +344,17 @@ function parseModelAliasesFromConfig(
 }
 
 // 기본 권장 별칭 화이트리스트 (설정이나 게이트웨이 어디서도 별칭을 못 찾았을 때의 안전 폴백)
-const DEFAULT_KNOWN_ALIASES = ["solar", "erine5.5", "qwen", "gemma", "coder", "deepseek", "exaone2.5", "qfn_dq8"];
+const DEFAULT_KNOWN_ALIASES = ["solar", "erine5.5", "qwen", "gemma", "coder", "qfn_dq8", "exaone2.5", "gemini3.8"];
+
+function reorderAliasKeys(keys: string[]): string[] {
+  const result = [...keys];
+  const deepseekIdx = result.findIndex((k) => k.toLowerCase() === "deepseek");
+  const basaltIdx = result.findIndex((k) => k.toLowerCase() === "qfn_dq8");
+  if (deepseekIdx !== -1 && basaltIdx !== -1 && deepseekIdx < basaltIdx) {
+    [result[deepseekIdx], result[basaltIdx]] = [result[basaltIdx], result[deepseekIdx]];
+  }
+  return result;
+}
 
 export default async function handler(
   req: NextApiRequest,
@@ -389,7 +399,7 @@ export default async function handler(
     }
 
     // 사용자가 config.yaml에 등록한 별칭(aliases)이 있다면 별칭 모델만 리스팅!
-    const aliasKeys = Object.keys(parsedAliases);
+    const aliasKeys = reorderAliasKeys(Object.keys(parsedAliases));
     if (aliasKeys.length > 0) {
       const models: ModelOption[] = aliasKeys.map((alias) => {
         const target = parsedAliases[alias];
@@ -443,7 +453,7 @@ export default async function handler(
         { id: "qwen", name: "🖥️ qwen (LM Studio Qwen 3.8 27B)", root: "lmstudio/qwen/qwen3.8-27b" },
         { id: "gemma", name: "💎 gemma (LM Studio Gemma 4 26B)", root: "lmstudio/google/gemma-4-26b-a4b" },
         { id: "coder", name: "💻 coder (LM Studio Qwen Coder 30B)", root: "lmstudio/qwen/qwen3-coder-30b" },
-        { id: "deepseek", name: "🐋 deepseek (DeepSeek DeepSeek-V4-Flash)", root: "DeepSeek-V4-Flash" },
+        { id: "QFN_DQ8", name: "🚀 QFN_DQ8 (Basalt Qwen3.8-FN-NVFP4-DQ8)", root: "Basalt/Qwen3.8-FN-NVFP4-DQ8" },
       ],
     });
   }

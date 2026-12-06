@@ -10,6 +10,7 @@ import {
   runComfySetupScript,
 } from "@/server/workflowComfyBridge";
 import { MV_PIPELINE_MODEL } from "@/server/metaWorkflowRunner";
+import { notifyZenaTelegram } from "@/server/telegramNotify";
 
 const WORKFLOWS_FILE = path.join(process.cwd(), "data", "workflows.json");
 const RUNNER_URL =
@@ -54,6 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         target.status = "failed";
         target.logs = setupRes.logs || `[${nowStr}] [${target.name}] 세팅 실패: ${setupRes.error}`;
         saveWorkflows(workflows);
+        notifyZenaTelegram(`${target.name} 워크플로`, "오류", setupRes.error);
         return res.status(500).json({
           success: false,
           workflow: target,
@@ -109,6 +111,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .filter(Boolean)
         .join("\n");
 
+      notifyZenaTelegram(`${target.name} 워크플로`, "완료");
       return res.status(200).json({
         success: true,
         workflow: target,
@@ -182,6 +185,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .filter(Boolean)
         .join("\n");
 
+      notifyZenaTelegram(`${target.name} 워크플로`, "완료");
       return res.status(200).json({
         success: true,
         workflow: target,

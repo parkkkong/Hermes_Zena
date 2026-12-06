@@ -95,8 +95,8 @@ export default function Home() {
   const [smalltalkEnabled, setSmalltalkEnabled] = useState<boolean>(true);
   const smalltalkEnabledRef = useRef<boolean>(true);
   smalltalkEnabledRef.current = smalltalkEnabled;
-  const [smalltalkInterval, setSmalltalkInterval] = useState<"frequent" | "rare">("frequent");
-  const smalltalkIntervalRef = useRef<"frequent" | "rare">("frequent");
+  const [smalltalkInterval, setSmalltalkInterval] = useState<"frequent" | "normal" | "rare">("frequent");
+  const smalltalkIntervalRef = useRef<"frequent" | "normal" | "rare">("frequent");
   smalltalkIntervalRef.current = smalltalkInterval;
 
   const handleSmalltalkEnabledChange = useCallback((enabled: boolean) => {
@@ -112,7 +112,7 @@ export default function Home() {
     } as ZenaBusEvent);
   }, []);
 
-  const handleSmalltalkIntervalChange = useCallback((interval: "frequent" | "rare") => {
+  const handleSmalltalkIntervalChange = useCallback((interval: "frequent" | "normal" | "rare") => {
     setSmalltalkInterval(interval);
     smalltalkIntervalRef.current = interval;
     if (typeof window !== "undefined") {
@@ -372,8 +372,18 @@ export default function Home() {
         return;
       }
 
-      const baseDelay = smalltalkIntervalRef.current === "rare" ? 70000 : 20000;
-      const jitter = smalltalkIntervalRef.current === "rare" ? 60000 : 15000;
+      const baseDelay =
+        smalltalkIntervalRef.current === "rare"
+          ? 1200000
+          : smalltalkIntervalRef.current === "normal"
+          ? 300000
+          : 120000;
+      const jitter =
+        smalltalkIntervalRef.current === "rare"
+          ? 60000
+          : smalltalkIntervalRef.current === "normal"
+          ? 30000
+          : 20000;
 
       if (chatProcessing || isSpeaking) {
         nextIdleSmalltalkTimeRef.current = now + baseDelay + Math.random() * jitter;
@@ -831,8 +841,8 @@ export default function Home() {
           setSmalltalkEnabled(isEnabled);
           smalltalkEnabledRef.current = isEnabled;
         }
-        const savedSmalltalkInterval = window.localStorage.getItem("zena_smalltalk_interval") as "frequent" | "rare";
-        if (savedSmalltalkInterval === "frequent" || savedSmalltalkInterval === "rare") {
+        const savedSmalltalkInterval = window.localStorage.getItem("zena_smalltalk_interval") as "frequent" | "normal" | "rare";
+        if (savedSmalltalkInterval === "frequent" || savedSmalltalkInterval === "normal" || savedSmalltalkInterval === "rare") {
           setSmalltalkInterval(savedSmalltalkInterval);
           smalltalkIntervalRef.current = savedSmalltalkInterval;
         }
@@ -1005,10 +1015,10 @@ export default function Home() {
 
     // 안내 문구 표시 (대화창 자막에 표시 후 자동 페이드아웃)
     const showNewSessionNotice = () => {
-      setAssistantMessage("✨ 대화가 저장되고 새로운 세션이 시작되었습니다");
+      setAssistantMessage("새 대화를 시작합니다.");
       setTimeout(() => {
         setAssistantMessage((prev) =>
-          prev.includes("새로운 세션이 시작되었습니다") ? "" : prev
+          prev.includes("새 대화를 시작합니다.") ? "" : prev
         );
       }, 3000);
     };
@@ -1772,13 +1782,18 @@ export default function Home() {
             setAssistantMessage(displayedMessage);
             viewer.model?.stopVisualSpeak();
           } else {
-            // textSpeed > 0: 스트림이 끝나도 아바타 말풍선은 사용자가 설정한 속도 그대로 끝까지 또박또박 타이핑 진행
-            while (displayedMessage.length < targetText.length && !abortController.signal.aborted) {
-              await runTypingQueue();
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-            displayedMessage = targetText;
-            setAssistantMessage(displayedMessage);
+            // textSpeed > 0: TTS와 겹쳐 실행되도록 잔여 타이핑은 백그라운드 비동기로 진행
+            void (async () => {
+              while (displayedMessage.length < targetText.length && !abortController.signal.aborted) {
+                await runTypingQueue();
+                await new Promise((resolve) => setTimeout(resolve, 20));
+              }
+              if (!abortController.signal.aborted) {
+                displayedMessage = targetText;
+                setAssistantMessage(displayedMessage);
+              }
+              viewer.model?.stopVisualSpeak();
+            })();
           }
         }
       } catch (e: any) {
@@ -1791,7 +1806,9 @@ export default function Home() {
         try {
           reader.releaseLock();
         } catch (_) {}
-        viewer.model?.stopVisualSpeak();
+        if (textSpeed === 0 || abortController.signal.aborted) {
+          viewer.model?.stopVisualSpeak();
+        }
       }
 
       if (abortController.signal.aborted) {
@@ -2189,7 +2206,7 @@ export default function Home() {
             smalltalkEnabledRef.current = data.enabled;
             localStorage.setItem("zena_smalltalk_enabled", String(data.enabled));
           }
-          if (data.interval === "frequent" || data.interval === "rare") {
+          if (data.interval === "frequent" || data.interval === "normal" || data.interval === "rare") {
             setSmalltalkInterval(data.interval);
             smalltalkIntervalRef.current = data.interval;
             localStorage.setItem("zena_smalltalk_interval", data.interval);
@@ -2244,20 +2261,22 @@ export default function Home() {
             onFadeOut={handleFadeOut}
             isSmalltalk={isSmalltalk}
           />
-          <MessageInputContainer
-            isChatProcessing={chatProcessing}
-            isTtsEnabled={isTtsEnabled}
-            onToggleTts={handleToggleTts}
-            onChatProcessStart={handleSendChat}
-            onChatCancel={handleCancelChat}
-            selectedModel={selectedModel}
-            modelDisplayName={modelDisplayName}
-            tps={currentTps}
-            models={models}
-            onChangeSelectedModel={handleChangeSelectedModel}
-            onUnloadVram={handleUnloadVram}
-            onRefreshModels={fetchModels}
-          />
+          <div className="relative z-20" style={{ WebkitAppRegion: "no-drag" }}>
+            <MessageInputContainer
+              isChatProcessing={chatProcessing}
+              isTtsEnabled={isTtsEnabled}
+              onToggleTts={handleToggleTts}
+              onChatProcessStart={handleSendChat}
+              onChatCancel={handleCancelChat}
+              selectedModel={selectedModel}
+              modelDisplayName={modelDisplayName}
+              tps={currentTps}
+              models={models}
+              onChangeSelectedModel={handleChangeSelectedModel}
+              onUnloadVram={handleUnloadVram}
+              onRefreshModels={fetchModels}
+            />
+          </div>
         </div>
         <Menu
           openAiKey={openAiKey}

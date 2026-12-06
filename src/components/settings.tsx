@@ -1,6 +1,7 @@
 import React from "react";
 import { IconButton } from "./iconButton";
 import { TextButton } from "./textButton";
+import { IconX } from "./workspace/sidebar/SidebarIcons";
 import {
   KoeiroParam,
   PRESET_A,
@@ -9,7 +10,7 @@ import {
   PRESET_D,
 } from "@/features/constants/koeiroParam";
 import { Link } from "./link";
-import { SpeechStyle, SPEECH_STYLE_OPTIONS } from "@/features/speechStyle";
+import { SpeechStyle } from "@/features/speechStyle";
 
 type Props = {
   openAiKey: string;
@@ -66,8 +67,8 @@ type Props = {
   onChangeTtsVolume?: (vol: number) => void;
   smalltalkEnabled?: boolean;
   onChangeSmalltalkEnabled?: (enabled: boolean) => void;
-  smalltalkInterval?: "frequent" | "rare";
-  onChangeSmalltalkInterval?: (interval: "frequent" | "rare") => void;
+  smalltalkInterval?: "frequent" | "normal" | "rare";
+  onChangeSmalltalkInterval?: (interval: "frequent" | "normal" | "rare") => void;
 };
 export const Settings = ({
   openAiKey,
@@ -250,7 +251,137 @@ export const Settings = ({
   }, [fetchVrmList, fetchModelList]);
 
   return (
-    <div className="fixed inset-0 z-50 w-full h-full bg-white/95 backdrop-blur select-text" style={{ WebkitAppRegion: 'no-drag', userSelect: 'text' }}>
+    <div
+      className="fixed inset-0 z-50 w-full h-full select-text zena-settings-dark"
+      style={{
+        WebkitAppRegion: "no-drag",
+        userSelect: "text",
+        background: "rgba(15, 14, 22, 0.96)",
+        backdropFilter: "blur(24px)",
+        WebkitBackdropFilter: "blur(24px)",
+        color: "#f3f4f6",
+      }}
+    >
+      <style>{`
+        .zena-settings-dark {
+          font-family: "Pretendard Variable", "Pretendard", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+          -webkit-font-smoothing: antialiased;
+          letter-spacing: -0.01em;
+        }
+        .zena-settings-dark .zena-settings-content {
+          padding-top: 44px !important;
+          padding-bottom: 56px !important;
+        }
+        .zena-settings-dark .zena-settings-content > .my-24.typography-32 {
+          font-size: 26px !important;
+          font-weight: 800 !important;
+          letter-spacing: -0.02em !important;
+          margin-top: 8px !important;
+          margin-bottom: 22px !important;
+          color: #ffffff !important;
+        }
+        .zena-settings-dark .zena-settings-content > .my-40 {
+          background: rgba(255, 255, 255, 0.04) !important;
+          border: 1px solid rgba(255, 255, 255, 0.09) !important;
+          border-radius: 16px !important;
+          padding: 18px 20px !important;
+          margin: 14px 0 !important;
+          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+        }
+        .zena-settings-dark .zena-settings-content > .my-40 .typography-20 {
+          font-size: 15.5px !important;
+          font-weight: 700 !important;
+          letter-spacing: -0.01em !important;
+          color: rgba(255, 255, 255, 0.95) !important;
+          margin-top: 0 !important;
+        }
+        .zena-settings-dark .zena-settings-content > .my-40 .typography-16 {
+          font-size: 13.5px !important;
+          font-weight: 600 !important;
+          color: rgba(255, 255, 255, 0.85) !important;
+        }
+        .zena-settings-dark .text-text1 { color: #f3f4f6 !important; }
+        .zena-settings-dark .text-text2,
+        .zena-settings-dark .text-gray-500,
+        .zena-settings-dark .text-gray-600,
+        .zena-settings-dark .text-gray-700 { color: rgba(226, 232, 240, 0.68) !important; }
+        .zena-settings-dark .bg-white,
+        .zena-settings-dark .bg-gray-50,
+        .zena-settings-dark .bg-gray-100,
+        .zena-settings-dark .bg-surface1,
+        .zena-settings-dark .bg-surface3 {
+          background-color: rgba(255, 255, 255, 0.06) !important;
+          color: #f3f4f6 !important;
+          border-color: rgba(255, 255, 255, 0.12) !important;
+        }
+        .zena-settings-dark .border-black\\/10,
+        .zena-settings-dark .border-gray-200,
+        .zena-settings-dark .border-gray-300 {
+          border-color: rgba(255, 255, 255, 0.12) !important;
+        }
+        .zena-settings-dark select,
+        .zena-settings-dark input[type="text"],
+        .zena-settings-dark input[type="password"],
+        .zena-settings-dark textarea {
+          background-color: rgba(12, 11, 20, 0.65) !important;
+          color: #f3f4f6 !important;
+          border: 1px solid rgba(255, 255, 255, 0.14) !important;
+          border-radius: 10px !important;
+          font-size: 13.5px !important;
+          line-height: 1.55 !important;
+          outline: none !important;
+          transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .zena-settings-dark select:focus,
+        .zena-settings-dark input[type="text"]:focus,
+        .zena-settings-dark input[type="password"]:focus,
+        .zena-settings-dark textarea:focus {
+          border-color: rgba(255, 97, 127, 0.6) !important;
+          box-shadow: 0 0 0 2px rgba(255, 97, 127, 0.18) !important;
+        }
+        .zena-settings-dark input[type="range"] {
+          accent-color: #ff617f !important;
+          cursor: pointer;
+        }
+        .zena-settings-dark select option {
+          background-color: #161522 !important;
+          color: #f3f4f6 !important;
+        }
+        .zena-settings-dark .zena-settings-content button {
+          min-height: 36px !important;
+          padding: 7px 15px !important;
+          border-radius: 10px !important;
+          font-size: 13px !important;
+          font-weight: 600 !important;
+          background: rgba(255, 97, 127, 0.18) !important;
+          border: 1px solid rgba(255, 97, 127, 0.38) !important;
+          color: #ffe4ea !important;
+          transition: all 0.15s ease !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+        }
+        .zena-settings-dark .zena-settings-content button:hover:not(:disabled) {
+          background: rgba(255, 97, 127, 0.32) !important;
+          border-color: rgba(255, 97, 127, 0.58) !important;
+          color: #ffffff !important;
+        }
+        .zena-settings-dark .zena-settings-content button.bg-\\[\\#FF617F\\] {
+          background: linear-gradient(135deg, #ff5c8a 0%, #e11d48 100%) !important;
+          border-color: rgba(255, 160, 180, 0.45) !important;
+          color: #ffffff !important;
+        }
+        .zena-settings-dark .zena-smalltalk-grid {
+          display: grid !important;
+          grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+          gap: 10px !important;
+        }
+        .zena-settings-dark .zena-smalltalk-grid button {
+          padding: 7px 6px !important;
+          font-size: 12.5px !important;
+          white-space: nowrap !important;
+        }
+      `}</style>
       {/* 마우스 호버 시 화면 어디서든 잘림 없이 선명하게 뜨는 2D 고화질 미리보기 팝오버 */}
       {hoveredVrm && (
         <div 
@@ -281,64 +412,38 @@ export const Settings = ({
         </div>
       )}
 
-      <div className="absolute m-24">
-        <IconButton
-          iconName="24/Close"
-          isProcessing={false}
+      <div className="absolute m-24 z-10">
+        <button
+          type="button"
           onClick={onClickClose}
-        ></IconButton>
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 11,
+            background: "rgba(255, 255, 255, 0.08)",
+            border: "1px solid rgba(255, 255, 255, 0.14)",
+            color: "rgba(255, 255, 255, 0.88)",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+          }}
+          className="hover:bg-white/15 hover:text-white active:scale-95 transition-all"
+          title="닫기"
+        >
+          <IconX size={16} />
+        </button>
       </div>
       <div className="max-h-full overflow-auto select-text" style={{ WebkitAppRegion: 'no-drag', userSelect: 'text' }}>
-        <div className="text-text1 max-w-3xl mx-auto px-24 py-64 ">
+        <div className="zena-settings-content text-text1 max-w-3xl mx-auto px-24 py-64">
           <div className="my-24 typography-32 font-bold">설정</div>
-
-          {/* 모델 변경 */}
-          <div className="my-40">
-            <div className="my-16 typography-20 font-bold">
-              모델 변경
-            </div>
-
-            <select
-              value={selectedModel}
-              onChange={async (e) => {
-                const val = e.target.value;
-                if (val === "__UNLOAD_VRAM__") {
-                  await handleUnloadAll();
-                  return;
-                }
-                onChangeSelectedModel(val);
-                onClickClose();
-              }}
-              className="w-full px-16 py-10 bg-surface1 hover:bg-surface1-hover border border-primary/30 rounded-8 font-bold typography-16 text-text1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary"
-            >
-              {modelList.length > 0 ? (
-                modelList.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))
-              ) : (
-                <option value={selectedModel}>로딩 중...</option>
-              )}
-              <option disabled>──────────</option>
-              <option value="__UNLOAD_VRAM__">
-                🧹 VRAM 비우기 (모델 언로드)
-              </option>
-            </select>
-
-            {unloadStatus && (
-              <div className="mt-8 text-13 font-bold text-primary animate-fade-in">
-                {unloadStatus}
-              </div>
-            )}
-          </div>
 
           {/* 2D / 3D 전환 토글 */}
           <div className="my-40 flex items-center justify-between">
             <span className="typography-20 font-bold text-text1">모드</span>
             <div 
-              className="w-[190px] h-[44px] flex items-center p-4 bg-surface1 rounded-12 border border-black/10 select-none shadow-inner"
-              style={{ gap: '4px' }}
+              className="w-[190px] flex items-center select-none"
+              style={{ gap: '8px' }}
             >
               <button
                 type="button"
@@ -372,37 +477,34 @@ export const Settings = ({
           {/* 캐릭터 성격 및 말투 (Speech Style) */}
           <div className="my-40">
             <div className="my-16 typography-20 font-bold text-text1">
-              성격 및 말투 모드
+              성격
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-12 select-none">
-              {SPEECH_STYLE_OPTIONS.map((opt) => {
+            <div
+              className="select-none"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gap: 10,
+              }}
+            >
+              {(
+                [
+                  { key: "cute", label: "귀요미" },
+                  { key: "tsundere", label: "츤데레" },
+                  { key: "queen", label: "시크녀" },
+                ] as const
+              ).map((opt) => {
                 const isSelected = (speechStyle || "cute") === opt.key;
                 return (
                   <button
                     key={opt.key}
                     type="button"
                     onClick={() => onChangeSpeechStyle?.(opt.key)}
-                    className={`p-16 rounded-12 border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                      isSelected
-                        ? "bg-[#FF617F]/10 border-[#FF617F] shadow-sm ring-2 ring-[#FF617F]/30"
-                        : "bg-surface1 hover:bg-surface1-hover border-black/10 hover:border-black/20"
+                    className={`rounded-8 font-bold transition-all cursor-pointer whitespace-nowrap ${
+                      isSelected ? "bg-[#FF617F] text-white" : ""
                     }`}
                   >
-                    <div>
-                      <div className="flex items-center justify-between mb-8">
-                        <span className={`font-bold typography-16 ${isSelected ? "text-[#FF617F]" : "text-text1"}`}>
-                          {opt.label}
-                        </span>
-                        <span className={`text-11 px-6 py-2 rounded-full font-bold ${
-                          isSelected ? "bg-[#FF617F] text-white" : "bg-black/10 text-text2"
-                        }`}>
-                          {opt.badge}
-                        </span>
-                      </div>
-                      <p className="text-13 text-text2 leading-snug">
-                        {opt.description}
-                      </p>
-                    </div>
+                    {opt.label}
                   </button>
                 );
               })}
@@ -413,7 +515,7 @@ export const Settings = ({
           <div className="my-40">
             <div className="flex items-center justify-between mb-8">
               <div className="my-16 typography-20 font-bold text-text1">
-                사용자 지정 프롬프트
+                사용자 프롬프트
               </div>
               {/* 모드 토글: 더하기 (기존 앞단 합성) vs 대체하기 (기본 프롬프트 무시하고 사용자 지정만 사용) */}
               <div 
@@ -483,7 +585,7 @@ export const Settings = ({
 
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
-              대화창 글자 색상
+              글자색
             </div>
             <div className="flex items-center gap-16">
               <input
@@ -500,15 +602,15 @@ export const Settings = ({
           </div>
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
-              텍스트 출력 속도
+              텍스트 출력
             </div>
             <div className="flex flex-col gap-8">
               <div className="flex justify-between items-center">
                 <span className="typography-16">
-                  {textSpeed === 0 ? "최대 속도 (스트리밍)" : `${textSpeed}ms`}
+                  {textSpeed === 0 ? "바로 출력" : `${textSpeed}ms`}
                 </span>
                 <TextButton onClick={() => onChangeTextSpeed(80)}>
-                  초기화
+                  80ms로 초기화
                 </TextButton>
               </div>
               <input
@@ -520,9 +622,6 @@ export const Settings = ({
                 className="input-range"
                 onChange={(e) => onChangeTextSpeed(Number(e.target.value))}
               />
-              <div className="typography-14 text-text2">
-                0으로 설정하면 타이핑 효과 없이 즉시 출력됩니다.
-              </div>
             </div>
           </div>
           <div className="my-40">
@@ -558,9 +657,6 @@ export const Settings = ({
                       onChangeChatBoxOpacity(newOpacity);
                     }}
                   />
-                  <div className="typography-14 text-text2">
-                    대화창(자막 말풍선)의 투명도를 0%(불투명) ~ 100%(완전 투명)까지 조절할 수 있습니다.
-                  </div>
                 </div>
               );
             })()}
@@ -587,85 +683,60 @@ export const Settings = ({
                 className="input-range"
                 onChange={(e) => onChangeChatFadeTimeout?.(Number(e.target.value))}
               />
-              <div className="typography-14 text-text2">
-                대화 종료 후 대화창이 꺼지는 시간을 0 ~ 30초까지 조절할 수 있습니다. 0으로 설정하면 꺼지지 않고 유지됩니다.
-              </div>
             </div>
           </div>
 
-          {/* 혼잣말 (자율 스몰톡) 모드 및 주기 토글 */}
+          {/* 스몰톡 모드 및 주기 토글 */}
           <div className="my-40">
             <div className="my-16 typography-20 font-bold">
-              혼잣말 (자율 스몰톡)
+              스몰톡
             </div>
-            <div className="p-16 rounded-12 border border-black/10 bg-surface1 flex flex-col gap-16">
-              {/* 혼잣말 온/오프 토글 */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-12">
-                <div>
-                  <div className="font-bold typography-16 text-text1 mb-4 flex items-center gap-8">
-                    <span>혼잣말 자율 발화</span>
-                    <span className={`text-xs px-8 py-2 rounded-full font-bold ${
-                      smalltalkEnabled ? "bg-[#FF617F]/15 text-[#FF617F]" : "bg-black/10 text-text2"
-                    }`}>
-                      {smalltalkEnabled ? "ON" : "OFF"}
-                    </span>
-                  </div>
-                  <div className="typography-14 text-text2">
-                    대화가 없을 때 제나가 혼잣말이나 상태를 자율적으로 중얼거립니다 (5초 노출 후 자동 숨김).
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onChangeSmalltalkEnabled?.(!smalltalkEnabled)}
-                  className={`px-16 py-8 rounded-8 font-bold typography-14 transition-all cursor-pointer shrink-0 ${
-                    smalltalkEnabled
-                      ? "bg-[#FF617F] text-white shadow-md shadow-[#FF617F]/30"
-                      : "bg-black/5 hover:bg-black/10 text-text1 border border-black/10"
-                  }`}
-                >
-                  {smalltalkEnabled ? "혼잣말 켜짐 (ON)" : "혼잣말 꺼짐 (OFF)"}
-                </button>
-              </div>
-
-              {/* 혼잣말 주기 (빈도: 자주 / 드물게) 토글 */}
-              <div className={`flex flex-col md:flex-row md:items-center justify-between gap-12 pt-12 border-t border-black/5 transition-opacity ${
-                smalltalkEnabled ? "opacity-100" : "opacity-40 pointer-events-none"
-              }`}>
-                <div>
-                  <div className="font-bold typography-15 text-text1 mb-4">
-                    발화 빈도 (주기)
-                  </div>
-                  <div className="typography-13 text-text2">
-                    {smalltalkInterval === "frequent"
-                      ? "자주 (약 20초 ~ 35초 주기 발화)"
-                      : "드물게 (약 1분 ~ 2분 주기 발화)"}
-                  </div>
-                </div>
-                <div className="flex items-center gap-8 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onChangeSmalltalkInterval?.("frequent")}
-                    className={`px-14 py-8 rounded-8 font-bold typography-13 transition-all cursor-pointer ${
-                      smalltalkInterval === "frequent"
-                        ? "bg-[#FF617F] text-white shadow-sm shadow-[#FF617F]/30"
-                        : "bg-black/5 hover:bg-black/10 text-text2 border border-black/10"
-                    }`}
-                  >
-                    자주 (20~35초)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeSmalltalkInterval?.("rare")}
-                    className={`px-14 py-8 rounded-8 font-bold typography-13 transition-all cursor-pointer ${
-                      smalltalkInterval === "rare"
-                        ? "bg-[#FF617F] text-white shadow-sm shadow-[#FF617F]/30"
-                        : "bg-black/5 hover:bg-black/10 text-text2 border border-black/10"
-                    }`}
-                  >
-                    드물게 (1~2분)
-                  </button>
-                </div>
-              </div>
+            <div className="zena-smalltalk-grid">
+              <button
+                type="button"
+                onClick={() => onChangeSmalltalkEnabled?.(false)}
+                className={`rounded-8 font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  !smalltalkEnabled ? "bg-[#FF617F] text-white" : ""
+                }`}
+              >
+                꺼짐
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeSmalltalkEnabled?.(true);
+                  onChangeSmalltalkInterval?.("frequent");
+                }}
+                className={`rounded-8 font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  smalltalkEnabled && smalltalkInterval === "frequent" ? "bg-[#FF617F] text-white" : ""
+                }`}
+              >
+                자주(2분)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeSmalltalkEnabled?.(true);
+                  onChangeSmalltalkInterval?.("normal");
+                }}
+                className={`rounded-8 font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  smalltalkEnabled && smalltalkInterval === "normal" ? "bg-[#FF617F] text-white" : ""
+                }`}
+              >
+                보통(5분)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeSmalltalkEnabled?.(true);
+                  onChangeSmalltalkInterval?.("rare");
+                }}
+                className={`rounded-8 font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  smalltalkEnabled && smalltalkInterval === "rare" ? "bg-[#FF617F] text-white" : ""
+                }`}
+              >
+                드물게(20분)
+              </button>
             </div>
           </div>
           <div className="my-40">
@@ -680,24 +751,24 @@ export const Settings = ({
               ) : vrmList.length === 0 ? (
                 <div className="typography-14 text-text2 py-8">보관 폴더에 .vrm 파일이 없습니다. &apos;VRM 보관 폴더 열기&apos;를 눌러 파일을 넣어보세요.</div>
               ) : (
-                <div className="flex flex-wrap gap-12">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-12 w-full">
                   {vrmList.map((model) => (
                     <div 
                       key={model.name} 
-                      className="p-8 bg-surface1 hover:bg-surface1-hover rounded-12 border border-black/5 flex items-center gap-[56px] transition-all hover:shadow-sm"
+                      className="p-10 bg-surface1 hover:bg-surface1-hover rounded-12 border border-white/10 flex items-center justify-between gap-12 w-full transition-all hover:shadow-sm"
                     >
                       <div 
-                        className="cursor-pointer select-none"
+                        className="flex items-center gap-12 min-w-0 cursor-pointer select-none"
                         onMouseEnter={(e) => handleMouseEnterVrm(e, model)}
                         onMouseMove={handleMouseMoveVrm}
                         onMouseLeave={handleMouseLeaveVrm}
                       >
                         {/* 2D 미니 썸네일 */}
-                        <div className="w-[52px] h-[52px] min-w-[52px] rounded-10 overflow-hidden bg-black/10 border border-black/10 flex items-center justify-center shrink-0 shadow-inner">
+                        <div className="w-[52px] h-[52px] min-w-[52px] rounded-10 overflow-hidden bg-black/25 border border-white/10 flex items-center justify-center shrink-0 shadow-inner">
                           <img
                             src={model.thumbnailUrl || `/api/vrms/thumbnail?name=${encodeURIComponent(model.name)}`}
                             alt="VRM Thumbnail"
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain object-center"
                             onError={(e) => {
                               (e.target as HTMLElement).style.display = "none";
                             }}
@@ -708,7 +779,7 @@ export const Settings = ({
                       {onSelectVrmModel && (
                         <TextButton 
                           onClick={() => onSelectVrmModel(model.url)}
-                          className="shrink-0 bg-[#FF617F] text-white hover:bg-[#FF4A6E] h-[52px] py-0 px-20 rounded-10 font-bold typography-15 flex items-center justify-center"
+                          className="shrink-0 h-[36px] px-16 rounded-10 font-bold flex items-center justify-center"
                         >
                           교체
                         </TextButton>
@@ -740,9 +811,6 @@ export const Settings = ({
                 className="input-range"
                 onChange={(e) => onChangeAvatarZoom(Number(e.target.value))}
               />
-              <div className="typography-14 text-text2">
-                슬라이더로 아바타의 크기를 50% ~ 250%까지 조절할 수 있습니다.
-              </div>
             </div>
 
             {/* 캐릭터 투명도 조절 슬라이더 */}
@@ -761,9 +829,6 @@ export const Settings = ({
                 className="input-range"
                 onChange={(e) => onChangeAvatarOpacity(Number(e.target.value))}
               />
-              <div className="typography-14 text-text2">
-                3D 캐릭터의 투명도를 10% ~ 100%까지 조절할 수 있습니다.
-              </div>
             </div>
           </div>
 
@@ -773,7 +838,7 @@ export const Settings = ({
               <div className="my-16 typography-20 font-bold">
                 구도
               </div>
-              <div className="flex gap-8">
+              <div className="flex" style={{ gap: 10 }}>
                 <TextButton onClick={() => onClickCompositionMode?.()}>
                   구도 설정하기
                 </TextButton>
@@ -783,9 +848,6 @@ export const Settings = ({
                   </TextButton>
                 )}
               </div>
-            </div>
-            <div className="typography-14 text-text2">
-              클릭하면 설정창이닫히고 메인 화면에서 아바타를 직접 마우스로 조작(이동, 회전, 줌)할 수 있습니다.
             </div>
           </div>
           <div className="my-40">
@@ -875,8 +937,9 @@ export const Settings = ({
               id="system-prompt-textarea"
               value={systemPrompt}
               readOnly
-              className="px-16 py-8 bg-surface1/60 h-100 rounded-8 w-full border border-black/10 text-text2 typography-12 resize-y select-text focus:outline-none cursor-default"
-              style={{ WebkitAppRegion: 'no-drag', userSelect: 'text' }}
+              rows={10}
+              className="px-16 py-12 bg-surface1/60 rounded-8 w-full border border-black/10 text-text2 typography-12 resize-y select-text focus:outline-none cursor-default"
+              style={{ WebkitAppRegion: 'no-drag', userSelect: 'text', minHeight: 220 }}
             ></textarea>
           </div>
         </div>

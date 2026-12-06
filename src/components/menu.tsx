@@ -3,7 +3,7 @@ import { IconButton } from "./iconButton";
 import { Message } from "@/features/messages/messages";
 import { KoeiroParam } from "@/features/constants/koeiroParam";
 import { ChatLog } from "./chatLog";
-import React, { useCallback, useContext, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Settings } from "./settings";
 import { ViewerContext } from "@/features/vrmViewer/viewerContext";
 import { VrmDb } from "@/utils/vrmDb";
@@ -65,8 +65,8 @@ type Props = {
   onChangeTtsVolume?: (vol: number) => void;
   smalltalkEnabled?: boolean;
   onChangeSmalltalkEnabled?: (enabled: boolean) => void;
-  smalltalkInterval?: "frequent" | "rare";
-  onChangeSmalltalkInterval?: (interval: "frequent" | "rare") => void;
+  smalltalkInterval?: "frequent" | "normal" | "rare";
+  onChangeSmalltalkInterval?: (interval: "frequent" | "normal" | "rare") => void;
 };
 export const Menu = ({
   openAiKey,
@@ -132,6 +132,17 @@ export const Menu = ({
   const [showCompositionHelp, setShowCompositionHelp] = useState(false);
   const { viewer } = useContext(ViewerContext);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onOpenSettings = () => setShowSettings(true);
+    const onToggleChatLog = () => setShowChatLog((prev) => !prev);
+    window.addEventListener("zena:open-settings", onOpenSettings);
+    window.addEventListener("zena:toggle-chatlog", onToggleChatLog);
+    return () => {
+      window.removeEventListener("zena:open-settings", onOpenSettings);
+      window.removeEventListener("zena:toggle-chatlog", onToggleChatLog);
+    };
+  }, []);
 
   // 구도 설정 모드 진입: 설정창 닫기 → 조작 잠금 해제 → 도움말 표시
   const handleEnterCompositionMode = useCallback(() => {
@@ -251,55 +262,6 @@ export const Menu = ({
 
   return (
     <>
-      <div className="absolute z-10 top-0 left-0 right-0 flex justify-center pointer-events-none" style={{ WebkitAppRegion: 'no-drag' }}>
-        <div className="pt-16 pb-24 px-20 flex items-center gap-12 group pointer-events-auto">
-          <IconButton
-            iconName="24/Menu"
-            label="설정"
-            isProcessing={false}
-            onClick={() => setShowSettings(true)}
-            className="!bg-[#FF617F]/50 hover:!bg-[#FF4A6E] backdrop-blur-sm text-white shadow-md hover:shadow-xl border border-white/20 hover:border-white/40 opacity-0 group-hover:opacity-100 hover:scale-110 hover:z-20 relative !py-6 !px-12 !rounded-12 !text-13 font-bold transition-all duration-200 mr-0 cursor-pointer"
-          />
-
-          <IconButton
-            iconName="24/ViewGrid2Columns"
-            label="워크스페이스"
-            isProcessing={false}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (typeof window !== "undefined") {
-                const api = (window as any).electronAPI;
-                if (api && typeof api.openWorkspace === "function") {
-                  api.openWorkspace();
-                } else {
-                  window.open('/chat', '_blank');
-                }
-              }
-            }}
-            className="!bg-[#FF617F]/50 hover:!bg-[#FF4A6E] backdrop-blur-sm text-white shadow-md hover:shadow-xl border border-white/20 hover:border-white/40 opacity-0 group-hover:opacity-100 hover:scale-110 hover:z-20 relative !py-6 !px-12 !rounded-12 !text-13 font-bold transition-all duration-200 mr-0 cursor-pointer"
-            title="고성능 에이전트 워크스페이스 열기"
-          />
-
-          {showChatLog ? (
-            <IconButton
-              iconName="24/CommentOutline"
-              label="기록"
-              isProcessing={false}
-              onClick={() => setShowChatLog(false)}
-              className="!bg-[#E03A60]/70 hover:!bg-[#D02850] backdrop-blur-sm text-white shadow-inner hover:shadow-xl border border-white/30 hover:border-white/50 opacity-0 group-hover:opacity-100 hover:scale-110 hover:z-20 relative !py-6 !px-12 !rounded-12 !text-13 font-bold transition-all duration-200 mr-0 cursor-pointer"
-            />
-          ) : (
-            <IconButton
-              iconName="24/CommentFill"
-              label="기록"
-              isProcessing={false}
-              onClick={() => setShowChatLog(true)}
-              className="!bg-[#FF617F]/50 hover:!bg-[#FF4A6E] backdrop-blur-sm text-white shadow-md hover:shadow-xl border border-white/20 hover:border-white/40 opacity-0 group-hover:opacity-100 hover:scale-110 hover:z-20 relative !py-6 !px-12 !rounded-12 !text-13 font-bold transition-all duration-200 mr-0 cursor-pointer"
-            />
-          )}
-        </div>
-      </div>
-
       {showChatLog && (
         <ChatLog 
           messages={chatLog} 

@@ -319,7 +319,7 @@ export type ZenaBusEvent =
   | { type: "TOGGLE_TTS" }
   | { type: "SET_TTS"; enabled: boolean }
   | { type: "SET_TTS_VOLUME"; volume: number }
-  | { type: "SET_SMALLTALK"; enabled?: boolean; interval?: "frequent" | "rare" }
+  | { type: "SET_SMALLTALK"; enabled?: boolean; interval?: "frequent" | "normal" | "rare" }
   | { type: "ARTIFACT_OPEN"; payload: Artifact }
   | { type: "ARTIFACT_CLOSE" }
   | { type: "MODEL_CHANGED"; model: string }

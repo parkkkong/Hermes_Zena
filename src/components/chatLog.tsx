@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Message } from "@/features/messages/messages";
 import { TextButton } from "./textButton";
 import { IconButton } from "./iconButton";
+import { IconTrash, IconX } from "./workspace/sidebar/SidebarIcons";
 import { cleanDisplayMessage } from "@/utils/textSanitizer";
 
 type SessionMeta = {
@@ -154,29 +155,61 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
         style={{ WebkitAppRegion: "no-drag" }}
       />
       <div 
-        className="absolute top-0 right-0 z-30 w-full sm:w-[460px] h-[100svh] bg-[#14131d]/95 backdrop-blur-xl border-l border-white/10 flex flex-col shadow-2xl transition-all duration-300 select-none"
-        style={{ WebkitAppRegion: "no-drag" }}
+        className="absolute top-0 right-0 z-30 w-full sm:w-[460px] h-[100svh] flex flex-col shadow-2xl transition-all duration-300 select-none"
+        style={{
+          WebkitAppRegion: "no-drag",
+          background: "rgba(17, 16, 26, 0.96)",
+          backdropFilter: "blur(24px)",
+          WebkitBackdropFilter: "blur(24px)",
+          borderLeft: "1px solid rgba(255, 255, 255, 0.10)",
+        }}
       >
         {/* 상단 탭 헤더: 3등분 탭 (과거 대화 | 현재 대화 | 새 대화) + 맨 우측 정사각형 닫기 버튼 */}
-        <div className="pt-20 px-16 pb-14 border-b border-white/10 flex items-center gap-10 bg-black/30">
+        <div
+          className="pt-20 px-16 pb-14 flex items-center gap-10"
+          style={{
+            background: "rgba(255, 255, 255, 0.02)",
+            borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+          }}
+        >
           {/* 3등분 세그먼트 탭 */}
-          <div className="flex-1 flex items-center p-3 bg-black/40 rounded-12 border border-white/10 select-none gap-4">
+          <div
+            className="flex-1 flex items-center select-none"
+            style={{
+              padding: 4,
+              gap: 4,
+              borderRadius: 12,
+              background: "rgba(255, 255, 255, 0.04)",
+              border: "1px solid rgba(255, 255, 255, 0.08)",
+            }}
+          >
             {/* 1. 과거 대화 */}
             <button
               type="button"
               onClick={() => setTab("history")}
-              className={`flex-1 py-8 px-4 rounded-8 text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-5 whitespace-nowrap ${
-                tab === "history"
-                  ? "bg-[#FF617F] text-white shadow-sm"
-                  : "text-white/60 hover:text-white hover:bg-white/5"
-              }`}
+              style={{
+                border: "none",
+                borderRadius: 9,
+                padding: "7px 8px",
+                gap: 6,
+                background: tab === "history" ? "linear-gradient(135deg, #ff5c8a 0%, #e11d48 100%)" : "transparent",
+                color: tab === "history" ? "#ffffff" : "rgba(255, 255, 255, 0.65)",
+              }}
+              className="flex-1 text-sm font-bold transition-all cursor-pointer flex items-center justify-center whitespace-nowrap hover:text-white"
               title="과거 저장된 대화 목록 보기"
             >
               <span>과거 대화</span>
               {sessions.length > 0 && (
-                <span className={`px-5 py-0.5 rounded-full text-[11px] font-mono ${
-                  tab === "history" ? "bg-black/25 text-white" : "bg-white/10 text-white/70"
-                }`}>
+                <span
+                  style={{
+                    padding: "1px 7px",
+                    borderRadius: 999,
+                    fontSize: 11,
+                    background: tab === "history" ? "rgba(0, 0, 0, 0.25)" : "rgba(255, 255, 255, 0.10)",
+                    color: tab === "history" ? "#ffffff" : "rgba(255, 255, 255, 0.72)",
+                  }}
+                  className="font-mono"
+                >
                   {sessions.length}
                 </span>
               )}
@@ -189,17 +222,28 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
                 setTab("current");
                 setSelectedSessionDetail(null);
               }}
-              className={`flex-1 py-8 px-4 rounded-8 text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-5 whitespace-nowrap ${
-                tab === "current"
-                  ? "bg-[#FF617F] text-white shadow-sm"
-                  : "text-white/60 hover:text-white hover:bg-white/5"
-              }`}
+              style={{
+                border: "none",
+                borderRadius: 9,
+                padding: "7px 8px",
+                gap: 6,
+                background: tab === "current" ? "linear-gradient(135deg, #ff5c8a 0%, #e11d48 100%)" : "transparent",
+                color: tab === "current" ? "#ffffff" : "rgba(255, 255, 255, 0.65)",
+              }}
+              className="flex-1 text-sm font-bold transition-all cursor-pointer flex items-center justify-center whitespace-nowrap hover:text-white"
               title="현재 진행 중인 대화 보기"
             >
               <span>현재 대화</span>
-              <span className={`px-5 py-0.5 rounded-full text-[11px] font-mono ${
-                tab === "current" ? "bg-black/25 text-white" : "bg-white/10 text-white/70"
-              }`}>
+              <span
+                style={{
+                  padding: "1px 7px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  background: tab === "current" ? "rgba(0, 0, 0, 0.25)" : "rgba(255, 255, 255, 0.10)",
+                  color: tab === "current" ? "#ffffff" : "rgba(255, 255, 255, 0.72)",
+                }}
+                className="font-mono"
+              >
                 {messages.length}
               </span>
             </button>
@@ -209,22 +253,43 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
               type="button"
               onClick={handleSaveAndNew}
               disabled={isSaving}
-              className="flex-1 py-8 px-4 rounded-8 text-sm font-bold text-white/70 hover:text-white hover:bg-white/10 active:scale-95 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap disabled:opacity-50"
+              style={{
+                border: "none",
+                borderRadius: 9,
+                padding: "7px 8px",
+                background: "transparent",
+                color: "rgba(255, 255, 255, 0.72)",
+              }}
+              className="flex-1 text-sm font-bold hover:text-white hover:bg-white/10 active:scale-95 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap disabled:opacity-50"
               title="현재 대화를 저장하고 새 대화 시작"
             >
               <span>{isSaving ? "저장 중..." : "새 대화"}</span>
             </button>
           </div>
 
-          {/* 맨 우측: 정사각형 닫기 버튼 (설정창 참조) */}
+          {/* 맨 우측: 닫기 버튼 */}
           {onClose && (
-            <IconButton
-              iconName="24/Close"
-              isProcessing={false}
+            <button
+              type="button"
               onClick={onClose}
-              className="!w-[38px] !h-[38px] !min-w-[38px] !p-0 !rounded-12 !bg-white/10 hover:!bg-white/20 !text-white/80 hover:!text-white border border-white/15 flex items-center justify-center shrink-0 cursor-pointer shadow-sm active:scale-95 mr-0"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                background: "rgba(255, 255, 255, 0.06)",
+                border: "1px solid rgba(255, 255, 255, 0.12)",
+                color: "rgba(255, 255, 255, 0.8)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+              className="hover:bg-white/15 hover:text-white active:scale-95 transition-all"
               title="닫기 (ESC)"
-            />
+            >
+              <IconX size={15} />
+            </button>
           )}
         </div>
 
@@ -261,25 +326,61 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
           {/* 과거 세션 상세 열람 모드 */}
           {selectedSessionDetail ? (
             <div className="flex-1 flex flex-col overflow-hidden">
-              <div className="px-20 py-12 bg-black/30 border-b border-white/10 flex items-center justify-between">
+              <div
+                className="flex items-center justify-between"
+                style={{
+                  padding: "10px 16px",
+                  background: "rgba(0, 0, 0, 0.25)",
+                  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+                }}
+              >
                 <button
+                  type="button"
                   onClick={() => setSelectedSessionDetail(null)}
-                  className="typography-13 text-white/70 hover:text-white flex items-center gap-4"
+                  style={{
+                    border: "1px solid rgba(255, 255, 255, 0.12)",
+                    borderRadius: 9,
+                    padding: "5px 10px",
+                    background: "rgba(255, 255, 255, 0.05)",
+                    color: "rgba(255, 255, 255, 0.8)",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                  className="hover:text-white hover:bg-white/10 transition-all"
                 >
-                  ◀ 목록으로
+                  ← 목록으로
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleLoadSessionToCurrent(selectedSessionDetail.messages, selectedSessionDetail.id)}
-                  className="px-12 py-5 rounded-8 bg-[#FF617F] hover:bg-[#FF4A6E] text-white typography-12 font-bold shadow"
+                  style={{
+                    border: "1px solid rgba(255, 160, 180, 0.4)",
+                    borderRadius: 9,
+                    padding: "6px 12px",
+                    background: "linear-gradient(135deg, #ff5c8a 0%, #e11d48 100%)",
+                    color: "#ffffff",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    boxShadow: "0 4px 12px rgba(244, 63, 94, 0.25)",
+                  }}
+                  className="hover:brightness-110 active:scale-95 transition-all"
                 >
-                  🔄 이 대화 이어하기
+                  이 대화 이어하기
                 </button>
               </div>
-              <div className="px-20 py-8 bg-white/5 border-b border-white/5">
-                <h4 className="typography-14 font-bold text-white truncate">
+              <div
+                style={{
+                  padding: "10px 16px",
+                  background: "rgba(255, 255, 255, 0.03)",
+                  borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+                }}
+              >
+                <h4 className="text-[13.5px] font-bold text-white truncate">
                   {selectedSessionDetail.title}
                 </h4>
-                <div className="typography-12 text-white/40">
+                <div className="text-[11px] text-white/45 mt-1">
                   {selectedSessionDetail.created_at} · 총 {selectedSessionDetail.messages.length}개 대화
                 </div>
               </div>
@@ -300,32 +401,64 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
                 <div className="h-full flex flex-col items-center justify-center text-white/40 typography-14 text-center px-20">
                   <p>저장된 과거 대화 세션이 없습니다.</p>
                   <p className="typography-12 mt-6 text-white/30">
-                    현재 대화 탭에서 &apos;보관하고 새 대화&apos;를 누르거나 대화 기록 초기화 시 자동으로 여기에 저장됩니다.
+                    현재 대화 탭에서 &apos;새 대화&apos;를 누르면 자동으로 여기에 저장됩니다.
                   </p>
                 </div>
               ) : (
-                <div className="flex flex-col gap-10">
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {sessions.map((session) => (
                     <div
                       key={session.id}
                       onClick={() => handleViewSessionDetail(session.id)}
-                      className="p-14 bg-white/[0.04] hover:bg-white/[0.08] rounded-14 border border-white/10 hover:border-[#FF617F]/40 cursor-pointer transition-all duration-200 group shadow-sm"
+                      style={{
+                        padding: "12px 14px",
+                        borderRadius: 14,
+                        background: "rgba(255, 255, 255, 0.04)",
+                        border: "1px solid rgba(255, 255, 255, 0.09)",
+                        boxShadow: "0 4px 16px rgba(0, 0, 0, 0.18)",
+                        cursor: "pointer",
+                      }}
+                      className="hover:bg-white/[0.08] hover:border-[#FF617F]/45 transition-all duration-150 group"
                     >
-                      <div className="flex justify-between items-start gap-8">
-                        <h4 className="typography-14 font-bold text-white group-hover:text-[#FF617F] transition-colors truncate flex-1">
+                      <div className="flex justify-between items-center" style={{ gap: 8 }}>
+                        <h4 className="text-[13.5px] font-semibold text-white/90 group-hover:text-[#ff8da3] transition-colors truncate flex-1">
                           {session.title}
                         </h4>
                         <button
+                          type="button"
                           onClick={(e) => handleDeleteSession(session.id, e)}
                           title="삭제"
-                          className="w-24 h-24 rounded-6 flex items-center justify-center text-white/40 hover:text-red-400 hover:bg-red-500/10 transition-all text-xs cursor-pointer"
+                          style={{
+                            width: 26,
+                            height: 26,
+                            borderRadius: 7,
+                            border: "none",
+                            background: "transparent",
+                            color: "rgba(255, 255, 255, 0.42)",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                          className="hover:text-rose-400 hover:bg-rose-500/15 transition-all"
                         >
-                          ✕
+                          <IconTrash size={13} />
                         </button>
                       </div>
-                      <div className="mt-8 flex justify-between items-center typography-12 text-white/50">
-                        <span className="font-mono text-[11px]">{session.created_at}</span>
-                        <span className="px-8 py-2 rounded-full bg-white/10 font-bold text-white/70 text-[11px] font-mono">
+                      <div className="flex justify-between items-center" style={{ marginTop: 8 }}>
+                        <span className="font-mono text-[11px] text-white/45">{session.created_at}</span>
+                        <span
+                          style={{
+                            padding: "2px 8px",
+                            borderRadius: 999,
+                            background: "rgba(255, 255, 255, 0.08)",
+                            border: "1px solid rgba(255, 255, 255, 0.10)",
+                            color: "rgba(255, 255, 255, 0.72)",
+                            fontSize: 11,
+                          }}
+                          className="font-mono font-semibold"
+                        >
                           {session.message_count}개
                         </span>
                       </div>
@@ -385,30 +518,97 @@ const Chat = ({ role, message }: { role: string; message: string }) => {
   };
 
   return (
-    <div className={`my-12 flex gap-10 ${isAssistant ? "flex-row justify-start" : "flex-row-reverse justify-start"}`}>
+    <div
+      style={{
+        marginBottom: 16,
+        display: "flex",
+        gap: 10,
+        flexDirection: isAssistant ? "row" : "row-reverse",
+        alignItems: "flex-start",
+      }}
+    >
       {/* 아바타 / 사용자 아이콘 */}
       {isAssistant ? (
-        <div className="w-[34px] h-[34px] rounded-full border border-[#FF617F]/50 bg-[#1c1a24] shadow-sm overflow-hidden shrink-0 flex items-center justify-center mt-1">
+        <div
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 999,
+            overflow: "hidden",
+            flexShrink: 0,
+            marginTop: 2,
+            border: "1.5px solid rgba(255, 97, 127, 0.55)",
+            background: "#1c1a24",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.3)",
+          }}
+        >
           <img src="/zena-avatar.png" alt="ZENA" className="w-full h-full object-cover scale-110" />
         </div>
       ) : (
-        <div className="w-[34px] h-[34px] rounded-full border border-[#FF617F]/30 bg-gradient-to-tr from-[#3b2742] to-[#5d3b66] text-white font-bold text-[11px] flex items-center justify-center shrink-0 mt-1 shadow-sm">
+        <div
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 999,
+            overflow: "hidden",
+            flexShrink: 0,
+            marginTop: 2,
+            border: "1px solid rgba(255, 255, 255, 0.16)",
+            background: "linear-gradient(135deg, rgba(255, 92, 138, 0.32), rgba(168, 85, 247, 0.32))",
+            color: "#ffffff",
+            fontSize: 11,
+            fontWeight: 700,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.25)",
+          }}
+        >
           나
         </div>
       )}
 
       {/* 말풍선 컨테이너 */}
-      <div className={`max-w-[82%] flex flex-col ${isAssistant ? "items-start" : "items-end"}`}>
-        <div className="text-[10px] text-white/40 mb-3 px-4 font-mono font-medium">
+      <div
+        style={{
+          maxWidth: "80%",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: isAssistant ? "flex-start" : "flex-end",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 10.5,
+            color: "rgba(255, 255, 255, 0.45)",
+            marginBottom: 5,
+            padding: "0 4px",
+            fontWeight: 500,
+          }}
+        >
           {isAssistant ? "제나 (ZENA)" : "나"}
         </div>
         <div
-          style={{ userSelect: "text" }}
-          className={`px-14 py-10 rounded-2xl text-[13px] leading-relaxed shadow-sm select-text break-words ${
-            isAssistant
-              ? "bg-[#1f1e2c] text-[#f2f1f6] border border-white/10 rounded-tl-sm"
-              : "bg-[#2b2238] text-[#fbfaff] border border-[#a87db8]/30 rounded-tr-sm"
-          }`}
+          style={{
+            userSelect: "text",
+            padding: "10px 14px",
+            fontSize: 13.5,
+            lineHeight: 1.58,
+            wordBreak: "break-word",
+            boxShadow: "0 6px 20px rgba(0, 0, 0, 0.22)",
+            borderRadius: isAssistant ? "4px 16px 16px 16px" : "16px 4px 16px 16px",
+            background: isAssistant
+              ? "rgba(255, 255, 255, 0.06)"
+              : "linear-gradient(135deg, rgba(255, 92, 138, 0.26) 0%, rgba(225, 29, 72, 0.20) 100%)",
+            border: isAssistant
+              ? "1px solid rgba(255, 255, 255, 0.11)"
+              : "1px solid rgba(255, 120, 155, 0.36)",
+            color: isAssistant ? "rgba(243, 244, 246, 0.94)" : "#fff5f7",
+          }}
+          className="select-text"
         >
           <div className="whitespace-pre-wrap">{renderMessageWithLinks(message)}</div>
         </div>

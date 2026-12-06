@@ -16,6 +16,7 @@ import {
 } from "@/types/workspace";
 import { COMFY_5090_URL, COMFY_PYTHON_PATH } from "@/server/workflowComfyBridge";
 import { ensure5090Mode, VISION_CRITIC_MODEL } from "@/server/workflowToolRegistry";
+import { notifyZenaTelegram } from "./telegramNotify";
 import {
   callSunoTool,
   chooseSongStartSec,
@@ -3162,6 +3163,7 @@ export async function runKpopMvMetaPipeline(
       state,
       timestamp: Date.now(),
     });
+    notifyZenaTelegram(`K-POP MV (${state.concept || runId})`, "완료", state.finalVideo?.filename);
     return state;
   } catch (err: any) {
     if (isAbortError(err) || signal?.aborted) {
@@ -3186,6 +3188,7 @@ export async function runKpopMvMetaPipeline(
       state,
       timestamp: Date.now(),
     });
+    notifyZenaTelegram(`K-POP MV (${state.concept || runId})`, "오류", message);
     return state;
   }
 }

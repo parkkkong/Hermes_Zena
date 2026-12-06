@@ -3,6 +3,7 @@ import { MultiAgentTopology, WorkspaceConfig, WorkspaceRunEvent } from "@/types/
 import { runWorkspaceOrchestration } from "@/server/workspaceOrchestrator";
 import { runTradingDesk } from "@/server/tradingDeskRunner";
 import { MvStudioOptions, runMvStudio } from "@/server/mvStudioRunner";
+import { notifyZenaTelegram } from "@/server/telegramNotify";
 
 export const config = {
   api: {
@@ -48,6 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   res.flushHeaders?.();
 
   const abortController = new AbortController();
+  const notifyLabel = [workspace.title || runner, task].filter(Boolean).join(" - ");
   let clientClosed = false;
 
   // 연결 종료 감지는 res 기준 (Next.js가 본문을 미리 읽어 req "close"는 핸들러 진입 전에 이미 발생할 수 있음)
@@ -97,7 +99,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         abortController.signal
       );
     }
+    if (!abortController.signal.aborted) {
+      notifyZenaTelegram(notifyLabel, "완료");
+    }
   } catch (err: any) {
+    if (!abortController.signal.aborted) {
+      notifyZenaTelegram(notifyLabel, "오류", err?.message);
+    }
     if (!abortController.signal.aborted && !res.writableEnded) {
       emit({
         type: "run_error",

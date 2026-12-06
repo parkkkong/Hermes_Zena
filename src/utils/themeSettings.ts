@@ -12,7 +12,7 @@ export interface GlobalSettings {
   gpuEndpoint: string; // Default: http://localhost:8000
   ttsVolume: number;  // Default: 70 (0 ~ 100 %)
   smalltalkEnabled?: boolean; // Default: true (혼잣말 모드 On/Off)
-  smalltalkInterval?: "frequent" | "rare"; // Default: "frequent" (자주: 20~35초 / 드물게: 1~2분)
+  smalltalkInterval?: "frequent" | "normal" | "rare"; // Default: "frequent" (자주: 2분 / 보통: 5분 / 드물게: 20분)
 }
 
 export const DEFAULT_SETTINGS: GlobalSettings = {
@@ -119,8 +119,8 @@ export function loadGlobalSettings(): GlobalSettings {
     const ttsVolume = rawVolume !== null ? Math.max(0, Math.min(100, Number(rawVolume))) : DEFAULT_SETTINGS.ttsVolume;
     const rawSmalltalkEnabled = localStorage.getItem("zena_smalltalk_enabled");
     const smalltalkEnabled = rawSmalltalkEnabled !== null ? rawSmalltalkEnabled === "true" : (DEFAULT_SETTINGS.smalltalkEnabled ?? true);
-    const rawSmalltalkInterval = localStorage.getItem("zena_smalltalk_interval") as "frequent" | "rare";
-    const smalltalkInterval = (rawSmalltalkInterval === "frequent" || rawSmalltalkInterval === "rare") ? rawSmalltalkInterval : (DEFAULT_SETTINGS.smalltalkInterval ?? "frequent");
+    const rawSmalltalkInterval = localStorage.getItem("zena_smalltalk_interval") as "frequent" | "normal" | "rare";
+    const smalltalkInterval = (rawSmalltalkInterval === "frequent" || rawSmalltalkInterval === "normal" || rawSmalltalkInterval === "rare") ? rawSmalltalkInterval : (DEFAULT_SETTINGS.smalltalkInterval ?? "frequent");
 
     return { themeColor, themeMode, speechStyle, agentName, userName, gpuEndpoint, ttsVolume, smalltalkEnabled, smalltalkInterval };
   } catch {

@@ -136,9 +136,11 @@ export class DshAvatarRuntime {
   private _isAvatarVisible = true;
   private _smalltalkEnabled: boolean =
     typeof window !== "undefined" ? localStorage.getItem("zena_smalltalk_enabled") !== "false" : true;
-  private _smalltalkInterval: "frequent" | "rare" =
-    typeof window !== "undefined" && localStorage.getItem("zena_smalltalk_interval") === "rare"
-      ? "rare"
+  private _smalltalkInterval: "frequent" | "normal" | "rare" =
+    typeof window !== "undefined" &&
+    (localStorage.getItem("zena_smalltalk_interval") === "rare" ||
+      localStorage.getItem("zena_smalltalk_interval") === "normal")
+      ? (localStorage.getItem("zena_smalltalk_interval") as "normal" | "rare")
       : "frequent";
 
   // 오일러/쿼터니언 임시 객체
@@ -539,13 +541,15 @@ export class DshAvatarRuntime {
   // 혼잣말 On/Off 및 빈도 실시간 반영
   public configureSmalltalk(
     enabled?: boolean,
-    interval?: "frequent" | "rare",
+    interval?: "frequent" | "normal" | "rare",
     triggerSoon: boolean = false
   ) {
     const prevEnabled = this._smalltalkEnabled;
     const prevInterval = this._smalltalkInterval;
     if (typeof enabled === "boolean") this._smalltalkEnabled = enabled;
-    if (interval === "frequent" || interval === "rare") this._smalltalkInterval = interval;
+    if (interval === "frequent" || interval === "normal" || interval === "rare") {
+      this._smalltalkInterval = interval;
+    }
 
     const now = performance.now();
     if (!this._smalltalkEnabled) {
@@ -942,9 +946,18 @@ export class DshAvatarRuntime {
 
     // 자율 유휴 스몰톡 (Idle Smalltalk) 스케줄러 (설정된 혼잣말 모드 및 주기에 맞춰 동작)
     const isSmalltalkEnabled = this._smalltalkEnabled;
-    const isRareInterval = this._smalltalkInterval === "rare";
-    const baseIdleTime = isRareInterval ? 60000 : 20000;
-    const jitterIdleTime = isRareInterval ? 50000 : 15000;
+    const baseIdleTime =
+      this._smalltalkInterval === "rare"
+        ? 1200000
+        : this._smalltalkInterval === "normal"
+        ? 300000
+        : 120000;
+    const jitterIdleTime =
+      this._smalltalkInterval === "rare"
+        ? 60000
+        : this._smalltalkInterval === "normal"
+        ? 30000
+        : 20000;
 
     if (
       isSmalltalkEnabled &&
