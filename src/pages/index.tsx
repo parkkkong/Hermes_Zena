@@ -653,9 +653,23 @@ export default function Home() {
   }, [fetchModels]);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const ttsAbortControllerRef = useRef<AbortController | null>(null);
+  const ttsSessionIdRef = useRef<number>(0);
   const activeReaderRef = useRef<ReadableStreamDefaultReader<any> | null>(null);
   const busRef = useRef<BroadcastChannel | null>(null);
   const chatLogRef = useRef<Message[]>([]);
+
+  const stopActiveTts = useCallback(() => {
+    ttsSessionIdRef.current += 1;
+    if (ttsAbortControllerRef.current) {
+      ttsAbortControllerRef.current.abort();
+      ttsAbortControllerRef.current = null;
+    }
+    setIsSpeaking(false);
+    if (viewer.model) {
+      viewer.model.stopSpeak();
+    }
+  }, [viewer]);
   // 이미지 노드 선택 대기 중인 요청 (5090·3090 둘 다 켜져 있을 때)
   // /이미지! 보류 질문: node = "3090/5090 어디서?", engine = "3090 엔진·LoRA 뭘로?"
   const pendingImageRef = useRef<
@@ -810,12 +824,9 @@ export default function Home() {
       activeReaderRef.current = null;
     }
     setChatProcessing(false);
-    setIsSpeaking(false);
-    if (viewer.model) {
-      viewer.model.stopSpeak();
-    }
+    stopActiveTts();
     busRef.current?.postMessage({ type: "STREAM_END", fullText: "" } as ZenaBusEvent);
-  }, [viewer]);
+  }, [stopActiveTts]);
 
 
   useEffect(() => {
@@ -1254,6 +1265,7 @@ export default function Home() {
         const activeSessId = ensureActiveSessionId();
 
         // 1. 대화창 처리 중 상태 활성화 (페이드아웃 차단 & 아바타 상태 표시)
+        stopActiveTts();
         setChatProcessing(true);
 
         // 사용자 메시지 추가
@@ -1481,6 +1493,7 @@ export default function Home() {
       }
 
 
+      stopActiveTts();
       setChatProcessing(true);
       setCurrentTps(null);
       currentTpsRef.current = null;
@@ -1538,6 +1551,10 @@ export default function Home() {
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
 
+      const ttsAbortController = new AbortController();
+      ttsAbortControllerRef.current = ttsAbortController;
+      const myTtsSessionId = ++ttsSessionIdRef.current;
+
       // LM Studio 모델 안전 호출: 기존 모델 언로드 및 VRAM 안정화 대기 (5초)
       try {
         const prepRes = await fetch("/api/models/prepare", {
@@ -1568,6 +1585,10 @@ export default function Home() {
       if (abortController.signal.aborted) {
         setChatProcessing(false);
         abortControllerRef.current = null;
+        if (ttsAbortControllerRef.current === ttsAbortController) {
+          ttsAbortController.abort();
+          ttsAbortControllerRef.current = null;
+        }
         busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
         return;
       }
@@ -1596,6 +1617,10 @@ export default function Home() {
       if (stream == null || abortController.signal.aborted) {
         setChatProcessing(false);
         abortControllerRef.current = null;
+        if (ttsAbortControllerRef.current === ttsAbortController) {
+          ttsAbortController.abort();
+          ttsAbortControllerRef.current = null;
+        }
         busRef.current?.postMessage({ type: "STREAM_END" } as ZenaBusEvent);
         return;
       }
@@ -1622,7 +1647,7 @@ export default function Home() {
         isTypingRunning = true;
 
         while (displayedMessage.length < targetText.length) {
-          if (abortController.signal.aborted) break;
+          if (abortController.signal.aborted || ttsAbortController.signal.aborted) break;
 
           // 사용자가 설정한 텍스트 출력 속도(textSpeed ms)를 그대로 존중
           const currentSpeed = textSpeed;
@@ -1698,7 +1723,8 @@ export default function Home() {
             !earlyPrefetchSent &&
             isTtsEnabledRef.current &&
             viewer?.model &&
-            !abortController.signal.aborted
+            !abortController.signal.aborted &&
+            !ttsAbortController.signal.aborted
           ) {
             const rawTtsText = cleanTtsSpeech(cleanDisplayMessage(receivedMessage, false));
             // 문장 종결 부호([.!?] 또는 줄바꿈)를 만났는지 검사
@@ -1719,7 +1745,7 @@ export default function Home() {
                   "",
                   voicePitch,
                   voiceRate,
-                  abortController.signal
+                  ttsAbortController.signal
                 ).catch((err) => {
                   if (err?.name !== "AbortError") {
                     console.warn("[TTS Early Prefetch] 조기 합성 실패 (fallback 예정):", err);
@@ -1784,11 +1810,15 @@ export default function Home() {
           } else {
             // textSpeed > 0: TTS와 겹쳐 실행되도록 잔여 타이핑은 백그라운드 비동기로 진행
             void (async () => {
-              while (displayedMessage.length < targetText.length && !abortController.signal.aborted) {
+              while (
+                displayedMessage.length < targetText.length &&
+                !abortController.signal.aborted &&
+                !ttsAbortController.signal.aborted
+              ) {
                 await runTypingQueue();
                 await new Promise((resolve) => setTimeout(resolve, 20));
               }
-              if (!abortController.signal.aborted) {
+              if (!abortController.signal.aborted && !ttsAbortController.signal.aborted) {
                 displayedMessage = targetText;
                 setAssistantMessage(displayedMessage);
               }
@@ -1814,6 +1844,10 @@ export default function Home() {
       if (abortController.signal.aborted) {
         setChatProcessing(false);
         abortControllerRef.current = null;
+        if (ttsAbortControllerRef.current === ttsAbortController) {
+          ttsAbortController.abort();
+          ttsAbortControllerRef.current = null;
+        }
 
         // 중지된 시점까지 타이핑/수신된 텍스트 추출 (미완성 감정 태그 및 지문 제거)
         const interruptedMessage = cleanDisplayMessage(
@@ -1879,6 +1913,11 @@ export default function Home() {
       if (executedActions.size > 0) {
         console.log("[MediaControl] 미디어 제어 실행 완료 -> 대화 기록 미저장 & 무음 처리");
         setChatProcessing(false);
+        abortControllerRef.current = null;
+        if (ttsAbortControllerRef.current === ttsAbortController) {
+          ttsAbortController.abort();
+          ttsAbortControllerRef.current = null;
+        }
         setAssistantMessage("");
         viewer.model?.stopVisualSpeak();
         // 이번 턴에 들어갔던 user 메시지를 대화 기록에서 깨끗하게 제거하여 이전 상태 복원
@@ -1946,74 +1985,141 @@ export default function Home() {
         }
       }
 
-      // TTS 음성 합성 및 립싱크 발화 (isTtsEnabled가 true이고 중단되지 않았을 때만 발화)
-      if (summaryTts && viewer.model && isTtsEnabledRef.current && !abortController.signal.aborted) {
+      const shouldSpeak = Boolean(
+        summaryTts &&
+          viewer.model &&
+          isTtsEnabledRef.current &&
+          !ttsAbortController.signal.aborted &&
+          ttsSessionIdRef.current === myTtsSessionId
+      );
+
+      // 말풍선(AssistantText)이 조기 페이드아웃되지 않도록 같은 동기 배치에서 isSpeaking을 먼저 켠 뒤
+      // chatProcessing을 해제하여 입력창 활성화 및 자동 포커싱을 즉시 복원한다.
+      if (shouldSpeak) {
         setIsSpeaking(true);
-        try {
-          // 1. 선행 프리페치된 첫 문장 오디오 활용
-          if (earlyAudioPromise && prefetchedSentence) {
-            if (summaryTts === prefetchedSentence || sentences.length <= 1) {
-              console.log("[TTS Early Prefetch] 선행 합성된 1문장 오디오 즉시 재생 (0.1초 딜레이 해소)");
-              const audioBuffer = await earlyAudioPromise;
-              if (audioBuffer && !abortController.signal.aborted && viewer.model) {
-                await viewer.model.speak(audioBuffer, {
-                  expression: (currentEmotion as any) || "neutral",
-                  talk: {
-                    message: summaryTts,
-                    speakerX: 0,
-                    speakerY: 0,
-                    style: "talk",
-                  },
-                });
-              }
-            } else if (sentences[0] === prefetchedSentence) {
-              // 복수 문장인 경우: 선행 합성된 첫 문장을 즉시 재생하면서, 잔여 문장(2~3문장)은 첫 문장 재생 중 백그라운드 합성
-              console.log("[TTS Early Prefetch] 첫 문장 즉시 재생 & 잔여 문장 백그라운드 파이프라인 가동");
-              const remainingText = sentences.slice(1, 3).join(" ");
-              const remainingPromise = remainingText
-                ? fetchAudio(
-                    {
-                      message: remainingText,
+      }
+      abortControllerRef.current = null;
+      setChatProcessing(false);
+
+      // TTS 음성 합성 및 립싱크 발화 (텍스트 출력 완료 후 비동기 백그라운드 진행)
+      if (shouldSpeak) {
+        void (async () => {
+          try {
+            // 1. 선행 프리페치된 첫 문장 오디오 활용
+            if (earlyAudioPromise && prefetchedSentence) {
+              if (summaryTts === prefetchedSentence || sentences.length <= 1) {
+                console.log("[TTS Early Prefetch] 선행 합성된 1문장 오디오 즉시 재생 (0.1초 딜레이 해소)");
+                const audioBuffer = await earlyAudioPromise;
+                if (
+                  audioBuffer &&
+                  !ttsAbortController.signal.aborted &&
+                  ttsSessionIdRef.current === myTtsSessionId &&
+                  viewer.model
+                ) {
+                  await viewer.model.speak(audioBuffer, {
+                    expression: (currentEmotion as any) || "neutral",
+                    talk: {
+                      message: summaryTts,
                       speakerX: 0,
                       speakerY: 0,
                       style: "talk",
                     },
-                    "",
-                    voicePitch,
-                    voiceRate,
-                    abortController.signal
-                  ).catch(() => null)
-                : null;
-
-              const firstAudioBuffer = await earlyAudioPromise;
-              if (firstAudioBuffer && !abortController.signal.aborted && viewer.model) {
-                await viewer.model.speak(firstAudioBuffer, {
-                  expression: (currentEmotion as any) || "neutral",
-                  talk: {
-                    message: prefetchedSentence,
-                    speakerX: 0,
-                    speakerY: 0,
-                    style: "talk",
-                  },
-                });
-
-                if (remainingPromise && !abortController.signal.aborted && viewer.model) {
-                  const remainingAudioBuffer = await remainingPromise;
-                  if (remainingAudioBuffer && !abortController.signal.aborted && viewer.model) {
-                    await viewer.model.speak(remainingAudioBuffer, {
-                      expression: (currentEmotion as any) || "neutral",
-                      talk: {
+                  });
+                }
+              } else if (sentences[0] === prefetchedSentence) {
+                // 복수 문장인 경우: 선행 합성된 첫 문장을 즉시 재생하면서, 잔여 문장(2~3문장)은 첫 문장 재생 중 백그라운드 합성
+                console.log("[TTS Early Prefetch] 첫 문장 즉시 재생 & 잔여 문장 백그라운드 파이프라인 가동");
+                const remainingText = sentences.slice(1, 3).join(" ");
+                const remainingPromise = remainingText
+                  ? fetchAudio(
+                      {
                         message: remainingText,
                         speakerX: 0,
                         speakerY: 0,
                         style: "talk",
                       },
-                    });
+                      "",
+                      voicePitch,
+                      voiceRate,
+                      ttsAbortController.signal
+                    ).catch(() => null)
+                  : null;
+
+                const firstAudioBuffer = await earlyAudioPromise;
+                if (
+                  firstAudioBuffer &&
+                  !ttsAbortController.signal.aborted &&
+                  ttsSessionIdRef.current === myTtsSessionId &&
+                  viewer.model
+                ) {
+                  await viewer.model.speak(firstAudioBuffer, {
+                    expression: (currentEmotion as any) || "neutral",
+                    talk: {
+                      message: prefetchedSentence,
+                      speakerX: 0,
+                      speakerY: 0,
+                      style: "talk",
+                    },
+                  });
+
+                  if (
+                    remainingPromise &&
+                    !ttsAbortController.signal.aborted &&
+                    ttsSessionIdRef.current === myTtsSessionId &&
+                    viewer.model
+                  ) {
+                    const remainingAudioBuffer = await remainingPromise;
+                    if (
+                      remainingAudioBuffer &&
+                      !ttsAbortController.signal.aborted &&
+                      ttsSessionIdRef.current === myTtsSessionId &&
+                      viewer.model
+                    ) {
+                      await viewer.model.speak(remainingAudioBuffer, {
+                        expression: (currentEmotion as any) || "neutral",
+                        talk: {
+                          message: remainingText,
+                          speakerX: 0,
+                          speakerY: 0,
+                          style: "talk",
+                        },
+                      });
+                    }
                   }
+                }
+              } else {
+                // 첫 문장이 달라진 경우 일반 합성
+                const audioBuffer = await fetchAudio(
+                  {
+                    message: summaryTts,
+                    speakerX: 0,
+                    speakerY: 0,
+                    style: "talk",
+                  },
+                  "",
+                  voicePitch,
+                  voiceRate,
+                  ttsAbortController.signal
+                );
+                if (
+                  audioBuffer &&
+                  !ttsAbortController.signal.aborted &&
+                  ttsSessionIdRef.current === myTtsSessionId &&
+                  viewer.model
+                ) {
+                  await viewer.model.speak(audioBuffer, {
+                    expression: (currentEmotion as any) || "neutral",
+                    talk: {
+                      message: summaryTts,
+                      speakerX: 0,
+                      speakerY: 0,
+                      style: "talk",
+                    },
+                  });
                 }
               }
             } else {
-              // 첫 문장이 달라진 경우 일반 합성
+              // 선행 프리페치가 없었던 경우 일반 합성
               const audioBuffer = await fetchAudio(
                 {
                   message: summaryTts,
@@ -2024,9 +2130,14 @@ export default function Home() {
                 "",
                 voicePitch,
                 voiceRate,
-                abortController.signal
+                ttsAbortController.signal
               );
-              if (audioBuffer && !abortController.signal.aborted && viewer.model) {
+              if (
+                audioBuffer &&
+                !ttsAbortController.signal.aborted &&
+                ttsSessionIdRef.current === myTtsSessionId &&
+                viewer.model
+              ) {
                 await viewer.model.speak(audioBuffer, {
                   expression: (currentEmotion as any) || "neutral",
                   talk: {
@@ -2038,48 +2149,27 @@ export default function Home() {
                 });
               }
             }
-          } else {
-            // 선행 프리페치가 없었던 경우 일반 합성
-            const audioBuffer = await fetchAudio(
-              {
-                message: summaryTts,
-                speakerX: 0,
-                speakerY: 0,
-                style: "talk",
-              },
-              "",
-              voicePitch,
-              voiceRate,
-              abortController.signal
-            );
-            if (audioBuffer && !abortController.signal.aborted && viewer.model) {
-              await viewer.model.speak(audioBuffer, {
-                expression: (currentEmotion as any) || "neutral",
-                talk: {
-                  message: summaryTts,
-                  speakerX: 0,
-                  speakerY: 0,
-                  style: "talk",
-                },
-              });
+          } catch (ttsErr: any) {
+            if (ttsErr?.name !== "AbortError") {
+              console.error("TTS Playback Error:", ttsErr);
+            }
+          } finally {
+            if (ttsSessionIdRef.current === myTtsSessionId) {
+              setIsSpeaking(false);
+            }
+            if (ttsAbortControllerRef.current === ttsAbortController) {
+              ttsAbortControllerRef.current = null;
             }
           }
-        } catch (ttsErr: any) {
-          if (ttsErr?.name !== "AbortError") {
-            console.error("TTS Playback Error:", ttsErr);
-          }
-        } finally {
-          setIsSpeaking(false);
-          setChatProcessing(false);
-          abortControllerRef.current = null;
-        }
+        })();
       } else {
-        setChatProcessing(false);
-        abortControllerRef.current = null;
+        if (ttsAbortControllerRef.current === ttsAbortController) {
+          ttsAbortControllerRef.current = null;
+        }
       }
 
     },
-    [getEffectiveSystemPrompt, chatLog, openAiKey, selectedModel, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate, ensureActiveSessionId, handleSaveAndNewChat, handleTriggerChestWave, handleTriggerSexySway, handleTriggerZeroTwo]
+    [getEffectiveSystemPrompt, chatLog, openAiKey, selectedModel, handleEmotionChange, viewer, textSpeed, voicePitch, voiceRate, ensureActiveSessionId, handleSaveAndNewChat, handleTriggerChestWave, handleTriggerSexySway, handleTriggerZeroTwo, stopActiveTts]
   );
 
   const handleChangeAvatarZoom = useCallback((zoom: number) => {
