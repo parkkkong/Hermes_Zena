@@ -106,7 +106,7 @@ export const AssistantText = ({
   // URL을 하이퍼링크로 변환하는 함수
   const renderMessageWithLinks = (text: string) => {
     const urlRegex = /(https?:\/\/[^\s]+)/g;
-    const cleanText = cleanDisplayMessage(text);
+    const cleanText = cleanDisplayMessage(text).replace(/\*\*([^*]+)\*\*/g, "$1");
     
     return cleanText.split(urlRegex).map((part, i) => {
       if (part.match(urlRegex)) {
@@ -148,8 +148,9 @@ export const AssistantText = ({
         } ${!isVisible ? 'scale-95 blur-sm hover:scale-100 hover:blur-none' : 'scale-100 blur-none'}`}>
           <div 
             ref={scrollRef}
-            className="px-24 pt-24 pb-20 h-[156px] overflow-y-scroll custom-scrollbar"
-            style={{ pointerEvents: 'auto' }}
+            className="px-24 pt-24 pb-20 overflow-y-auto custom-scrollbar"
+            // 짧은 답은 기존 높이, 긴 답은 내용만큼 키우되 캐릭터 목 아래(화면 높이의 약 62% 지점)까지만
+            style={{ pointerEvents: 'auto', minHeight: 156, maxHeight: 'max(156px, calc(62vh - 130px))' }}
           >
             <div 
               style={{ color: isMutter ? '#c8d2f5' : isSmalltalk ? '#ffe3ee' : textColor, userSelect: 'text' }}

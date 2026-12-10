@@ -19,6 +19,7 @@ import {
   IconModels,
   IconPanelLeftClose,
   IconPanelLeftOpen,
+  IconProjects,
   IconSettings,
   IconWorkflow,
   IconWorkspace,
@@ -29,6 +30,8 @@ import { WorkspaceRoomsPanel } from "./sidebar/WorkspaceRoomsPanel";
 import { ModelItem, ModelsPanel } from "./sidebar/ModelsPanel";
 import { WorkflowsPanel } from "./sidebar/WorkflowsPanel";
 import { McpPanel } from "./sidebar/McpPanel";
+import { ProjectsPanel } from "./sidebar/ProjectsPanel";
+import { ZenosHealthPanel } from "./sidebar/ZenosHealthPanel";
 
 export const SIDEBAR_RAIL_WIDTH = 60;
 
@@ -189,6 +192,7 @@ export const SidebarRail = ({
       count: `${mcpServers.filter((m) => m.status === "connected").length}/${mcpServers.length}`,
       icon: <IconMcp size={18} />,
     },
+    { id: "projects", label: "프로젝트 현황", icon: <IconProjects size={18} /> },
   ];
 
   const handleTabClick = (tabId: WorkspaceTab) => {
@@ -394,7 +398,19 @@ export const SidebarRail = ({
               onDeleteMcpServer={onDeleteMcpServer}
               onRefreshMcpServers={onRefreshMcpServers}
               onReloadGateway={onReloadMcpGateway}
+              onOpenHealthView={onSelectArtifact}
             />
+          )}
+
+          {currentTab === "projects" && (
+            <div className="flex flex-col h-full min-h-0">
+              <div className="flex-1 min-h-0">
+                <ProjectsPanel onOpenBrief={onSelectArtifact} />
+              </div>
+              <div className="flex-1 min-h-0 border-t border-[var(--dsh-border-subtle)]">
+                <ZenosHealthPanel />
+              </div>
+            </div>
           )}
         </aside>
       )}

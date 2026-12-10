@@ -1,5 +1,6 @@
 import { Message } from "../messages/messages";
 import { buildUrl } from "../../utils/buildUrl";
+import { toModelMessages } from "./attachments";
 import { HermesProfileId, HermesProfileOverride } from "@/types/workspace";
 
 export type { HermesProfileId, HermesProfileOverride };
@@ -45,7 +46,7 @@ export async function getChatResponse(
       },
       body: JSON.stringify({
         model: model,
-        messages: messages,
+        messages: await toModelMessages(messages),
         stream: false,
         temperature,
         max_tokens: 1024,
@@ -85,7 +86,7 @@ export async function getChatResponseStream(
     method: "POST",
     body: JSON.stringify({
       model: model,
-      messages: messages,
+      messages: await toModelMessages(messages),
       stream: true,
       stream_options: { include_usage: true },
       temperature,

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Artifact } from "@/types/workspace";
 
 type Props = {
@@ -12,6 +12,15 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
   const [copied, setCopied] = useState(false);
   const [folderOpening, setFolderOpening] = useState(false);
   const [activeView, setActiveView] = useState<"code" | "preview">("code");
+
+  // html 아티팩트는 꾸며진 결과를 바로 보여주는 게 목적이라 미리보기 탭으로 연다
+  useEffect(() => {
+    if (artifact?.type === "html") {
+      setActiveView("preview");
+    } else if (artifact) {
+      setActiveView("code");
+    }
+  }, [artifact?.id, artifact?.type]);
 
   if (!artifact) return null;
 
@@ -65,22 +74,22 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
   return (
     <div 
       style={isFullWidth ? undefined : { width: `${width}px` }}
-      className={`h-full bg-[#181822] flex flex-col z-10 shadow-2xl transition-all duration-100 ${
-        isFullWidth ? "w-full flex-1 border-l-0" : "shrink-0 border-l border-white/10"
+      className={`h-full bg-[var(--dsh-sidebar-bg)] flex flex-col z-10 shadow-2xl transition-all duration-100 ${
+        isFullWidth ? "w-full flex-1 border-l-0" : "shrink-0 border-l border-[var(--dsh-border-subtle)]"
       }`}
     >
       {/* 1. 상단 캔버스 헤더 */}
-      <div className="h-[56px] px-[16px] bg-[#1F1F2C] border-b border-white/10 flex items-center justify-between shrink-0">
+      <div className="h-[56px] px-[16px] border-b border-[var(--dsh-border-subtle)] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-[8px] min-w-0 pr-[8px]">
           <span className="text-lg">{typeIcon}</span>
           <div className="flex flex-col min-w-0">
-            <span className="font-bold text-xs text-white truncate max-w-[280px]">
+            <span className="font-bold text-xs text-[var(--dsh-text-primary)] truncate max-w-[280px]">
               {artifact.title}
             </span>
-            <div className="flex items-center gap-[6px] text-[10px] text-white/40 font-mono">
+            <div className="flex items-center gap-[6px] text-[10px] text-[var(--dsh-text-muted)] font-mono">
               <span>{artifact.type.toUpperCase()}</span>
               {artifact.metadata?.modelUsed && (
-                <span className="text-purple-300 font-sans">• {artifact.metadata.modelUsed}</span>
+                <span className="text-[var(--dsh-text-secondary)] font-sans">• {artifact.metadata.modelUsed}</span>
               )}
             </div>
           </div>
@@ -92,20 +101,20 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
           {artifact.metadata?.smbPath && (
             <button
               onClick={handleOpenFolder}
-              className="px-[10px] py-[5px] bg-white/10 hover:bg-white/20 active:scale-95 text-white text-xs font-semibold rounded-[6px] flex items-center gap-[4px] transition-all border border-white/5"
-              title="Windows 탐색기에서 Z: 파일 위치 열기"
+              className="px-[10px] py-[5px] bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] active:scale-95 text-[var(--dsh-text-primary)] text-xs font-semibold rounded-[6px] flex items-center gap-[4px] transition-all border border-[var(--dsh-border-subtle)]"
+              title="Windows 탐색기에서 파일 위치 열기"
             >
               <span>{folderOpening ? "✓" : "📂"}</span>
-              <span>{folderOpening ? "열림" : "Z: 열기"}</span>
+              <span>{folderOpening ? "열림" : "폴더 열기"}</span>
             </button>
           )}
 
           {artifact.type === "html" && (
-            <div className="flex bg-black/40 p-[2px] rounded-[6px] border border-white/5 mr-[6px]">
+            <div className="flex bg-[var(--dsh-surface-subtle)] p-[2px] rounded-[6px] border border-[var(--dsh-border-subtle)] mr-[6px]">
               <button
                 onClick={() => setActiveView("code")}
                 className={`px-[8px] py-[3px] text-[10px] font-bold rounded-[4px] transition-all ${
-                  activeView === "code" ? "bg-[#856292] text-white" : "text-white/40 hover:text-white"
+                  activeView === "code" ? "bg-[var(--zena-pink)] text-[#fff]" : "text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)]"
                 }`}
               >
                 Code
@@ -113,7 +122,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
               <button
                 onClick={() => setActiveView("preview")}
                 className={`px-[8px] py-[3px] text-[10px] font-bold rounded-[4px] transition-all ${
-                  activeView === "preview" ? "bg-[#856292] text-white" : "text-white/40 hover:text-white"
+                  activeView === "preview" ? "bg-[var(--zena-pink)] text-[#fff]" : "text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)]"
                 }`}
               >
                 Preview
@@ -124,7 +133,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
           {!isMedia && (
             <button
               onClick={handleCopy}
-              className="px-[10px] py-[5px] bg-white/10 hover:bg-white/20 active:scale-95 text-white text-xs font-semibold rounded-[6px] flex items-center gap-[4px] transition-all"
+              className="px-[10px] py-[5px] bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] active:scale-95 text-[var(--dsh-text-primary)] text-xs font-semibold rounded-[6px] flex items-center gap-[4px] transition-all"
               title="클립보드에 복사"
             >
               <span>{copied ? "✓" : "📋"}</span>
@@ -134,7 +143,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
 
           <button
             onClick={handleDownload}
-            className="p-[6px] bg-white/10 hover:bg-white/20 active:scale-95 text-white rounded-[6px] transition-all"
+            className="p-[6px] bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] active:scale-95 text-[var(--dsh-text-primary)] rounded-[6px] transition-all"
             title="파일 다운로드"
           >
             💾
@@ -142,7 +151,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
 
           <button
             onClick={onClose}
-            className="p-[6px] text-white/40 hover:text-white hover:bg-white/10 rounded-[6px] transition-colors ml-[4px]"
+            className="p-[6px] text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] rounded-[6px] transition-colors ml-[4px]"
             title="캔버스 닫기"
           >
             ✕
@@ -151,7 +160,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
       </div>
 
       {/* 2. 본문 컨텐츠 영역 */}
-      <div className="flex-1 overflow-auto bg-[#14141B] p-[16px] flex flex-col justify-center items-center">
+      <div className="flex-1 overflow-auto p-[16px] flex flex-col justify-center items-center">
         {isVideo ? (
           <div className="w-full h-full flex flex-col items-center justify-center gap-[12px] p-[8px]">
             <video
@@ -161,9 +170,9 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
               autoPlay
               loop
               playsInline
-              className="max-w-full max-h-[75vh] rounded-[12px] shadow-2xl border border-white/10 bg-black/50"
+              className="max-w-full max-h-[75vh] rounded-[12px] shadow-2xl border border-[var(--dsh-border-subtle)] bg-[var(--dsh-surface-subtle)]"
             />
-            <div className="flex items-center gap-[8px] text-[11px] text-white/60">
+            <div className="flex items-center gap-[8px] text-[11px] text-[var(--dsh-text-muted)]">
               <span>🎬 {artifact.title}</span>
               {artifact.metadata?.resolution && <span>• {artifact.metadata.resolution}</span>}
               {artifact.metadata?.size && <span>• {artifact.metadata.size}</span>}
@@ -171,12 +180,12 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
           </div>
         ) : isAudio ? (
           <div className="w-full h-full flex flex-col items-center justify-center gap-[16px] p-[24px]">
-            <div className="w-[80px] h-[80px] rounded-[20px] bg-gradient-to-br from-purple-600/30 to-pink-600/30 border border-white/15 flex items-center justify-center text-4xl shadow-2xl">
+            <div className="w-[80px] h-[80px] rounded-[20px] bg-gradient-to-br from-purple-600/30 to-pink-600/30 border border-[var(--dsh-border-subtle)] flex items-center justify-center text-4xl shadow-2xl">
               🎵
             </div>
             <div className="text-center">
-              <h3 className="font-bold text-sm text-white">{artifact.title}</h3>
-              <p className="text-[11px] text-white/50 mt-[4px]">{artifact.metadata?.modelUsed || "Audio Track"}</p>
+              <h3 className="font-bold text-sm text-[var(--dsh-text-primary)]">{artifact.title}</h3>
+              <p className="text-[11px] text-[var(--dsh-text-muted)] mt-[4px]">{artifact.metadata?.modelUsed || "Audio Track"}</p>
             </div>
             <audio
               key={artifact.id}
@@ -191,9 +200,9 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
             <img
               src={artifact.content}
               alt={artifact.title}
-              className="max-w-full max-h-[78vh] rounded-[8px] shadow-2xl border border-white/10 object-contain"
+              className="max-w-full max-h-[78vh] rounded-[8px] shadow-2xl border border-[var(--dsh-border-subtle)] object-contain"
             />
-            <div className="flex items-center gap-[8px] text-[11px] text-white/50">
+            <div className="flex items-center gap-[8px] text-[11px] text-[var(--dsh-text-muted)]">
               <span>{artifact.title}</span>
               {artifact.metadata?.size && <span>• {artifact.metadata.size}</span>}
             </div>
@@ -210,12 +219,12 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
         ) : (
           /* 코드 / 마크다운 소스 뷰어 (줄 번호 포함) */
           <div className="w-full h-full flex leading-relaxed select-text font-mono text-xs overflow-auto">
-            <div className="select-none text-white/20 pr-[16px] text-right font-mono border-r border-white/5 shrink-0">
+            <div className="select-none text-[var(--dsh-text-muted)] pr-[16px] text-right font-mono border-r border-[var(--dsh-border-subtle)] shrink-0">
               {artifact.content.split("\n").map((_, i) => (
                 <div key={i}>{i + 1}</div>
               ))}
             </div>
-            <pre className="pl-[16px] overflow-x-auto text-[#E6E6EF] flex-1">
+            <pre className="pl-[16px] overflow-x-auto text-[var(--dsh-text-primary)] flex-1">
               <code>{artifact.content}</code>
             </pre>
           </div>
@@ -223,7 +232,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
       </div>
 
       {/* 3. 하단 상태 바 */}
-      <div className="h-[32px] px-[16px] bg-[#161620] border-t border-white/5 flex items-center justify-between text-[10px] text-white/40 font-mono shrink-0">
+      <div className="h-[32px] px-[16px] border-t border-[var(--dsh-border-subtle)] flex items-center justify-between text-[10px] text-[var(--dsh-text-muted)] font-mono shrink-0">
         <span>
           {isMedia
             ? `${artifact.metadata?.size || "Unknown size"} • ${artifact.metadata?.modelUsed || "Media"}`

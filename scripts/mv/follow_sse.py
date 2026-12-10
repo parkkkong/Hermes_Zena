@@ -1,7 +1,7 @@
 """Follow a meta-pipeline SSE dump; print one line per stage completion, warning/error, critic verdict. Exit at the end."""
 import json, os, re, sys, time
 
-BASE = "http://192.168.0.26:8188/view?filename={f}&subfolder={sub}&type=output"
+BASE = "http://zenos-b:8188/view?filename={f}&subfolder={sub}&type=output"
 PAT = re.compile(r"[A-Za-z0-9_-]+(?:\.png|-audio\.mp4|_final\.mp4|\.mp4)")
 seen = set()
 

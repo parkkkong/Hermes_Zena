@@ -5,6 +5,8 @@ import { KoeiroParam } from "../constants/koeiroParam";
 export type Message = {
   role: "assistant" | "system" | "user";
   content: string;
+  /** 첨부 이미지 URL (/api/attachments/…). 모델에 보낼 때만 데이터로 바꾼다 */
+  images?: string[];
 };
 
 const talkStyles = [

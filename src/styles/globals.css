@@ -107,7 +107,7 @@
 }
 
 :root[data-theme="classic-dark"] .dsc-composer {
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid var(--zena-pink-border) !important;
   background: var(--dsh-composer-bg) !important;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28) !important;
   backdrop-filter: none;
@@ -115,31 +115,30 @@
 }
 
 :root[data-theme="classic-dark"] .dsc-composer:focus-within {
-  border-color: var(--zena-pink-border, rgba(255, 92, 138, 0.45)) !important;
+  border-color: var(--zena-pink) !important;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36) !important;
 }
 
-/* DSH 스타일 컴포저 (파랑->분홍 그라데이션 보더 & 은은한 외곽 글로우) */
+/* DSH 스타일 컴포저 (사용자 테마 색 보더 & 은은한 외곽 글로우) */
 .dsc-composer {
-  border: 1.5px solid transparent !important;
-  background:
-    linear-gradient(var(--dsh-composer-bg), var(--dsh-composer-bg)) padding-box,
-    linear-gradient(120deg, var(--dsc-blue-soft), var(--dsc-pink)) border-box !important;
-  box-shadow: 0 8px 28px rgba(95, 124, 245, 0.16), 0 0 0 3px rgba(255, 143, 189, 0.1) !important;
+  border: 1.5px solid var(--zena-pink-border) !important;
+  background: var(--dsh-composer-bg) !important;
+  box-shadow: 0 8px 28px rgba(var(--zena-pink-rgb), 0.16), 0 0 0 3px rgba(var(--zena-pink-rgb), 0.1) !important;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   transition: all 0.2s ease-in-out;
 }
 
 .dsc-composer:focus-within {
-  box-shadow: 0 10px 32px rgba(95, 124, 245, 0.28), 0 0 0 4px rgba(255, 143, 189, 0.22) !important;
+  border-color: var(--zena-pink) !important;
+  box-shadow: 0 10px 32px rgba(var(--zena-pink-rgb), 0.28), 0 0 0 4px rgba(var(--zena-pink-rgb), 0.22) !important;
 }
 
-/* DSH 스타일 그라데이션 전송 버튼 */
+/* 전송 버튼 (사용자 테마 색) */
 .dsc-send {
-  background: linear-gradient(135deg, var(--dsc-blue), var(--dsc-pink)) !important;
+  background: var(--zena-pink) !important;
   color: #ffffff !important;
-  box-shadow: 0 4px 14px rgba(255, 143, 189, 0.4) !important;
+  box-shadow: 0 4px 14px var(--zena-pink-glow) !important;
   transition: all 0.15s ease-in-out;
 }
 .dsc-send:hover:not(:disabled) {

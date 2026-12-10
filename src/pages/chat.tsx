@@ -30,14 +30,14 @@ import { buildCurrentTimePromptBlock } from "@/features/constants/systemPromptCo
 import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
-import { detectGenerationTrigger, optimizePrompt } from "@/utils/promptOptimizer";
+import { detectGenerationTrigger, detectDirectMediaType, optimizePrompt } from "@/utils/promptOptimizer";
 import {
   ImageNode,
   NODE_CHOICE_QUESTION,
   detectExplicitImageNode,
   fetchImageNodeStatus,
   parseNodeChoice,
-  pickImageNode,
+  pickImageNode, pickIdleImageNode,
 } from "@/utils/imageNodeRouting";
 import {
   type EngineChoice,
@@ -45,6 +45,7 @@ import {
   buildEngineQuestion,
   buildLoraLetters,
   detectExplicitPreset,
+  ENGINE_PRESETS,
   engineLabel,
   fetchLoras,
   parseEngineChoice,
@@ -394,7 +395,7 @@ export default function ChatWorkspacePage() {
   // 이미지 노드 선택 대기 중인 요청 (5090·3090 둘 다 켜져 있을 때)
   // /이미지! 보류 질문: node = "3090/5090 어디서?", engine = "3090 엔진·LoRA 뭘로?"
   const pendingImageRef = useRef<
-    | { stage: "node"; cleanPrompt: string }
+    | { stage: "node"; cleanPrompt: string; auto?: boolean }
     | { stage: "engine"; cleanPrompt: string; letters: Record<string, LoraInfo>; installed: LoraInfo[] | null }
     | null
   >(null);
@@ -1179,7 +1180,8 @@ export default function ChatWorkspacePage() {
     cleanPrompt: string,
     taskType: "video" | "image",
     forcedNode?: ImageNode,
-    forcedEngine?: { choice: EngineChoice; installed: LoraInfo[] | null }
+    forcedEngine?: { choice: EngineChoice; installed: LoraInfo[] | null },
+    auto = false // 미디어 직통 생성 모드: 한가한 노드를 고르고 3090 엔진은 묻지 않는다
   ) => {
     // 1. 사용자 메시지 등록
     const userMsg: Message = { role: "user", content: rawText };
@@ -1194,6 +1196,14 @@ export default function ChatWorkspacePage() {
     let promptText = cleanPrompt;
     if (isVideo) {
       const st = await fetchImageNodeStatus();
+      if (auto && st?.["5090"].available && !st["5090"].idle) {
+        setMessages([
+          ...updatedMessages,
+          { role: "assistant", content: "⏳ 영상은 5090에서만 만들 수 있는데 지금 다른 작업 중이라 보내지 않았어. 끝난 뒤 다시 요청해줘." },
+        ]);
+        setIsStreaming(false);
+        return;
+      }
       if (st && !st["5090"].available) {
         setMessages([
           ...updatedMessages,
@@ -1210,10 +1220,11 @@ export default function ChatWorkspacePage() {
       if (explicit.node) {
         imageNode = explicit.node;
       } else {
-        const picked = pickImageNode(await fetchImageNodeStatus());
+        const status = await fetchImageNodeStatus();
+        const picked = auto ? pickIdleImageNode(status) : pickImageNode(status);
         if (!picked) {
           // 둘 다 켜져 있음 → 사용자에게 선택을 묻고 다음 답을 기다린다
-          pendingImageRef.current = { stage: "node", cleanPrompt: promptText };
+          pendingImageRef.current = { stage: "node", cleanPrompt: promptText, auto };
           setMessages([...updatedMessages, { role: "assistant", content: NODE_CHOICE_QUESTION }]);
           setIsStreaming(false);
           return;
@@ -1236,8 +1247,8 @@ export default function ChatWorkspacePage() {
     if (!isVideo && imageNode === "3090" && !engineSel) {
       const explicitPreset = detectExplicitPreset(promptText);
       const installed = await fetchLoras();
-      if (explicitPreset) {
-        engineSel = { choice: { preset: explicitPreset, extra: [] }, installed };
+      if (explicitPreset || auto) {
+        engineSel = { choice: { preset: explicitPreset || ENGINE_PRESETS[0], extra: [] }, installed };
       } else {
         const letters = buildLoraLetters(installed || []);
         pendingImageRef.current = { stage: "engine", cleanPrompt: promptText, letters, installed };
@@ -1316,7 +1327,7 @@ export default function ChatWorkspacePage() {
       const promptId = innerData.prompt_id || "N/A";
       const latestFile = firstMedia?.filename || "";
       const is3090 = resData.node === "3090";
-      // 3090 결과는 로컬 디스크(D:\comfy3090\output)를 스트리밍해서, 컨테이너를 꺼도 링크가 살아 있게 한다
+      // 3090 결과는 로컬 디스크(D:\Artifact\3090)를 스트리밍해서, 컨테이너를 꺼도 링크가 살아 있게 한다
       const previewUrl =
         is3090 && latestFile
           ? `/api/artifacts/stream?path=${encodeURIComponent(
@@ -1412,10 +1423,81 @@ export default function ChatWorkspacePage() {
     }
   };
 
+  // [Fast-Path] 미디어 직통 생성 모드의 음악: Suno로 바로 보낸다 (설명만 넘기면 가사·스타일은 Suno가 작성)
+  const handleMusicGeneration = async (rawText: string) => {
+    const userMsg: Message = { role: "user", content: rawText };
+    const updatedMessages = [...messages, userMsg];
+    const sessionId = ensureSessionId();
+    const instrumental = /(연주곡|가사\s*없|보컬\s*없|instrumental|bgm|배경\s*음악)/i.test(rawText);
+    setMessages([
+      ...updatedMessages,
+      {
+        role: "assistant",
+        content: `🎵 **[Suno 직통]** 설명을 Suno로 보냈어!${instrumental ? " (가사 없는 연주곡)" : ""}\n\n⏳ *곡을 만드는 중이야... 보통 몇 분 걸려.*`,
+      },
+    ]);
+    setIsStreaming(false);
+    pushAvatarTaskNotice("running", "Suno로 곡을 만드는 중이야…");
+
+    // 몇 분 걸리므로, 그사이 오간 대화를 덮어쓰지 않고 뒤에 덧붙인다
+    const post = async (content: string) => {
+      if (currentSessionIdRef.current !== sessionId) return;
+      const all: Message[] = [...messagesRef.current, { role: "assistant", content }];
+      messagesRef.current = all;
+      setMessages(all);
+      await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: sessionId, messages: all }),
+      });
+      fetchSessions();
+    };
+
+    const callMusicApi = async (body: object) => {
+      const resp = await fetch("/api/generate/music", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.error) throw new Error(data.error || `HTTP ${resp.status}`);
+      return data;
+    };
+
+    try {
+      const { clipIds } = await callMusicApi({ description: rawText, instrumental });
+      let done = 0;
+      for (const clipId of clipIds as string[]) {
+        let track: any = null;
+        for (let i = 0; i < 10 && !track; i++) {
+          const data = await callMusicApi({ clipId });
+          if (data.status === "done") track = data;
+        }
+        if (!track) continue;
+        done++;
+        await fetchMediaArtifacts();
+        setIsCanvasOpen(true);
+        await post(
+          `🎵 **${track.title}** 완성!\n\n${window.location.origin}${track.url}\n\n* **파일명**: \`${track.filename}\``
+        );
+      }
+      if (!done) throw new Error("제한 시간 안에 곡이 완성되지 않았어. Suno 라이브러리에서 확인해 줘.");
+      pushAvatarTaskNotice("done", "곡 완성! 들어 봐.");
+    } catch (err: any) {
+      console.error("[Fast-Path] 음악 생성 실패:", err);
+      pushAvatarTaskNotice("error", "음악 생성 중에 오류가 났어…");
+      await post(
+        `❌ **[음악 생성 실패]** ${err.message}\n(곡이 이미 만들어졌을 수 있으니, 다시 요청하기 전에 Suno 라이브러리를 확인해 줘)`
+      );
+    }
+  };
+
   // 메시지 전송 로직 (3D 위젯 리더와 연동 or 독립 처리)
-  const handleSendMessage = async (text: string) => {
+  const handleSendMessage = async (text: string, options?: { mediaDirect?: boolean; images?: string[] }) => {
+    const images = options?.images;
     // [Fast-Path] 미디어 제어 명령은 답변/스트리밍 없이 오직 액션만 조용히 즉각 실행!
-    const directAction = detectMediaIntent(text);
+    // 이미지를 첨부한 메시지는 명령 단축 경로를 건너뛰고 모델에게 보낸다
+    const directAction = images ? null : detectMediaIntent(text);
     if (directAction) {
       console.log(`[MediaControl/Chat] 조용한 직통 제어 실행: ${directAction}`);
       await triggerMediaControl(directAction);
@@ -1423,14 +1505,14 @@ export default function ChatWorkspacePage() {
     }
 
     // [Fast-Path] 새 대화 명령은 세션 보관 후 즉각 초기화!
-    if (isNewChatIntent(text)) {
+    if (!images && isNewChatIntent(text)) {
       console.log(`[ChatCommand/Chat] 새 대화 명령 감지 -> 새 대화 실행`);
       await handleNewChat();
       return;
     }
 
     // [Fast-Path] 모니터 끄기 명령은 디스플레이 절전 스크립트를 조용히 즉각 실행!
-    if (isMonitorOffIntent(text)) {
+    if (!images && isMonitorOffIntent(text)) {
       console.log(`[SystemControl/Chat] 모니터 끄기 명령 감지 -> 디스플레이 화면 끄기 실행`);
       await triggerMonitorOff();
       return;
@@ -1438,7 +1520,7 @@ export default function ChatWorkspacePage() {
 
     // [Fast-Path] K-POP MV 메타워크플로우 트리거 (/뮤비, /kpop, /mv)
     const mvTriggerMatch = text.trim().match(/^\/(뮤비|kpop|mv)(?:\s+([\s\S]+))?$/i);
-    if (mvTriggerMatch) {
+    if (!images && mvTriggerMatch) {
       const rawArgs = (mvTriggerMatch[2] || "").trim();
       const isDryRun = /(--dry|드라이런)/i.test(rawArgs);
       const cleanedConcept = rawArgs.replace(/(--dry|드라이런)/gi, "").trim();
@@ -1461,13 +1543,13 @@ export default function ChatWorkspacePage() {
     }
 
     // [Fast-Path] /이미지! 보류 질문에 대한 답: 노드 선택("어디서?") 또는 3090 엔진·LoRA 선택
-    if (pendingImageRef.current) {
+    if (!images && pendingImageRef.current) {
       const pending = pendingImageRef.current;
       pendingImageRef.current = null;
       if (pending.stage === "node") {
         const choice = parseNodeChoice(text);
         if (choice) {
-          await handleDirectGeneration(text, pending.cleanPrompt, "image", choice);
+          await handleDirectGeneration(text, pending.cleanPrompt, "image", choice, undefined, pending.auto);
           return;
         }
       } else {
@@ -1485,14 +1567,25 @@ export default function ChatWorkspacePage() {
 
     // [Fast-Path] 미디어 생성 트리거: /영상 -> 5090 고정, /이미지 -> 노드 지정/접속 상태로 선택
     const genTrigger = detectGenerationTrigger(text);
-    if (genTrigger.isTrigger && genTrigger.type) {
+    if (!images && genTrigger.isTrigger && genTrigger.type) {
       console.log(`[Fast-Path/Chat] 미디어 생성 직통 트리거 감지 (${genTrigger.type}): ${genTrigger.cleanPrompt}`);
       await handleDirectGeneration(text, genTrigger.cleanPrompt, genTrigger.type);
       return;
     }
 
+    // [Fast-Path] 미디어 직통 생성 모드: 슬래시 명령 없이 바로 생성 (음악은 Suno)
+    const directType = options?.mediaDirect && !images ? detectDirectMediaType(text) : null;
+    if (directType === "music") {
+      await handleMusicGeneration(text);
+      return;
+    }
+    if (directType) {
+      await handleDirectGeneration(text, text.trim(), directType, undefined, undefined, true);
+      return;
+    }
+
     cancelGuardUntilRef.current = 0;
-    const userMsg: Message = { role: "user", content: text };
+    const userMsg: Message = { role: "user", content: text, ...(images ? { images } : {}) };
     const updatedMessages = [...messages, userMsg];
     setMessages(updatedMessages);
     setIsStreaming(true);
@@ -2040,10 +2133,10 @@ export default function ChatWorkspacePage() {
                   <div
                     onMouseDown={() => setIsDraggingLeft(true)}
                     onDoubleClick={() => setSidebarWidth(320)}
-                    className="w-[5px] h-full cursor-col-resize hover:bg-[#FF617F] active:bg-[#FF617F] bg-transparent border-r border-[var(--dsh-border-subtle)] transition-colors z-20 shrink-0 select-none group"
+                    className="w-[5px] h-full cursor-col-resize hover:bg-[var(--zena-pink)] active:bg-[var(--zena-pink)] bg-transparent border-r border-[var(--dsh-border-subtle)] transition-colors z-20 shrink-0 select-none group"
                     title="드래그하여 사이드바 너비 조절 (더블클릭 시 320px 복원)"
                   >
-                    <div className="w-[1px] h-full mx-auto bg-[var(--dsh-border-subtle)] group-hover:bg-[#FF617F]" />
+                    <div className="w-[1px] h-full mx-auto bg-[var(--dsh-border-subtle)] group-hover:bg-[var(--zena-pink)]" />
                   </div>
                 )}
 
@@ -2085,10 +2178,10 @@ export default function ChatWorkspacePage() {
                   <div
                     onMouseDown={() => setIsDraggingRight(true)}
                     onDoubleClick={() => setCanvasWidth(560)}
-                    className="w-[5px] h-full cursor-col-resize hover:bg-[#FF617F] active:bg-[#FF617F] bg-transparent border-l border-white/5 transition-colors z-20 shrink-0 select-none group"
+                    className="w-[5px] h-full cursor-col-resize hover:bg-[var(--zena-pink)] active:bg-[var(--zena-pink)] bg-transparent border-l border-[var(--dsh-border-subtle)] transition-colors z-20 shrink-0 select-none group"
                     title="드래그하여 캔버스 너비 조절 (더블클릭 시 560px 복원)"
                   >
-                    <div className="w-[1px] h-full mx-auto bg-white/10 group-hover:bg-[#FF617F]" />
+                    <div className="w-[1px] h-full mx-auto bg-[var(--dsh-border-subtle)] group-hover:bg-[var(--zena-pink)]" />
                   </div>
                 )}
               </>

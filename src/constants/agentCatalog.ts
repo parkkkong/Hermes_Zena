@@ -49,7 +49,7 @@ export const TOOL_PACKS: ToolPackInfo[] = [
     id: "zena",
     label: "전체 (zena)",
     icon: "🚀",
-    tools: ["web", "memory", "terminal", "MCP vault-ai4pkm", "MCP 5090-comfy", "MCP filesystem", "MCP suno"],
+    tools: ["web", "memory", "terminal", "MCP zenos-vault", "MCP 5090-comfy", "MCP filesystem", "MCP suno"],
     description: "기존 zena 프로필의 모든 도구 (터미널·파일 접근 포함).",
   },
 ];
@@ -130,7 +130,7 @@ export function getDataTool(id: string): DataToolInfo | undefined {
 }
 
 /** 빌더에서 고를 수 있는 기본 LLM 별칭 (/api/models 결과가 있으면 그쪽 우선) */
-export const DEFAULT_AGENT_MODELS = ["solar", "gemini3.8", "Erine5.5", "qwen", "gemma"];
+export const DEFAULT_AGENT_MODELS = ["solar", "gemini3.8", "qwen", "gemma"];
 
 export type AgentPreset = AgentLoadout & {
   preset_id: string;

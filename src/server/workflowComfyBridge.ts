@@ -6,9 +6,9 @@ export const COMFY_PYTHON_PATH =
   process.env.ZENOS_B_PYTHON_PATH || "D:\\GitHub\\zenos_b_setting\\.venv\\Scripts\\python.exe";
 export const COMFY_SETUP_SCRIPT = path.join(process.cwd(), "scripts", "setup_5090_comfy.py");
 
-export const COMFY_5090_URL = process.env.COMFY_5090_URL || "http://192.168.0.26:8188";
-export const BASALT_5090_URL = process.env.BASALT_5090_URL || "http://192.168.0.26:8080";
-export const MONITOR_5090_URL = process.env.MONITOR_5090_URL || "http://192.168.0.26:9100";
+export const COMFY_5090_URL = process.env.COMFY_5090_URL || "http://zenos-b:8188";
+export const BASALT_5090_URL = process.env.BASALT_5090_URL || "http://zenos-b:8080";
+export const MONITOR_5090_URL = process.env.MONITOR_5090_URL || "http://zenos-b:9100";
 
 export function isComfy5090WorkflowId(id: string): boolean {
   return id === "5090-comfy" || id.startsWith("5090-comfy-");

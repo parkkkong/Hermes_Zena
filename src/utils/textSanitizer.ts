@@ -46,7 +46,8 @@ export function cleanDisplayMessage(text: string, isStreaming = false): string {
   display = display.replace(/\[[^\]]*\]/g, "");
 
   // 4. 별표 지문/의태어/행동묘사 제거 (*미소*, *한숨을 쉬며*, *피식* 등)
-  display = display.replace(/\*[^*]+\*/g, "");
+  // (**굵은 글씨**는 지문이 아니므로 남긴다)
+  display = display.replace(/(?<!\*)\*(?!\*)[^*\n]+\*(?!\*)/g, "");
 
   // 5. 괄호 지문/의태어/행동묘사 제거 ((웃음), (미소), （웃음）, 【...】 등)
   display = display.replace(/\([^\)]*\)/g, "");
@@ -91,7 +92,8 @@ export function cleanDisplayMessage(text: string, isStreaming = false): string {
 
 /**
  * 3D 아바타 음성 합성(TTS)용 순수 발화 대사 추출 및 한국어 발음 교정
- * - 물결표(~), 느낌표(!), 자음/모음 의성어(ㅋㅋㅋ, ㅎㅎㅎ, ㅠㅠ 등), 이모티콘, 지문, 코드블록 배제
+ * - 화살표·이모티콘·기호, 자음/모음 의성어(ㅋㅋㅋ, ㅎㅎㅎ, ㅠㅠ 등), 지문, 코드블록 배제
+ * - 줄바꿈·화살표는 쉼으로 바꾸고, 말끝의 ! ? 는 억양을 위해 남긴다
  * - ZENA 등 영문 고유명사를 자연스러운 한글 발음('제나')으로 치환
  */
 export function cleanTtsSpeech(text: string): string {
@@ -112,15 +114,26 @@ export function cleanTtsSpeech(text: string): string {
   // 3.5. HTML 태그 껍데기 완전 제거 (LLM이 출력한 <span style="..."> 등 배제, 내부 텍스트는 보존)
   tts = tts.replace(/<[^>]+>/g, " ");
 
-  // 4. 모든 태그 및 지문 제거 ([...], *...*, (...), （...）, 【...】)
+  // 4. 굵은 글씨는 글자만 남기고, 목록·제목 표시는 지운다
+  tts = tts.replace(/\*\*([^*]+)\*\*/g, "$1");
+  tts = tts.replace(/^[ \t]*(?:#{1,6}|[-*•]|\d{1,2}[.)])[ \t]+/gm, "");
+
+  // 5. 모든 태그 및 지문 제거 ([...], *...*, (...), （...）, 【...】)
   tts = tts.replace(/\[[^\]]*\]/g, "");
-  tts = tts.replace(/\*[^*]+\*/g, "");
+  tts = tts.replace(/\*[^*\n]+\*/g, "");
   tts = tts.replace(/\([^\)]*\)/g, "");
   tts = tts.replace(/（[^）]*）/g, "");
   tts = tts.replace(/【[^】]*】/g, "");
 
-  // 4.5. 시스템/헤더 파이프 기호(|) 및 UTC/시간대 표기 자연스러운 발화 치환
-  tts = tts.replace(/[|｜]/g, " ");
+  // 6. 이모지는 지우고, 화살표·도형·구분선은 읽지 않고 쉼표(짧게 끊기)로 바꾼다
+  tts = tts.replace(/->|=>|<-|[\u2190-\u21FF\u27F0-\u27FF\u2900-\u297F\u2B05-\u2B07\u27A1\u2794-\u27BF]\uFE0F?/g, ", ");
+  tts = tts.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\uFE0F\u200D\u20E3]/gu, "");
+  tts = tts.replace(/[\u2022\u2023\u00B7\u25A0-\u25FF|｜—–]| - /g, ", ");
+
+  // 7. 줄이 바뀌는 곳에서 끊어 읽는다. 마지막 줄은 아직 쓰는 중일 수 있어 마침표를 붙이지 않는다
+  const lines = tts.split("\n").map((line) => line.trim()).filter(Boolean);
+  tts = lines.map((line, i) => (i < lines.length - 1 && !/[.!?,:…！？。]$/.test(line) ? `${line}.` : line)).join(" ");
+
   tts = tts.replace(/\bUTC\b/gi, "");
 
   // 12시간제 영문 AM/PM 시간 치환: 6:53 PM -> 오후 6시 53분, 03:25 AM -> 오전 3시 25분
@@ -143,31 +156,27 @@ export function cleanTtsSpeech(text: string): string {
   tts = tts.replace(/\bAM\b/gi, "오전");
   tts = tts.replace(/\bPM\b/gi, "오후");
 
-  // 5. 마크다운 서식 기호 제거 (#, *, _, ~, >, |, \)
-  tts = tts.replace(/[#*_~>|\\]/g, " ");
+  // 8. 뜻이 있는 기호는 말로, 나머지 기호는 지운다 (콜론·세미콜론은 짧게 끊기)
+  tts = tts.replace(/(\d)\s*%/g, "$1퍼센트");
+  tts = tts.replace(/(\d)\s*[~～〜]\s*(?=\d)/g, "$1에서 ");
+  tts = tts.replace(/[:;：]/g, ",");
+  tts = tts.replace(/[#*_~～〜>\\@$%^&+="'<>/{}`]/g, " ");
 
-  // 6. 물결표(~) 및 특수 기호 문자열 제거 (TTS가 '물결표'라고 읽는 문제 방지)
-  tts = tts.replace(/[~～〜]/g, " ");
-
-  // 7. 느낌표(!) 및 불필요한 특수문자 제거 (TTS가 '느낌표'라고 발음하거나 부자연스러운 호흡 방지)
-  // 마침표(.), 쉼표(,), 물음표(?)는 자연스러운 억양과 쉼을 위해 보존
-  tts = tts.replace(/[!！@#$%^&*+=;:"'<>/{}`]/g, " ");
-
-  // 8. 한글 단독 자음/모음 의성어/의태어 제거 (ㅎㅎㅎ -> '히읏히읏', ㅋㅋㅋ -> '키읔키읔', ㅠㅠ, ㄷㄷ 등)
+  // 9. 한글 단독 자음/모음 의성어/의태어 제거 (ㅎㅎㅎ -> '히읏히읏', ㅋㅋㅋ -> '키읔키읔', ㅠㅠ, ㄷㄷ 등)
   tts = tts.replace(/[ㄱ-ㅎㅏ-ㅣ]+/g, " ");
 
-  // 9. 영문 고유명사 한글 발음 치환
+  // 10. 영문 고유명사 한글 발음 치환
   tts = tts.replace(/ZENA/gi, "제나");
   tts = tts.replace(/HERMES/gi, "헤르메스");
 
-  // 10. 이모지(유니코드 이모지들) 제거 (TTS가 이모지 이름을 소리내어 읽는 문제 방지)
-  tts = tts.replace(
-    /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu,
-    ""
-  );
-
-  // 11. 다중 공백 및 양쪽 여백 정리
+  // 11. 문장 부호 정리. 말끝의 . , ! ? 는 억양과 쉼에 쓰이므로 하나만 남기고, 홀로 떨어진 부호는 읽힐 수 있어 없앤다
+  tts = tts.replace(/！/g, "!").replace(/？/g, "?");
   tts = tts.replace(/\s+/g, " ").trim();
+  tts = tts.replace(/ (?=[.,!?])/g, "");
+  tts = tts.replace(/[!?]{2,}/g, (m) => (m.includes("?") ? "?" : "!"));
+  tts = tts.replace(/([.,!?])(?: ?[.,])+(?!\d)/g, "$1");
+  tts = tts.replace(/,(?= ?[.!?])/g, "");
+  tts = tts.replace(/^[.,!? ]+/, "").replace(/,$/, "").trim();
 
   return tts;
 }

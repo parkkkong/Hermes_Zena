@@ -879,15 +879,15 @@ export const WorkspaceContainer = ({
             onDoubleClick={() => setSplitPercent(70)}
             className={`${
               layoutMode === "horizontal"
-                ? "w-[6px] h-full cursor-col-resize hover:bg-[#FF617F] active:bg-[#FF617F]"
-                : "h-[6px] w-full cursor-row-resize hover:bg-[#FF617F] active:bg-[#FF617F]"
+                ? "w-[6px] h-full cursor-col-resize hover:bg-[var(--zena-pink)] active:bg-[var(--zena-pink)]"
+                : "h-[6px] w-full cursor-row-resize hover:bg-[var(--zena-pink)] active:bg-[var(--zena-pink)]"
             } bg-black/40 border-white/10 transition-colors z-20 shrink-0 select-none flex items-center justify-center group`}
             title="드래그하여 분할 비율 조절 (더블클릭 시 70:30 복원)"
           >
             <div
               className={`${
                 layoutMode === "horizontal" ? "w-[1px] h-full" : "h-[1px] w-full"
-              } bg-white/10 group-hover:bg-[#FF617F]`}
+              } bg-white/10 group-hover:bg-[var(--zena-pink)]`}
             />
           </div>
         )}

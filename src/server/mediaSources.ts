@@ -4,25 +4,34 @@ import path from "path";
 /**
  * ComfyUI 렌더 노드별 출력 저장소.
  * - 5090: B-Node 렌더팜 (Z:\output SMB)
- * - 3090: A-Node 로컬 RTX 3090 Ti (zenos_b_setting/anode_comfy, D:\comfy3090\output)
+ * - 3090: A-Node 로컬 RTX 3090 Ti (zenos_b_setting/anode_comfy, D:\Artifact\3090)
+ * - suno: Suno 곡 (D:\Artifact\suno, 하위 폴더 없이 저장)
  * 첫 번째(5090)가 기본값이라 src 파라미터 없는 기존 /api/artifacts/stream URL도 그대로 동작한다.
  */
 export type MediaSource = {
-  id: "5090" | "3090";
+  id: "5090" | "3090" | "suno";
   label: string;
   dirs: string[];
+  /** 목록에서 훑을 하위 폴더. ""는 루트 자체. 생략하면 video/image/audio */
+  subdirs?: string[];
 };
 
 export const MEDIA_SOURCES: MediaSource[] = [
   {
     id: "5090",
     label: "RTX 5090",
-    dirs: [process.env.COMFY_OUTPUT_DIR || "Z:\\output", "\\\\192.168.0.26\\comfy\\output"],
+    dirs: [process.env.COMFY_OUTPUT_DIR || "Z:\\output", "\\\\zenos-b\\comfy\\output"],
   },
   {
     id: "3090",
     label: "RTX 3090 Ti",
-    dirs: [process.env.COMFY3090_OUTPUT_DIR || "D:\\comfy3090\\output"],
+    dirs: [process.env.COMFY3090_OUTPUT_DIR || "D:\\Artifact\\3090"],
+  },
+  {
+    id: "suno",
+    label: "Suno",
+    dirs: [process.env.SUNO_OUTPUT_DIR || "D:\\Artifact\\suno"],
+    subdirs: [""],
   },
 ];
 
@@ -68,6 +77,7 @@ export async function resolveSourceRoot(source: MediaSource): Promise<string | n
 /** 파일명 접두사로 생성 모델 라벨 추정. */
 export function guessModelUsed(sourceId: MediaSource["id"], filename: string, type: string): string {
   const n = filename.toLowerCase();
+  if (sourceId === "suno") return "Suno";
   if (sourceId === "3090") {
     if (n.startsWith("klein4b_edit")) return "FLUX.2 klein 4B Edit (3090 Ti)";
     if (n.startsWith("klein4b")) return "FLUX.2 klein 4B (3090 Ti)";

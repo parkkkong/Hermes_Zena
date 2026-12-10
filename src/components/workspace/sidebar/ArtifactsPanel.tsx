@@ -23,6 +23,29 @@ type Props = {
 
 type CategoryFilter = "all" | "video" | "image" | "audio" | "code";
 
+type NodeId = "3090" | "5090";
+type NodeFilter = "all" | NodeId;
+
+const NODE_BADGE: Record<NodeId, { label: string; className: string }> = {
+  "3090": { label: "3090 Ti", className: "bg-amber-500/10 text-amber-400 border-amber-500/20" },
+  "5090": { label: "5090", className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" },
+};
+
+// 대화 중 만든 코드 같은 항목은 렌더 노드가 없다 (null → "전체"에서만 보인다)
+function nodeOf(art: Artifact): NodeId | null {
+  const node = art.metadata?.renderNode || "";
+  if (node.includes("3090")) return "3090";
+  if (node.includes("5090")) return "5090";
+  return null;
+}
+
+// 예: 12/10 14:30
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function isCodeArtifact(art: Artifact): boolean {
   return (
     art.type === "code" ||
@@ -42,20 +65,37 @@ export const ArtifactsPanel = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [isSpinning, setIsSpinning] = useState(false);
 
-  const counts = useMemo(
+  const [node, setNode] = useState<NodeFilter>("all");
+
+  const nodeCounts = useMemo(
     () => ({
       all: artifacts.length,
-      video: artifacts.filter((a) => a.type === "video" || a.category === "video").length,
-      image: artifacts.filter((a) => a.type === "image" || a.category === "image").length,
-      audio: artifacts.filter((a) => a.type === "audio" || a.category === "audio").length,
-      code: artifacts.filter((a) => isCodeArtifact(a)).length,
+      "3090": artifacts.filter((a) => nodeOf(a) === "3090").length,
+      "5090": artifacts.filter((a) => nodeOf(a) === "5090").length,
     }),
     [artifacts]
   );
 
+  const nodeArtifacts = useMemo(
+    () => (node === "all" ? artifacts : artifacts.filter((a) => nodeOf(a) === node)),
+    [artifacts, node]
+  );
+
+  // 종류별 개수는 선택한 노드 기준
+  const counts = useMemo(
+    () => ({
+      all: nodeArtifacts.length,
+      video: nodeArtifacts.filter((a) => a.type === "video" || a.category === "video").length,
+      image: nodeArtifacts.filter((a) => a.type === "image" || a.category === "image").length,
+      audio: nodeArtifacts.filter((a) => a.type === "audio" || a.category === "audio").length,
+      code: nodeArtifacts.filter((a) => isCodeArtifact(a)).length,
+    }),
+    [nodeArtifacts]
+  );
+
   const filteredArtifacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return artifacts.filter((art) => {
+    return nodeArtifacts.filter((art) => {
       if (category === "code" && !isCodeArtifact(art)) return false;
       if (
         category !== "all" &&
@@ -70,7 +110,7 @@ export const ArtifactsPanel = ({
       const modelMatch = (art.metadata?.modelUsed || "").toLowerCase().includes(q);
       return titleMatch || modelMatch;
     });
-  }, [artifacts, category, searchQuery]);
+  }, [nodeArtifacts, category, searchQuery]);
 
   const handleRefresh = () => {
     if (!onRefreshArtifacts) return;
@@ -104,7 +144,7 @@ export const ArtifactsPanel = ({
               type="button"
               onClick={handleRefresh}
               className="h-[28px] px-[9px] rounded-[8px] text-[11px] font-medium bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-              title="렌더 노드 출력(5090 Z:\output · 3090 D:\comfy3090\output) 새로고침"
+              title="렌더 노드 출력(5090 Z:\output · 3090 D:\Artifact\3090 · Suno D:\Artifact\suno) 새로고침"
             >
               <IconRefresh size={12} className={isSpinning ? "animate-spin" : ""} />
               <span>새로고침</span>
@@ -120,6 +160,34 @@ export const ArtifactsPanel = ({
           placeholder="파일명·모델 검색..."
         />
 
+        <div className="flex items-center gap-[4px]">
+          {(["all", "3090", "5090"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setNode(id)}
+              aria-pressed={node === id}
+              className={`h-[24px] flex-1 rounded-[7px] text-[11px] flex items-center justify-center gap-[4px] border transition-all cursor-pointer ${
+                node === id
+                  ? "font-semibold"
+                  : "font-medium bg-[var(--dsh-surface-subtle)] border-transparent text-[var(--dsh-text-secondary)] hover:bg-[var(--dsh-surface-hover)] hover:text-[var(--dsh-text-primary)]"
+              }`}
+              style={
+                node === id
+                  ? {
+                      backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                      borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                      color: "var(--zena-pink, #ff5c8a)",
+                    }
+                  : undefined
+              }
+            >
+              <span>{id === "all" ? "모든 GPU" : NODE_BADGE[id].label}</span>
+              <span className="font-mono text-[9.5px] opacity-70">{nodeCounts[id]}</span>
+            </button>
+          ))}
+        </div>
+
         <div className="flex items-center gap-[4px] overflow-x-auto scroll-hidden">
           {filterTabs.map((tab) => {
             const isCatActive = category === tab.id;
@@ -128,7 +196,7 @@ export const ArtifactsPanel = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setCategory(tab.id)}
-                className={`h-[26px] px-[8px] rounded-[7px] text-[11px] font-medium shrink-0 flex items-center gap-[4px] border transition-all cursor-pointer ${
+                className={`h-[26px] px-[8px] rounded-[7px] text-[11px] font-medium flex-1 shrink-0 flex items-center justify-center gap-[4px] border transition-all cursor-pointer ${
                   isCatActive
                     ? "font-semibold"
                     : "bg-[var(--dsh-surface-subtle)] border-transparent text-[var(--dsh-text-secondary)] hover:bg-[var(--dsh-surface-hover)] hover:text-[var(--dsh-text-primary)]"
@@ -172,6 +240,7 @@ export const ArtifactsPanel = ({
             const isVideo = art.type === "video" || art.category === "video";
             const isImage = art.type === "image" || art.category === "image";
             const isAudio = art.type === "audio" || art.category === "audio";
+            const artNode = nodeOf(art);
 
             const typeBadgeClass = isVideo
               ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
@@ -236,12 +305,17 @@ export const ArtifactsPanel = ({
                   </span>
 
                   <div className="flex items-center gap-[5px] flex-wrap text-[10px] text-[var(--dsh-text-muted)]">
-                    <span className="font-mono uppercase text-[var(--dsh-text-secondary)]">
-                      {art.type}
-                    </span>
+                    {artNode && (
+                      <span
+                        className={`px-[5px] py-[0.5px] rounded-[4px] border font-semibold ${NODE_BADGE[artNode].className}`}
+                      >
+                        {NODE_BADGE[artNode].label}
+                      </span>
+                    )}
                     {art.metadata?.modelUsed && (
                       <span className="px-[5px] py-[0.5px] rounded-[4px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] font-medium truncate max-w-[110px]">
-                        {art.metadata.modelUsed}
+                        {/* GPU는 왼쪽 태그가 보여주므로 이름 뒤의 "(3090 Ti)" 같은 표기는 뺀다 */}
+                        {art.metadata.modelUsed.replace(/\s*\((?:RTX )?(?:3090|5090)[^)]*\)/, "")}
                       </span>
                     )}
                     {art.metadata?.size && (
@@ -249,11 +323,7 @@ export const ArtifactsPanel = ({
                     )}
                     <span>·</span>
                     <span>
-                      {new Date(art.createdAt).toLocaleTimeString("ko-KR", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        hour12: false,
-                      })}
+                      {formatDateTime(art.createdAt)}
                     </span>
                   </div>
                 </div>

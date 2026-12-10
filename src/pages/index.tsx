@@ -707,7 +707,7 @@ export default function Home() {
   useEffect(() => {
     chatLogRef.current = chatLog;
   }, [chatLog]);
-  const handleSendChatRef = useRef<((text: string, overrideMessages?: Message[], overrideProfile?: HermesProfileOverride) => Promise<void>) | null>(null);
+  const handleSendChatRef = useRef<((text: string, overrideMessages?: Message[], overrideProfile?: HermesProfileOverride, images?: string[]) => Promise<void>) | null>(null);
   const hasPreloadedInitialModelRef = useRef<boolean>(false);
 
   // LM Studio 모델 사전 로드 및 '시작' 트리거 시스템 프롬프트 캐시 적재 (워밍업)
@@ -999,7 +999,7 @@ export default function Home() {
   const handleChangeChatLog = useCallback(
     (targetIndex: number, text: string) => {
       const newChatLog = chatLog.map((v: Message, i) => {
-        return i === targetIndex ? { role: v.role, content: text } : v;
+        return i === targetIndex ? { ...v, content: text } : v;
       });
 
       setChatLog(newChatLog);
@@ -1098,7 +1098,7 @@ export default function Home() {
    * アシスタントとの会話を行う
    */
   const handleSendChat = useCallback(
-    async (text: string, overrideMessages?: Message[], overrideProfile?: HermesProfileOverride) => {
+    async (text: string, overrideMessages?: Message[], overrideProfile?: HermesProfileOverride, images?: string[]) => {
       const validKey = openAiKey || "zena-local-api-key-2026";
       const cleanText = text ? text.trim() : "";
       setIsSmalltalk(false);
@@ -1106,7 +1106,8 @@ export default function Home() {
       if (!cleanText) return;
 
       // [Fast-Path] 미디어 제어 명령은 답변/TTS/말풍선 없이 오직 OS 액션만 조용히 즉각 실행!
-      const directAction = detectMediaIntent(cleanText);
+      // 이미지를 첨부한 메시지는 명령 단축 경로를 건너뛰고 모델에게 보낸다
+      const directAction = images ? null : detectMediaIntent(cleanText);
       if (directAction) {
         console.log(`[MediaControl] 조용한 직통 제어 실행 (답변/TTS 생략): ${directAction}`);
         triggerMediaControl(directAction).catch((err) =>
@@ -1118,7 +1119,7 @@ export default function Home() {
       }
 
       // [Fast-Path] 새 대화 명령은 설정창의 '새 대화'와 동일하게 세션 보관 후 즉시 초기화!
-      if (isNewChatIntent(cleanText)) {
+      if (!images && isNewChatIntent(cleanText)) {
         console.log(`[ChatCommand] 새 대화 명령 감지 -> 자동 세션 보관 및 새 대화 시작`);
         await handleSaveAndNewChat();
         setChatProcessing(false);
@@ -1129,7 +1130,7 @@ export default function Home() {
 
 
       // [Fast-Path] 좌우 찰랑 스웨이/크게 흔들기 명령 즉각 실행
-      if (/스웨이|좌우\s*흔들|찰랑|크게\s*흔들/i.test(cleanText)) {
+      if (!images && /스웨이|좌우\s*흔들|찰랑|크게\s*흔들/i.test(cleanText)) {
         console.log("[MotionIntent] 좌우 스웨이 명령 감지 -> 좌우 찰랑 스웨이 발동");
         handleTriggerSexySway(2500);
         setChatProcessing(false);
@@ -1137,7 +1138,7 @@ export default function Home() {
       }
 
       // [Fast-Path] 체스트 웨이브/가슴 흔들기 명령 즉각 실행
-      if (/웨이브|가슴\s*흔들|체스트|바운스/i.test(cleanText)) {
+      if (!images && /웨이브|가슴\s*흔들|체스트|바운스/i.test(cleanText)) {
         console.log("[MotionIntent] 체스트 웨이브 명령 감지 -> 체스트 웨이브 발동");
         handleTriggerChestWave(2600);
         setChatProcessing(false);
@@ -1145,7 +1146,7 @@ export default function Home() {
       }
 
       // [Fast-Path] 제로투 댄스/춤 명령은 즉시 댄스 모션 및 모드별 전용 대사 발동!
-      if (/제로투|춤춰|춤\s*춰|댄스/i.test(cleanText)) {
+      if (!images && /제로투|춤춰|춤\s*춰|댄스/i.test(cleanText)) {
         console.log("[DanceIntent] 제로투 댄스 명령 감지 -> 제로투 댄스 발동");
         handleTriggerZeroTwo(6000);
         setChatProcessing(false);
@@ -1153,7 +1154,7 @@ export default function Home() {
       }
 
       // [Fast-Path] 모니터 끄기 명령은 디스플레이 절전 스크립트를 조용히 즉각 실행!
-      if (isMonitorOffIntent(cleanText)) {
+      if (!images && isMonitorOffIntent(cleanText)) {
         console.log(`[SystemControl] 모니터 끄기 명령 감지 -> 디스플레이 화면 끄기 실행`);
         triggerMonitorOff().catch((err) =>
           console.error("모니터 끄기 에러:", err)
@@ -1167,7 +1168,7 @@ export default function Home() {
       let genTrigger = detectGenerationTrigger(cleanText);
       let forcedNode: ImageNode | undefined;
       let forcedEngine: { choice: EngineChoice; installed: LoraInfo[] | null } | undefined;
-      if (pendingImageRef.current) {
+      if (!images && pendingImageRef.current) {
         const pending = pendingImageRef.current;
         pendingImageRef.current = null;
         if (pending.stage === "node") {
@@ -1187,7 +1188,7 @@ export default function Home() {
       }
 
       // [Fast-Path] 미디어 직통 생성 트리거: /영상 -> 5090 고정, /이미지 -> 노드 지정/접속 상태로 선택
-      if (genTrigger.isTrigger && genTrigger.type) {
+      if (!images && genTrigger.isTrigger && genTrigger.type) {
         console.log(`[Fast-Path/Index] 미디어 직통 생성 트리거 감지 (${genTrigger.type}): ${genTrigger.cleanPrompt}`);
         const isVideo = genTrigger.type === "video";
 
@@ -1504,15 +1505,13 @@ export default function Home() {
       setAssistantMessage("");
 
 
+      const userMsg: Message = { role: "user", content: cleanText, ...(images ? { images } : {}) };
       let messageLog: Message[];
       if (overrideMessages && overrideMessages.length > 0) {
         messageLog = overrideMessages;
       } else {
         const currentLog = chatLogRef.current.length > 0 ? chatLogRef.current : chatLog;
-        messageLog = [
-          ...currentLog,
-          { role: "user", content: cleanText },
-        ];
+        messageLog = [...currentLog, userMsg];
       }
       setChatLog(messageLog);
       chatLogRef.current = messageLog;
@@ -1522,7 +1521,7 @@ export default function Home() {
       // 와이드 워크스페이스로 user 메시지 동기화 및 스트리밍 시작 알림
       busRef.current?.postMessage({
         type: "MSG_CREATED",
-        message: { role: "user", content: cleanText },
+        message: userMsg,
       } as ZenaBusEvent);
       busRef.current?.postMessage({
         type: "SYNC_CHAT_LOG",
@@ -1537,7 +1536,7 @@ export default function Home() {
         recentMessages.shift();
       }
       if (recentMessages.length === 0) {
-        recentMessages = [{ role: "user", content: cleanText }];
+        recentMessages = [userMsg];
       }
 
       const messages: Message[] = [
@@ -2245,7 +2244,7 @@ export default function Home() {
             chatLogRef.current = data.messages;
           }
           if (handleSendChatRef.current) {
-            handleSendChatRef.current(data.text, data.messages, data.profileOverride);
+            handleSendChatRef.current(data.text, data.messages, data.profileOverride, data.messages?.[data.messages.length - 1]?.images);
           }
           break;
 

@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from "react";
-import { McpServer, NewMcpServerInput } from "@/types/workspace";
+import { Artifact, McpServer, NewMcpServerInput } from "@/types/workspace";
 import {
   IconCheck,
   IconChevronDown,
+  IconCpu,
   IconInfo,
   IconPlug,
   IconPlus,
@@ -32,6 +33,8 @@ type Props = {
   onDeleteMcpServer: (id: string) => Promise<void> | void;
   onRefreshMcpServers: () => Promise<void> | void;
   onReloadGateway: () => Promise<void> | void;
+  /** zenos-self-ops-mcp 노드 헬스 카드를 아티팩트 캔버스(가운데 영역)에 띄운다 */
+  onOpenHealthView?: (artifact: Artifact) => void;
 };
 
 type AddPresetKey = "suno-stdio" | "suno-sse" | "custom";
@@ -66,8 +69,32 @@ export const McpPanel = ({
   onDeleteMcpServer,
   onRefreshMcpServers,
   onReloadGateway,
+  onOpenHealthView,
 }: Props) => {
   const [searchQuery, setSearchQuery] = useState("");
+  const [isHealthLoading, setIsHealthLoading] = useState(false);
+
+  const handleOpenHealthView = async () => {
+    if (!onOpenHealthView) return;
+    setIsHealthLoading(true);
+    try {
+      const res = await fetch("/api/zenos/health-brief");
+      const data = await res.json();
+      onOpenHealthView({
+        id: "zenos-health-view",
+        title: data.title,
+        type: "html",
+        content: data.html,
+        createdAt: new Date().toISOString(),
+        metadata: { description: "zenos-self-ops-mcp 노드 헬스 현황" },
+      });
+    } catch (error) {
+      console.error("[McpPanel] 노드 헬스 뷰 조회 실패:", error);
+    } finally {
+      setIsHealthLoading(false);
+    }
+  };
+
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const toggleExpand = (id: string) =>
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -226,6 +253,18 @@ export const McpPanel = ({
             >
               <IconRefresh size={13} className={isLoading ? "animate-spin" : ""} />
             </button>
+            {onOpenHealthView && (
+              <button
+                type="button"
+                onClick={handleOpenHealthView}
+                disabled={isHealthLoading}
+                className="h-[26px] px-[8px] rounded-[7px] text-[11px] font-medium bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)] flex items-center gap-1 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                title="zenos 노드 헬스 현황을 가운데 캔버스에 띄웁니다"
+              >
+                <IconCpu size={12} />
+                <span>노드 상태</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={openAddModal}

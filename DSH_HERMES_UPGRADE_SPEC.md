@@ -42,7 +42,7 @@ export type Artifact = {
     description?: string;
     size?: string;
     smbPath?: string;      // 예: Z:\output\video\H3_vid_0001.mp4
-    comfyViewUrl?: string; // 예: http://192.168.0.26:8188/view?...
+    comfyViewUrl?: string; // 예: http://zenos-b:8188/view?...
     modelUsed?: string;    // 예: MiniMax-H3, MiniMax-H3-Image, ACE-Step
     prompt?: string;
     seed?: number;
@@ -55,7 +55,7 @@ export type Artifact = {
 
 ### U1.2 신규 Next.js API 라우트 3종 구현 (`src/pages/api/artifacts/`)
 1. **`src/pages/api/artifacts/media.ts` (`GET`)**:
-   - `process.env.COMFY_OUTPUT_DIR || "Z:\\output"` (fallback: `"\\\\192.168.0.26\\comfy\\output"`) 경로의 `video/`, `image/`, `audio/` 하위 폴더를 재귀 스캔.
+   - `process.env.COMFY_OUTPUT_DIR || "Z:\\output"` (fallback: `"\\\\zenos-b\\comfy\\output"`) 경로의 `video/`, `image/`, `audio/` 하위 폴더를 재귀 스캔.
    - 지원 확장자 매핑:
      - `video`: `.mp4`, `.webm`, `.mov`
      - `image`: `.png`, `.jpg`, `.jpeg`, `.webp`

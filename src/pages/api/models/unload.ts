@@ -18,7 +18,7 @@ export default async function handler(
     // 1. RTX 5090 (Basalt 워커 노드) 언로드 요청
     if (target === "5090") {
       try {
-        const basaltRes = await fetch("http://192.168.0.26:8080/v1/unload", {
+        const basaltRes = await fetch("http://zenos-b:8080/v1/unload", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({}),

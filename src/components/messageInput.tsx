@@ -1,9 +1,11 @@
 import { IconButton } from "./iconButton";
+import { AttachmentPreview, useImageAttachments } from "./imageAttachments";
 import { IconChat, IconModels, IconSettings, IconTrash, IconWorkflow } from "./workspace/sidebar/SidebarIcons";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 
 type Props = {
   userMessage: string;
+  attachments: ReturnType<typeof useImageAttachments>;
   isChatProcessing: boolean;
   isTtsEnabled: boolean;
   onToggleTts: () => void;
@@ -42,7 +44,7 @@ function classifyModel(m: ModelItem) {
   } else if (lower.includes("gemini") || lower.includes("google")) {
     tier = 2;
     badge = { label: "CLOUD GOOGLE", color: "#6ee7b7", bg: "rgba(16, 185, 129, 0.16)", border: "rgba(52, 211, 153, 0.38)" };
-  } else if (lower.includes("openrouter") || lower.includes("solar") || lower.includes("erine") || lower.includes("ernie")) {
+  } else if (lower.includes("openrouter") || lower.includes("solar")) {
     tier = 3;
     badge = { label: "CLOUD OPENROUTER", color: "#d8b4fe", bg: "rgba(168, 85, 247, 0.16)", border: "rgba(192, 132, 252, 0.38)" };
   } else {
@@ -66,6 +68,7 @@ function parseModelDisplay(m: ModelItem) {
 
 export const MessageInput = ({
   userMessage,
+  attachments,
   isChatProcessing,
   isTtsEnabled,
   onToggleTts,
@@ -248,7 +251,10 @@ export const MessageInput = ({
           borderTop: "1px solid rgba(255, 255, 255, 0.10)",
         }}
       >
-        <div className="mx-auto max-w-4xl" style={{ padding: "12px 16px" }}>
+        <div className="mx-auto max-w-4xl" style={{ padding: "12px 16px" }} {...attachments.dropHandlers}>
+          <div className="mb-[8px] empty:mb-0">
+            <AttachmentPreview att={attachments} model={selectedModel} />
+          </div>
           <div className="grid grid-flow-col gap-[8px] grid-cols-[min-content_1fr_min-content] items-center">
             <button
               type="button"
@@ -283,6 +289,7 @@ export const MessageInput = ({
             <input
               ref={inputRef}
               type="text"
+              onPaste={attachments.handlePaste}
               placeholder="궁금한 것을 입력해 보세요"
               onChange={onChangeUserMessage}
               onKeyDown={(e) => {
@@ -339,7 +346,7 @@ export const MessageInput = ({
             ) : (
               <button
                 type="button"
-                disabled={!userMessage}
+                disabled={(!userMessage && !attachments.images.length) || attachments.uploading}
                 onClick={onClickSendButton}
                 title="전송"
                 aria-label="전송"
@@ -732,9 +739,9 @@ export const MessageInput = ({
               type="button"
               onClick={() => window.dispatchEvent(new Event("zena:open-settings"))}
               style={{
-                width: 28,
-                height: 26,
-                borderRadius: 7,
+                width: 38,
+                height: 34,
+                borderRadius: 9,
                 border: "none",
                 background: "transparent",
                 color: "rgba(255, 255, 255, 0.88)",
@@ -748,16 +755,16 @@ export const MessageInput = ({
               title="설정"
               aria-label="설정"
             >
-              <IconSettings size={15} />
+              <IconSettings size={21} />
             </button>
 
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event("zena:toggle-chatlog"))}
               style={{
-                width: 28,
-                height: 26,
-                borderRadius: 7,
+                width: 38,
+                height: 34,
+                borderRadius: 9,
                 border: "none",
                 background: "transparent",
                 color: "rgba(255, 255, 255, 0.88)",
@@ -771,7 +778,7 @@ export const MessageInput = ({
               title="대화"
               aria-label="대화"
             >
-              <IconChat size={15} />
+              <IconChat size={21} />
             </button>
 
             <button
@@ -788,9 +795,9 @@ export const MessageInput = ({
                 }
               }}
               style={{
-                width: 28,
-                height: 26,
-                borderRadius: 7,
+                width: 38,
+                height: 34,
+                borderRadius: 9,
                 border: "none",
                 background: "transparent",
                 color: "rgba(255, 255, 255, 0.88)",
@@ -805,8 +812,8 @@ export const MessageInput = ({
               aria-label="워크스페이스"
             >
               <svg
-                width={15}
-                height={15}
+                width={21}
+                height={21}
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"

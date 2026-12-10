@@ -24,13 +24,41 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function scanSource(source: MediaSource, rootDir: string): Artifact[] {
-  const results: Artifact[] = [];
-  for (const sub of ["video", "image", "audio"]) {
-    const folderPath = path.join(rootDir, sub);
-    if (!fs.existsSync(folderPath)) continue;
+type FileInfo = { size: number; mtime: Date; mtimeMs: number; checkedAt: number };
 
-    for (const entry of fs.readdirSync(folderPath, { withFileTypes: true })) {
+// SMB에서는 파일마다 stat이 약 10ms라, 확인한 정보는 기억해 둔다.
+// 갓 만든 파일은 아직 쓰는 중일 수 있어 매번 확인하고, 같은 이름 덮어쓰기에 대비해 일정 시간 뒤 다시 확인한다.
+const SETTLED_AFTER_MS = 5 * 60 * 1000;
+const RECHECK_AFTER_MS = 10 * 60 * 1000;
+const infoCache = new Map<string, FileInfo>();
+
+async function getFileInfo(fullPath: string): Promise<FileInfo> {
+  const now = Date.now();
+  const cached = infoCache.get(fullPath);
+  if (cached && now - cached.checkedAt < RECHECK_AFTER_MS) return cached;
+
+  const { size, mtime, mtimeMs } = await fs.promises.stat(fullPath);
+  const info = { size, mtime, mtimeMs, checkedAt: now };
+  if (now - mtimeMs > SETTLED_AFTER_MS) infoCache.set(fullPath, info);
+  else infoCache.delete(fullPath);
+  return info;
+}
+
+// 비동기로 읽어야 한다. SMB(Z:) 파일이 많으면 수 초가 걸리는데, 동기 호출은 그동안 채팅 프록시까지 멈춘다.
+async function scanSource(source: MediaSource, rootDir: string): Promise<Artifact[]> {
+  const results: Artifact[] = [];
+  for (const sub of source.subdirs ?? ["video", "image", "audio"]) {
+    const folderPath = path.join(rootDir, sub);
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(folderPath, { withFileTypes: true });
+    } catch (err: any) {
+      if (err?.code === "ENOENT") continue;
+      throw err;
+    }
+
+    // 한 번에 하나씩 확인한다: Node 파일 I/O 스레드(기본 4개)를 SMB 대기로 다 쓰지 않는다.
+    for (const entry of entries) {
       if (!entry.isFile()) continue;
       const ext = path.extname(entry.name).toLowerCase();
       const mapping = EXT_MAP[ext];
@@ -38,8 +66,8 @@ function scanSource(source: MediaSource, rootDir: string): Artifact[] {
 
       const fullPath = path.join(folderPath, entry.name);
       try {
-        const stat = fs.statSync(fullPath);
-        const relPath = `${sub}/${entry.name}`;
+        const stat = await getFileInfo(fullPath);
+        const relPath = sub ? `${sub}/${entry.name}` : entry.name;
         const is5090 = source.id === "5090";
         results.push({
           // 5090은 기존 id 형식 유지 (Fast-Path 폴백 아티팩트와 id가 맞아야 중복이 안 생김)
@@ -70,6 +98,24 @@ function scanSource(source: MediaSource, rootDir: string): Artifact[] {
   return results;
 }
 
+type OnlineSource = { source: MediaSource; root: string };
+
+// 진행 중인 스캔. 겹친 요청은 결과를 함께 쓴다. 끝나면 버리므로 새 파일은 다음 요청에 바로 보인다.
+let pendingScan: Promise<Artifact[]> | null = null;
+
+async function scanAll(online: OnlineSource[]): Promise<Artifact[]> {
+  const results: Artifact[] = [];
+  for (const { source, root } of online) {
+    try {
+      results.push(...(await scanSource(source, root)));
+    } catch (err) {
+      console.warn(`[Artifacts/Media] ${source.label} scan failed:`, err);
+    }
+  }
+  // Sort by mtime descending (most recent first), across all render nodes
+  return results.sort((a, b) => (b.metadata?.mtimeMs || 0) - (a.metadata?.mtimeMs || 0));
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed" });
@@ -81,23 +127,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (online.length === 0) {
     return res.status(200).json({
       available: false,
-      message: "ComfyUI output storage (Z:\\output, D:\\comfy3090\\output) is not mounted or offline.",
+      message: "ComfyUI output storage (Z:\\output, D:\\Artifact\\3090) is not mounted or offline.",
       artifacts: [],
     });
   }
 
   try {
-    const results: Artifact[] = [];
-    for (const { source, root } of online) {
-      try {
-        results.push(...scanSource(source, root));
-      } catch (err) {
-        console.warn(`[Artifacts/Media] ${source.label} scan failed:`, err);
-      }
-    }
-
-    // Sort by mtime descending (most recent first), across all render nodes
-    results.sort((a, b) => (b.metadata?.mtimeMs || 0) - (a.metadata?.mtimeMs || 0));
+    pendingScan ??= scanAll(online).finally(() => {
+      pendingScan = null;
+    });
+    const results = await pendingScan;
 
     return res.status(200).json({
       available: true,

@@ -1,3 +1,5 @@
+import { AttachmentPreview, MessageImages, useImageAttachments } from "@/components/imageAttachments";
+import { DEFAULT_IMAGE_PROMPT } from "@/features/chat/attachments";
 import React, { useEffect, useRef, useState } from "react";
 import { Message } from "@/features/messages/messages";
 import { Artifact, HermesProfileId } from "@/types/workspace";
@@ -42,7 +44,7 @@ function extractAudioUrls(text: string): string[] {
   while ((match = urlRegex.exec(text)) !== null) {
     const cleanUrl = match[0].replace(/[.,!?;:]+$/, "");
     if (
-      /\.(mp3|wav|ogg|m4a|flac|aac)(?:[?#]|$)/i.test(cleanUrl) ||
+      /\.(mp3|wav|ogg|m4a|flac|aac)(?:[?#&]|$)/i.test(cleanUrl) ||
       /audiopipe\.suno\.ai/i.test(cleanUrl)
     ) {
       urls.add(cleanUrl);
@@ -350,7 +352,7 @@ type Props = {
   messages: Message[];
   streamingText: string;
   isStreaming: boolean;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, options?: { mediaDirect?: boolean; images?: string[] }) => void;
   onStopStreaming: () => void;
   onOpenArtifact: (artifact: Artifact) => void;
   selectedModelName: string;
@@ -387,6 +389,7 @@ export const ChatTimeline = ({
   isProfileOverridden = false,
 }: Props) => {
   const [inputText, setInputText] = useState("");
+  const att = useImageAttachments();
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
@@ -493,8 +496,12 @@ export const ChatTimeline = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!inputText.trim() || isStreaming) return;
-    onSendMessage(inputText.trim());
+    if ((!inputText.trim() && !att.images.length) || att.uploading || isStreaming) return;
+    const images = att.take();
+    onSendMessage(inputText.trim() || DEFAULT_IMAGE_PROMPT, {
+      mediaDirect: activeMode === "fast5090",
+      ...(images.length ? { images } : {}),
+    });
     setInputText("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -586,7 +593,7 @@ export const ChatTimeline = ({
     },
     fast5090: {
       label: "미디어 직통 생성",
-      desc: "고속 미디어 렌더러 직통 호출",
+      desc: "명령어 없이 바로 그림·영상 생성 (한가한 GPU)",
     },
   };
 
@@ -890,6 +897,7 @@ export const ChatTimeline = ({
                     key={idx}
                     className="self-end max-w-[74%] px-[16px] py-[11px] rounded-[18px] rounded-br-[4px] text-[14.5px] leading-[1.6] dsc-user-bubble shadow-sm select-text break-words"
                   >
+                    <MessageImages images={msg.images} />
                     {renderMessageContent(msg.content, idx)}
                   </div>
                 );
@@ -989,9 +997,11 @@ export const ChatTimeline = ({
 
       {/* 3. 하단 플로팅 컴포저 카드 */}
       <div className="flex-none flex flex-col items-center px-[20px] pb-[16px] pt-[8px] bg-transparent">
-        <div className="dsc-composer w-full max-w-[780px] mx-auto rounded-[20px] px-[16px] pt-[14px] pb-[10px] box-border flex flex-col gap-[10px] relative">
+        <div className="dsc-composer w-full max-w-[780px] mx-auto rounded-[20px] px-[16px] pt-[14px] pb-[10px] box-border flex flex-col gap-[10px] relative" {...att.dropHandlers}>
+          <AttachmentPreview att={att} model={selectedModel} />
           <textarea
             ref={textareaRef}
+            onPaste={att.handlePaste}
             value={inputText}
             onChange={handleTextChange}
             onKeyDown={handleKeyDown}
@@ -1007,8 +1017,8 @@ export const ChatTimeline = ({
 
           <div className="flex items-center justify-between pt-[8px] border-t border-[var(--dsh-border-subtle)] relative">
             {/* 좌측: [+] 퀵 액션 & 실행 모드 선택 */}
-            <div className="flex items-center gap-[6px]">
-              <div className="relative" ref={plusMenuRef}>
+            <div className="flex items-center gap-[6px] min-w-0">
+              <div className="relative shrink-0" ref={plusMenuRef}>
                 <button
                   type="button"
                   onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
@@ -1058,23 +1068,23 @@ export const ChatTimeline = ({
                 )}
               </div>
 
-              <div className="relative" ref={modePickerRef}>
+              <div className="relative min-w-0" ref={modePickerRef}>
                 <button
                   type="button"
                   onClick={() => setIsModePickerOpen(!isModePickerOpen)}
-                  className={`h-[32px] px-[10px] rounded-[9px] text-[12px] flex items-center gap-[6px] transition-colors cursor-pointer select-none ${
+                  className={`h-[32px] px-[10px] rounded-[9px] text-[12px] flex items-center gap-[6px] transition-colors cursor-pointer select-none max-w-full ${
                     isModePickerOpen
                       ? "bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-primary)]"
                       : "text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
                   }`}
                 >
                   <IconShield size={14} className="shrink-0" />
-                  <span className="font-medium">
+                  <span className="font-medium truncate">
                     {modeOptions[activeMode]?.label || "작업 공간 안에서 수정"}
                   </span>
                   <IconChevronDown
                     size={13}
-                    className={`opacity-60 transition-transform ${
+                    className={`opacity-60 transition-transform shrink-0 ${
                       isModePickerOpen ? "rotate-180" : ""
                     }`}
                   />
@@ -1120,12 +1130,12 @@ export const ChatTimeline = ({
             </div>
 
             {/* 우측: 모델 선택기 & TTS & 전송 버튼 */}
-            <div className="flex items-center gap-[6px]">
-              <div className="relative" ref={modelPickerRef}>
+            <div className="flex items-center gap-[6px] min-w-0">
+              <div className="relative min-w-0" ref={modelPickerRef}>
                 <button
                   type="button"
                   onClick={() => setIsModelPickerOpen(!isModelPickerOpen)}
-                  className={`h-[32px] px-[10px] rounded-[9px] text-[12px] flex items-center gap-[6px] transition-colors cursor-pointer select-none max-w-[240px] ${
+                  className={`h-[32px] px-[10px] rounded-[9px] text-[12px] flex items-center gap-[6px] transition-colors cursor-pointer select-none max-w-[min(240px,100%)] ${
                     isModelPickerOpen
                       ? "bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-primary)]"
                       : "text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
@@ -1210,10 +1220,10 @@ export const ChatTimeline = ({
                   type="button"
                   onClick={onToggleTts}
                   title={isTtsEnabled ? "음성 출력 켜짐 (클릭 시 끄기)" : "음성 출력 꺼짐 (클릭 시 켜기)"}
-                  className={`w-[32px] h-[32px] rounded-[9999px] flex items-center justify-center transition-all cursor-pointer ${
+                  className={`w-[32px] h-[32px] rounded-[9999px] flex items-center justify-center shrink-0 transition-all cursor-pointer ${
                     isTtsEnabled
                       ? "bg-[var(--zena-pink-bg)] text-[var(--zena-pink)]"
-                      : "text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
+                      : "text-[var(--zena-pink)] border border-[var(--zena-pink-border)] hover:bg-[var(--zena-pink-bg)]"
                   }`}
                 >
                   {isTtsEnabled ? (
@@ -1242,7 +1252,7 @@ export const ChatTimeline = ({
                 <button
                   type="button"
                   onClick={handleSubmit}
-                  disabled={!inputText.trim()}
+                  disabled={(!inputText.trim() && !att.images.length) || att.uploading}
                   aria-label="보내기"
                   title="전송 (Enter)"
                   className="dsc-send w-[34px] h-[34px] rounded-[9999px] border-0 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed shadow-md transition-all"

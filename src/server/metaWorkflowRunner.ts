@@ -98,7 +98,7 @@ export type KpopMetaPipelineParams = {
 };
 
 /** A-Node(RTX 3090 Ti) ComfyUI 출력 폴더 — zenos_comfy3090_mcp 와 동일 */
-const A_NODE_OUTPUT_DIR = path.join(process.env.COMFY3090_DATA || "D:\\comfy3090", "output");
+const A_NODE_OUTPUT_DIR = process.env.COMFY3090_OUTPUT_DIR || "D:\\Artifact\\3090";
 
 type HermesContentPart =
   | { type: "text"; text: string }
@@ -166,7 +166,7 @@ export function loadPipelineState(runId: string): KpopMetaPipelineState | null {
   }
 }
 
-function extractJsonObject<T>(rawText: string): T | null {
+export function extractJsonObject<T>(rawText: string): T | null {
   const trimmed = rawText.trim();
   if (!trimmed) return null;
 
@@ -191,7 +191,7 @@ function extractJsonObject<T>(rawText: string): T | null {
   return null;
 }
 
-async function callHermesJsonOrText(params: {
+export async function callHermesJsonOrText(params: {
   model: string;
   messages: HermesChatMessage[];
   apiKey: string;
@@ -345,7 +345,7 @@ async function extractJpegDataUrl(
 
   const localCandidates = [
     path.join("Z:\\output", subfolder, safeName),
-    path.join("\\\\192.168.0.26\\comfy\\output", subfolder, safeName),
+    path.join("\\\\zenos-b\\comfy\\output", subfolder, safeName),
   ];
   for (const localPath of localCandidates) {
     if (!fs.existsSync(localPath)) continue;

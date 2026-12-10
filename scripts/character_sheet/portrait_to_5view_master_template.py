@@ -36,7 +36,7 @@ if str(ZENOS_MCP_DIR) not in sys.path:
     sys.path.insert(0, str(ZENOS_MCP_DIR))
 from zenos_comfy_mcp import ensure_comfy_active
 
-COMFY_HOST = "192.168.0.26:8188"
+COMFY_HOST = "zenos-b:8188"
 
 
 def generate_4view_turnaround_from_prompt(

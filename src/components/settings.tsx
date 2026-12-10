@@ -412,7 +412,7 @@ export const Settings = ({
         </div>
       )}
 
-      <div className="absolute m-24 z-10">
+      <div className="absolute top-0 right-0 m-24 z-10">
         <button
           type="button"
           onClick={onClickClose}

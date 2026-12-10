@@ -380,6 +380,16 @@ export const IconChevronDown = ({ size = 13, className = "" }: IconProps) => (
   </svg>
 );
 
+export const IconProjects = ({ size = 18, className = "" }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M7 9h2" />
+    <path d="m6.5 13 1 1 1.5-1.5" />
+    <path d="M12 9h5" />
+    <path d="M12 14h5" />
+  </svg>
+);
+
 export const IconFileText = ({ size = 15, className = "" }: IconProps) => (
   <svg {...baseProps(size, className)}>
     <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />

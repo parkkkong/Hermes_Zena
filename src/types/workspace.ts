@@ -1,6 +1,6 @@
 import { Message } from "@/features/messages/messages";
 
-export type WorkspaceTab = "chat" | "models" | "workflow" | "mcp" | "artifacts" | "workspace";
+export type WorkspaceTab = "chat" | "models" | "workflow" | "mcp" | "artifacts" | "workspace" | "projects";
 
 export type WorkspaceCategory = "clinic" | "trading" | "music_studio" | "video_studio" | string;
 
@@ -171,7 +171,7 @@ export type Artifact = {
     description?: string;
     size?: string;
     smbPath?: string;      // 예: Z:\output\video\H3_vid_0001.mp4
-    comfyViewUrl?: string; // 예: http://192.168.0.26:8188/view?...
+    comfyViewUrl?: string; // 예: http://zenos-b:8188/view?...
     modelUsed?: string;    // 예: MiniMax-H3, MiniMax-H3-Image, ACE-Step
     prompt?: string;
     seed?: number;
@@ -179,6 +179,45 @@ export type Artifact = {
     duration?: string;
     [key: string]: any;
   };
+};
+
+/**
+ * 볼트 dashboard.md 표 한 행 = 다른 프로젝트 1개의 현황 카드.
+ * status는 progress 값에서 서버가 유도한다 (0/미기록=upcoming, 1~99=in_progress, 100=done).
+ */
+export type ProjectCardStatus = "in_progress" | "upcoming" | "done";
+
+export type ProjectCard = {
+  /** dashboard.md 표의 "프로젝트" 열 (= project-folders.json의 키) */
+  id: string;
+  stage: string;
+  /** 0~100, 숫자로 못 읽으면 null ("(미기록)" 등) */
+  progress: number | null;
+  blocker: string;
+  updatedAt: string;
+  status: ProjectCardStatus;
+  /** project-folders.json에 경로가 등록돼 있으면 true */
+  hasFolderPath: boolean;
+};
+
+/**
+ * zenos-self-ops-mcp의 data/registry.json에 등록된 MCP 노드 한 개.
+ * health.status가 정상/비정상 2열 분기 기준이다.
+ */
+export type ZenosNodeHealthStatus = "healthy" | "unhealthy";
+
+export type ZenosNode = {
+  node_id: string;
+  url: string;
+  model_id: string;
+  role: string;
+  health: {
+    status: ZenosNodeHealthStatus;
+    status_code: number | null;
+    latency_ms: number | null;
+    checked_at: string;
+  };
+  registered_at: string;
 };
 
 export type McpServer = {

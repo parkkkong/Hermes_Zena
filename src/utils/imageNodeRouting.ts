@@ -8,8 +8,8 @@
 export type ImageNode = "3090" | "5090";
 
 export type ImageNodeStatus = {
-  "3090": { available: boolean; ready: boolean };
-  "5090": { available: boolean; comfy: boolean; basalt: boolean };
+  "3090": { available: boolean; ready: boolean; idle: boolean };
+  "5090": { available: boolean; comfy: boolean; basalt: boolean; idle: boolean };
 };
 
 const NODE_5090_WORDS = /(5090|b컴|비컴|미니맥스|minimax|\bh3\b)/i;
@@ -57,6 +57,15 @@ export function pickImageNode(status: ImageNodeStatus | null): ImageNode | null 
   if (a && b) return null;
   if (b && !a) return "5090";
   return "3090";
+}
+
+/** 미디어 직통 생성용: 한가한 노드를 고른다. null이면 둘 다 한가함 → 묻기. 둘 다 바쁘면 3090 대기열. */
+export function pickIdleImageNode(status: ImageNodeStatus | null): ImageNode | null {
+  if (!status) return "3090";
+  const a = status["3090"].idle;
+  const b = status["5090"].idle;
+  if (a && b) return null;
+  return b && !a ? "5090" : "3090";
 }
 
 export const NODE_CHOICE_QUESTION =

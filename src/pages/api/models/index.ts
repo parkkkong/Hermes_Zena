@@ -109,12 +109,6 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
       description: `심층 추론 특화 DeepSeek 모델 (${target})`,
     };
   }
-  if (lAlias.includes("erine") || lAlias.includes("ernie") || lTarget.includes("ernie")) {
-    return {
-      name: `🐼 ${alias} (Baidu ERNIE-5.5-Flash-Preview Free)`,
-      description: `1M 컨텍스트 무료 Baidu ERNIE 5.5 Flash 모델 (${target})`,
-    };
-  }
 
   if (lAlias === "coder" || lTarget.includes("coder")) {
     return {
@@ -344,7 +338,7 @@ function parseModelAliasesFromConfig(
 }
 
 // 기본 권장 별칭 화이트리스트 (설정이나 게이트웨이 어디서도 별칭을 못 찾았을 때의 안전 폴백)
-const DEFAULT_KNOWN_ALIASES = ["solar", "erine5.5", "qwen", "gemma", "coder", "qfn_dq8", "exaone2.5", "gemini3.8"];
+const DEFAULT_KNOWN_ALIASES = ["solar", "qwen", "gemma", "coder", "qfn_dq8", "exaone2.5", "gemini3.8"];
 
 function reorderAliasKeys(keys: string[]): string[] {
   const result = [...keys];

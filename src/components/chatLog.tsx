@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Message } from "@/features/messages/messages";
+import { MessageImages } from "./imageAttachments";
 import { TextButton } from "./textButton";
 import { IconButton } from "./iconButton";
 import { IconTrash, IconX } from "./workspace/sidebar/SidebarIcons";
@@ -312,6 +313,7 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
             ) : (
               messages.map((msg, i) => (
                 <div key={i} ref={messages.length - 1 === i ? chatScrollRef : null}>
+                  <MessageImages images={msg.images} />
                   <Chat role={msg.role} message={msg.content} />
                 </div>
               ))
@@ -386,7 +388,10 @@ export const ChatLog = ({ messages, onSaveAndNewChat, onLoadSession, onClose }: 
               </div>
               <div className="flex-1 px-16 py-16 overflow-y-auto custom-scrollbar">
                 {selectedSessionDetail.messages.map((msg, i) => (
-                  <Chat key={i} role={msg.role} message={msg.content} />
+                  <React.Fragment key={i}>
+                    <MessageImages images={msg.images} />
+                    <Chat role={msg.role} message={msg.content} />
+                  </React.Fragment>
                 ))}
               </div>
             </div>

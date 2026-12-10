@@ -42,6 +42,17 @@ export function detectGenerationTrigger(text: string): { isTrigger: boolean; typ
   return { isTrigger: false, cleanPrompt: trimmed };
 }
 
+/** 미디어 직통 생성 모드의 종류 판별. 음악은 Suno로 보낸다. */
+export function detectDirectMediaType(text: string): "video" | "image" | "music" | null {
+  // 다른 슬래시 명령은 생성 요청이 아니다
+  if (/^\/(?!이미지|image|그림|사진|영상|video|동영상|비디오|음악|노래|music)/i.test(text.trim())) return null;
+  if (/(영상|비디오|동영상|뮤직\s*비디오|무비|video)/i.test(text)) return "video";
+  // "음악 듣는 소녀 사진"처럼 그림 요청에 음악 단어가 섞인 경우는 이미지 (음악은 크레딧이 든다)
+  if (/(이미지|사진|그림|일러스트|포스터|초상화|image|듣는|부르는|연주하는|노래하는)/i.test(text)) return "image";
+  if (/(음악|노래|작곡|bgm|사운드트랙|연주곡|music)/i.test(text)) return "music";
+  return "image";
+}
+
 // 2. 자연어 파라미터 파싱
 function parseParameters(text: string) {
   let aspectRatio: "16:9" | "9:16" | "1:1" = "16:9";

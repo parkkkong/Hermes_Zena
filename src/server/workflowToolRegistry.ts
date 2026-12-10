@@ -67,7 +67,7 @@ export const WORKFLOW_TOOL_BINDINGS: WorkflowToolBinding[] = [
     mcpTool: "mcp__5090-comfy__manage_b_node_mode",
     requires5090Mode: "basalt",
     sequentialQueue: false,
-    endpoint: "http://192.168.0.26:8080/v1",
+    endpoint: "http://zenos-b:8080/v1",
     modelAlias: "QFN_DQ8",
     argsHint: "target_mode='basalt' | 'comfy' | 'status'",
     usageNote:

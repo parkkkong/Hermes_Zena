@@ -1,11 +1,13 @@
 import { MessageInput } from "@/components/messageInput";
+import { useImageAttachments } from "@/components/imageAttachments";
+import { DEFAULT_IMAGE_PROMPT } from "@/features/chat/attachments";
 import { useState, useEffect, useCallback } from "react";
 
 type Props = {
   isChatProcessing: boolean;
   isTtsEnabled: boolean;
   onToggleTts: () => void;
-  onChatProcessStart: (text: string) => void;
+  onChatProcessStart: (text: string, overrideMessages?: undefined, overrideProfile?: undefined, images?: string[]) => void;
   onChatCancel?: () => void;
   selectedModel?: string;
   modelDisplayName?: string;
@@ -37,6 +39,17 @@ export const MessageInputContainer = ({
   onRefreshModels,
 }: Props) => {
   const [userMessage, setUserMessage] = useState("");
+  const att = useImageAttachments();
+  const { take } = att;
+
+  /** 첨부 이미지가 있으면 함께 보낸다 */
+  const send = useCallback(
+    (text: string) => {
+      const images = take();
+      onChatProcessStart(text || DEFAULT_IMAGE_PROMPT, undefined, undefined, images.length ? images : undefined);
+    },
+    [onChatProcessStart, take]
+  );
   const [speechRecognition, setSpeechRecognition] =
     useState<SpeechRecognition>();
   const [isMicRecording, setIsMicRecording] = useState(false);
@@ -51,10 +64,10 @@ export const MessageInputContainer = ({
       if (event.results[0].isFinal) {
         setUserMessage(text);
         // 返答文の生成を開始
-        onChatProcessStart(text);
+        send(text);
       }
     },
-    [onChatProcessStart]
+    [send]
   );
 
   // 無音が続いた場合も終了する
@@ -76,10 +89,10 @@ export const MessageInputContainer = ({
 
   const handleClickSendButton = useCallback(() => {
     const textToSend = userMessage.trim();
-    if (!textToSend) return;
+    if ((!textToSend && !att.images.length) || att.uploading) return;
     setUserMessage("");
-    onChatProcessStart(textToSend);
-  }, [onChatProcessStart, userMessage]);
+    send(textToSend);
+  }, [send, userMessage, att.images.length, att.uploading]);
 
 
   useEffect(() => {
@@ -110,6 +123,7 @@ export const MessageInputContainer = ({
   return (
     <MessageInput
       userMessage={userMessage}
+      attachments={att}
       isChatProcessing={isChatProcessing}
       isTtsEnabled={isTtsEnabled}
       onToggleTts={onToggleTts}
