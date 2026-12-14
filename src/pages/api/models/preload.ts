@@ -7,9 +7,11 @@ import {
   unloadAllLmStudioModels,
   loadLmStudioModel,
 } from "../../../server/lmStudio";
+import { resolveStrataPack, ensureStrataPackLoaded } from "../../../server/strata";
 
 type PreloadResponse = {
   isLmStudio: boolean;
+  isStrata?: boolean;
   status: "already_loaded" | "loaded" | "error" | "skipped";
   modelKey?: string;
   message: string;
@@ -37,6 +39,29 @@ export default async function handler(
   }
 
   const { target, provider } = getModelTargetFromConfig(modelId);
+  const strataPack = resolveStrataPack(modelId, target, provider);
+  if (strataPack) {
+    try {
+      const result = await ensureStrataPackLoaded(strataPack);
+      return res.status(result.ok ? 200 : 500).json({
+        isLmStudio: false,
+        isStrata: true,
+        status: result.status,
+        modelKey: result.model || strataPack,
+        message: result.message,
+      });
+    } catch (error: any) {
+      console.error("[Preload/Strata] 오류 발생:", error);
+      return res.status(500).json({
+        isLmStudio: false,
+        isStrata: true,
+        status: "error",
+        modelKey: strataPack,
+        message: `Strata 팩 전환 중 예외 발생: ${error.message}`,
+      });
+    }
+  }
+
   const isLm = isLmStudioModel(modelId, target, provider);
 
   if (!isLm) {

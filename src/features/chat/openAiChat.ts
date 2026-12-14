@@ -5,7 +5,7 @@ import { HermesProfileId, HermesProfileOverride } from "@/types/workspace";
 
 export type { HermesProfileId, HermesProfileOverride };
 
-const FAST_LOCAL_EXACT_MODELS = new Set(["gemma", "qwen", "coder", "qfn_dq8", "qfn_dq3"]);
+const FAST_LOCAL_EXACT_MODELS = new Set(["gemma", "qwen", "coder", "qfn_dq8", "qfn_dq2", "qfn_dq3", "qfn_coder"]);
 const FAST_LOCAL_KEYWORDS = ["lmstudio/", "gemma-4", "qwen3", "basalt", "strata"];
 
 export function isFastLocalModel(model: string = ""): boolean {
@@ -25,12 +25,40 @@ export function getHermesProfileForModel(
   return isFastLocalModel(model) ? "zena-fast" : "zena";
 }
 
+function isStrataModel(model: string = ""): boolean {
+  const normalized = model.trim().toLowerCase();
+  return (
+    normalized === "qfn_dq2" ||
+    normalized === "qfn_dq3" ||
+    normalized === "qfn_coder" ||
+    normalized.includes("strata") ||
+    normalized.includes("iq2_xs") ||
+    normalized.includes("iq3_xxs") ||
+    normalized.includes("iq1_m")
+  );
+}
+
 function getDefaultTemperatureForModel(model: string = ""): number {
   const normalized = model.trim().toLowerCase();
-  if (normalized === "qfn_dq3" || normalized.includes("strata") || normalized.includes("iq3_xxs")) {
+  if (normalized === "qfn_dq2" || normalized.includes("iq2_xs")) {
+    return 0.65;
+  }
+  if (isStrataModel(normalized)) {
     return 0.6;
   }
   return isFastLocalModel(model) ? 0.25 : 0.4;
+}
+
+// 2-bit(IQ2_XS) 등 저비트 양자화에서 직전 assistant 턴에 종결 구두점이 없으면
+// 다음 턴에서 문장 중간에 조기 EOS가 연쇄 발생하는 현상을 방지
+function sanitizeMessagesForStrata(modelMessages: any[], model: string): any[] {
+  if (!isStrataModel(model)) return modelMessages;
+  return modelMessages.map((m) => {
+    if (m?.role !== "assistant" || typeof m.content !== "string") return m;
+    const trimmed = m.content.trimEnd();
+    if (!trimmed || /[.!?…~"'”’)\]ㅋㅎ]$/.test(trimmed)) return m;
+    return { ...m, content: `${trimmed}.` };
+  });
 }
 
 export async function getChatResponse(
@@ -54,7 +82,7 @@ export async function getChatResponse(
       },
       body: JSON.stringify({
         model: model,
-        messages: await toModelMessages(messages),
+        messages: sanitizeMessagesForStrata(await toModelMessages(messages), model),
         stream: false,
         temperature,
         max_tokens: 1024,
@@ -94,7 +122,7 @@ export async function getChatResponseStream(
     method: "POST",
     body: JSON.stringify({
       model: model,
-      messages: await toModelMessages(messages),
+      messages: sanitizeMessagesForStrata(await toModelMessages(messages), model),
       stream: true,
       stream_options: { include_usage: true },
       temperature,

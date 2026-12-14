@@ -734,8 +734,14 @@ export default function Home() {
       }
 
       const preloadData = await preloadRes.json();
+      if (preloadData.status === "error") {
+        if (!silent) {
+          setAssistantMessage(`[${modelId}] 변경 실패`);
+        }
+        return;
+      }
       if (!preloadData.isLmStudio) {
-        // 외부 API 모델은 워밍업 생략 및 상시 대기
+        // Strata(이미 CUDA graph 워밍업 완료) 및 외부 API 모델은 별도 워밍업 생략
         if (!silent) {
           setAssistantMessage(`[${modelId}] 변경 완료`);
         }
