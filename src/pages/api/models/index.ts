@@ -37,6 +37,12 @@ function formatAliasName(alias: string, target: string): { name: string; descrip
       description: `고지능 플래그십 Solar Pro 모델 (${target})`,
     };
   }
+  if (lAlias === "qfn_dq3" || lTarget.includes("strata") || lTarget.includes("iq3_xxs")) {
+    return {
+      name: `⚡ ${alias} (Strata 3090 QFN IQ3_XXS)`,
+      description: `로컬 RTX 3090 Ti Strata 하이브리드 MoE 모델 (${target})`,
+    };
+  }
   if (lAlias === "qfn_dq8" || lTarget.includes("nvfp4") || lTarget.includes("dq8")) {
     return {
       name: `🚀 ${alias} (Basalt ${target})`,
@@ -338,7 +344,7 @@ function parseModelAliasesFromConfig(
 }
 
 // 기본 권장 별칭 화이트리스트 (설정이나 게이트웨이 어디서도 별칭을 못 찾았을 때의 안전 폴백)
-const DEFAULT_KNOWN_ALIASES = ["solar", "qwen", "gemma", "coder", "qfn_dq8", "exaone2.5", "gemini3.8"];
+const DEFAULT_KNOWN_ALIASES = ["solar", "qwen", "gemma", "coder", "qfn_dq3", "qfn_dq8", "exaone2.5", "gemini3.8"];
 
 function reorderAliasKeys(keys: string[]): string[] {
   const result = [...keys];

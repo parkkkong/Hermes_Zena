@@ -37,7 +37,7 @@ function stripLeadingEmoji(text: string): string {
 
 function inferProviderBadge(m: ModelItem): { label: string; toneClass: string } {
   const haystack = `${m.root || ""} ${m.id}`.toLowerCase();
-  if (haystack.includes("lmstudio")) {
+  if (haystack.includes("lmstudio") || haystack.includes("strata") || haystack.includes("qfn_dq3")) {
     return {
       label: "LOCAL",
       toneClass: "bg-emerald-500/10 text-emerald-400 border-emerald-500/25",

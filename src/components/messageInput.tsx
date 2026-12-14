@@ -35,7 +35,7 @@ function classifyModel(m: ModelItem) {
   let tier: number;
   let badge: { label: string; color: string; bg: string; border: string };
 
-  if (lower.includes("lm studio") || lower.includes("lmstudio")) {
+  if (lower.includes("lm studio") || lower.includes("lmstudio") || lower.includes("strata") || lower.includes("qfn_dq3")) {
     tier = 0;
     badge = { label: "LOCAL 3090", color: "#7dd3fc", bg: "rgba(56, 189, 248, 0.16)", border: "rgba(56, 189, 248, 0.38)" };
   } else if (lower.includes("basalt") || lower.includes("qfn_dq8")) {

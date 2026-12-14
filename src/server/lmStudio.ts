@@ -516,8 +516,55 @@ export async function unloadAllLmStudioModels(loadedList: LoadedLmModel[]): Prom
   return unloaded;
 }
 
+// 3090 Ti VRAM 배타 제어: LM Studio 모델 로드 전 Strata(:8081)와 ComfyUI(:8190) 언로드
+async function evacuate3090ForLmStudio(): Promise<void> {
+  let evacuated = false;
+  // 1. Strata QFN_DQ3 (:8081)
+  try {
+    const stRes = await fetch("http://127.0.0.1:8081/v1/status", {
+      signal: AbortSignal.timeout(2000),
+    });
+    if (stRes.ok) {
+      const st = await stRes.json();
+      if (st?.loaded) {
+        console.log("[LM Studio] 3090 Ti VRAM 확보를 위해 Strata(:8081) 언로드 요청...");
+        await fetch("http://127.0.0.1:8081/v1/unload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+          signal: AbortSignal.timeout(25000),
+        });
+        evacuated = true;
+      }
+    }
+  } catch {
+    // Strata 미실행 시 무시
+  }
+
+  // 2. ComfyUI 3090 (:8190)
+  try {
+    const cRes = await fetch("http://127.0.0.1:8190/free", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ unload_models: true, free_memory: true }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (cRes.ok) {
+      console.log("[LM Studio] 3090 Ti VRAM 확보를 위해 ComfyUI(:8190) VRAM 해제 요청 완료.");
+      evacuated = true;
+    }
+  } catch {
+    // ComfyUI 미실행 시 무시
+  }
+
+  if (evacuated) {
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+
 // LM Studio 모델 로드 (CLI 우선, REST API 폴백)
 export async function loadLmStudioModel(modelKey: string): Promise<{ success: boolean; message: string }> {
+  await evacuate3090ForLmStudio();
   console.log(`[LM Studio] 모델 로드 시도: ${modelKey}`);
 
   // 1. CLI lms load 시도

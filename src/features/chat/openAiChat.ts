@@ -5,8 +5,8 @@ import { HermesProfileId, HermesProfileOverride } from "@/types/workspace";
 
 export type { HermesProfileId, HermesProfileOverride };
 
-const FAST_LOCAL_EXACT_MODELS = new Set(["gemma", "qwen", "coder", "qfn_dq8"]);
-const FAST_LOCAL_KEYWORDS = ["lmstudio/", "gemma-4", "qwen3", "basalt"];
+const FAST_LOCAL_EXACT_MODELS = new Set(["gemma", "qwen", "coder", "qfn_dq8", "qfn_dq3"]);
+const FAST_LOCAL_KEYWORDS = ["lmstudio/", "gemma-4", "qwen3", "basalt", "strata"];
 
 export function isFastLocalModel(model: string = ""): boolean {
   const normalized = model.trim().toLowerCase();
@@ -25,6 +25,14 @@ export function getHermesProfileForModel(
   return isFastLocalModel(model) ? "zena-fast" : "zena";
 }
 
+function getDefaultTemperatureForModel(model: string = ""): number {
+  const normalized = model.trim().toLowerCase();
+  if (normalized === "qfn_dq3" || normalized.includes("strata") || normalized.includes("iq3_xxs")) {
+    return 0.6;
+  }
+  return isFastLocalModel(model) ? 0.25 : 0.4;
+}
+
 export async function getChatResponse(
   messages: Message[],
   apiKey: string,
@@ -35,7 +43,7 @@ export async function getChatResponse(
   const timeoutId = setTimeout(() => controller.abort(), 60000);
   const profile = getHermesProfileForModel(model, profileOverride);
   const endpoint = buildUrl(`/hermes/${profile}/v1/chat/completions`);
-  const temperature = isFastLocalModel(model) ? 0.25 : 0.4;
+  const temperature = getDefaultTemperatureForModel(model);
 
   try {
     const res = await fetch(endpoint, {
@@ -77,7 +85,7 @@ export async function getChatResponseStream(
   const requestStartTime = performance.now();
   const profile = getHermesProfileForModel(model, profileOverride);
   const endpoint = buildUrl(`/hermes/${profile}/v1/chat/completions`);
-  const temperature = isFastLocalModel(model) ? 0.25 : 0.4;
+  const temperature = getDefaultTemperatureForModel(model);
   const res = await fetch(endpoint, {
     headers: {
       "Content-Type": "application/json",
