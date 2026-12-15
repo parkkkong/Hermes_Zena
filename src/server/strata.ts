@@ -5,7 +5,7 @@ import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
 
-export type StrataPack = "iq2_xs" | "iq3_xxs" | "coder";
+export type StrataPack = "iq3_xxs" | "coder";
 
 export type StrataSwitchResult = {
   ok: boolean;
@@ -22,7 +22,6 @@ const STRATA_SERVER_PY = path.join(STRATA_TERM_DIR, "serve", "server.py");
 const EVACUATE_PY = path.join(STRATA_TERM_DIR, "evacuate_3090_for_strata.py");
 
 const PACK_CONFIGS: Record<StrataPack, string[]> = {
-  iq2_xs: ["strata-iq2_xs.json"],
   iq3_xxs: ["strata-iq3_xxs.json"],
   coder: ["strata-coder-iq1_m.json", "strata-iq1_m.json"],
 };
@@ -43,13 +42,12 @@ export function resolveStrataPack(
   const tgt = (target || "").trim().toLowerCase();
   const prov = (provider || "").trim().toLowerCase();
 
-  if (id === "qfn_dq2" || tgt.includes("iq2_xs")) return "iq2_xs";
   if (id === "qfn_dq3" || tgt.includes("iq3_xxs")) return "iq3_xxs";
   if (id === "qfn_coder" || tgt.includes("iq1_m") || (prov === "strata" && tgt.includes("coder"))) {
     return "coder";
   }
   if (prov === "strata" || tgt.includes("strata")) {
-    return "iq2_xs";
+    return "iq3_xxs";
   }
   return null;
 }
@@ -57,7 +55,6 @@ export function resolveStrataPack(
 function detectPackFromModelName(modelName: string): StrataPack | "unknown" {
   const low = (modelName || "").toLowerCase();
   if (low.includes("iq1_m") || low.includes("coder")) return "coder";
-  if (low.includes("iq2_xs")) return "iq2_xs";
   if (low.includes("iq3_xxs")) return "iq3_xxs";
   return "unknown";
 }

@@ -5,7 +5,7 @@ import { HermesProfileId, HermesProfileOverride } from "@/types/workspace";
 
 export type { HermesProfileId, HermesProfileOverride };
 
-const FAST_LOCAL_EXACT_MODELS = new Set(["gemma", "qwen", "coder", "qfn_dq8", "qfn_dq2", "qfn_dq3", "qfn_coder"]);
+const FAST_LOCAL_EXACT_MODELS = new Set(["gemma", "qwen", "coder", "qfn_dq8", "qfn_dq3", "qfn_coder"]);
 const FAST_LOCAL_KEYWORDS = ["lmstudio/", "gemma-4", "qwen3", "basalt", "strata"];
 
 export function isFastLocalModel(model: string = ""): boolean {
@@ -28,11 +28,9 @@ export function getHermesProfileForModel(
 function isStrataModel(model: string = ""): boolean {
   const normalized = model.trim().toLowerCase();
   return (
-    normalized === "qfn_dq2" ||
     normalized === "qfn_dq3" ||
     normalized === "qfn_coder" ||
     normalized.includes("strata") ||
-    normalized.includes("iq2_xs") ||
     normalized.includes("iq3_xxs") ||
     normalized.includes("iq1_m")
   );
@@ -40,25 +38,63 @@ function isStrataModel(model: string = ""): boolean {
 
 function getDefaultTemperatureForModel(model: string = ""): number {
   const normalized = model.trim().toLowerCase();
-  if (normalized === "qfn_dq2" || normalized.includes("iq2_xs")) {
-    return 0.65;
-  }
   if (isStrataModel(normalized)) {
     return 0.6;
   }
   return isFastLocalModel(model) ? 0.25 : 0.4;
 }
 
-// 2-bit(IQ2_XS) 등 저비트 양자화에서 직전 assistant 턴에 종결 구두점이 없으면
-// 다음 턴에서 문장 중간에 조기 EOS가 연쇄 발생하는 현상을 방지
+// Strata 로컬 MoE 모델에서:
+// 1) 1~2글자 절단/초단답(예: "온", "무", "응")이나 연속 단답(<=6자)이 히스토리에 누적되면
+//    모델이 few-shot 패턴으로 모방해 다음 턴도 1글자만 뱉는 "단답 전염(In-Context Length Collapse)"을 방지하기 위해
+//    해당 (user, assistant) 쌍을 요청 컨텍스트에서 제외(마지막 현재 user 입력은 항상 보존).
+// 2) 남은 정상 assistant 턴에 종결 구두점이 없으면 마침표를 보정해 조기 EOS 연쇄를 방지.
 function sanitizeMessagesForStrata(modelMessages: any[], model: string): any[] {
   if (!isStrataModel(model)) return modelMessages;
-  return modelMessages.map((m) => {
-    if (m?.role !== "assistant" || typeof m.content !== "string") return m;
-    const trimmed = m.content.trimEnd();
-    if (!trimmed || /[.!?…~"'”’)\]ㅋㅎ]$/.test(trimmed)) return m;
-    return { ...m, content: `${trimmed}.` };
-  });
+
+  const lastUserIdx = (() => {
+    for (let i = modelMessages.length - 1; i >= 0; i--) {
+      if (modelMessages[i]?.role === "user") return i;
+    }
+    return -1;
+  })();
+
+  const dropIndices = new Set<number>();
+  let consecutiveShortAssistants = 0;
+
+  for (let i = 0; i < modelMessages.length; i++) {
+    const m = modelMessages[i];
+    if (m?.role !== "assistant" || typeof m.content !== "string") continue;
+    // 마지막 user 메시지 이후의 메시지는 건드리지 않음
+    if (lastUserIdx !== -1 && i >= lastUserIdx) continue;
+
+    const trimmed = m.content.trim();
+    const isUltraShort = trimmed.length <= 2;
+    const isShort = trimmed.length <= 6;
+
+    if (isShort) {
+      consecutiveShortAssistants += 1;
+    } else {
+      consecutiveShortAssistants = 0;
+    }
+
+    if (isUltraShort || consecutiveShortAssistants >= 2) {
+      dropIndices.add(i);
+      // 직전이 user 턴이고 현재 질문(lastUserIdx)이 아니면 쌍으로 제거해 role 교대 유지
+      if (i > 0 && i - 1 !== lastUserIdx && modelMessages[i - 1]?.role === "user") {
+        dropIndices.add(i - 1);
+      }
+    }
+  }
+
+  return modelMessages
+    .filter((_, idx) => !dropIndices.has(idx))
+    .map((m) => {
+      if (m?.role !== "assistant" || typeof m.content !== "string") return m;
+      const trimmed = m.content.trimEnd();
+      if (!trimmed || /[.!?…~"'”’)\]ㅋㅎ]$/.test(trimmed)) return m;
+      return { ...m, content: `${trimmed}.` };
+    });
 }
 
 export async function getChatResponse(
