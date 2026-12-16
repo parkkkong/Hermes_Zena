@@ -4,7 +4,7 @@ import path from "path";
 import { Artifact, ArtifactCategory } from "@/types/workspace";
 import { MEDIA_SOURCES, MediaSource, guessModelUsed, resolveSourceRoot, streamUrl } from "@/server/mediaSources";
 
-const EXT_MAP: Record<string, { type: "video" | "image" | "audio"; category: ArtifactCategory }> = {
+const EXT_MAP: Record<string, { type: "video" | "image" | "audio" | "html" | "markdown"; category: ArtifactCategory }> = {
   ".mp4": { type: "video", category: "video" },
   ".webm": { type: "video", category: "video" },
   ".mov": { type: "video", category: "video" },
@@ -12,10 +12,14 @@ const EXT_MAP: Record<string, { type: "video" | "image" | "audio"; category: Art
   ".jpg": { type: "image", category: "image" },
   ".jpeg": { type: "image", category: "image" },
   ".webp": { type: "image", category: "image" },
+  ".svg": { type: "image", category: "image" },
   ".wav": { type: "audio", category: "audio" },
   ".mp3": { type: "audio", category: "audio" },
   ".flac": { type: "audio", category: "audio" },
   ".ogg": { type: "audio", category: "audio" },
+  ".html": { type: "html", category: "code" },
+  ".htm": { type: "html", category: "code" },
+  ".md": { type: "markdown", category: "code" },
 };
 
 function formatBytes(bytes: number): string {
@@ -82,7 +86,7 @@ async function scanSource(source: MediaSource, rootDir: string): Promise<Artifac
             filename: entry.name,
             size: formatBytes(stat.size),
             smbPath: fullPath,
-            modelUsed: guessModelUsed(source.id, entry.name, mapping.type),
+            modelUsed: guessModelUsed(source.id, entry.name, mapping.type, sub),
             renderNode: source.label,
             resolution: is5090
               ? mapping.type === "video" ? "1080p (25fps)" : mapping.type === "image" ? "2K / 1080p" : undefined

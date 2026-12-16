@@ -23,12 +23,13 @@ type Props = {
 
 type CategoryFilter = "all" | "video" | "image" | "audio" | "code";
 
-type NodeId = "3090" | "5090";
+type NodeId = "3090" | "5090" | "investment";
 type NodeFilter = "all" | NodeId;
 
 const NODE_BADGE: Record<NodeId, { label: string; className: string }> = {
   "3090": { label: "3090 Ti", className: "bg-amber-500/10 text-amber-400 border-amber-500/20" },
   "5090": { label: "5090", className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" },
+  investment: { label: "투자", className: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20" },
 };
 
 // 대화 중 만든 코드 같은 항목은 렌더 노드가 없다 (null → "전체"에서만 보인다)
@@ -36,6 +37,7 @@ function nodeOf(art: Artifact): NodeId | null {
   const node = art.metadata?.renderNode || "";
   if (node.includes("3090")) return "3090";
   if (node.includes("5090")) return "5090";
+  if (node.includes("투자")) return "investment";
   return null;
 }
 
@@ -72,6 +74,7 @@ export const ArtifactsPanel = ({
       all: artifacts.length,
       "3090": artifacts.filter((a) => nodeOf(a) === "3090").length,
       "5090": artifacts.filter((a) => nodeOf(a) === "5090").length,
+      investment: artifacts.filter((a) => nodeOf(a) === "investment").length,
     }),
     [artifacts]
   );
@@ -137,14 +140,14 @@ export const ArtifactsPanel = ({
       <SidebarPanelHeader
         title="아티팩트"
         count={artifacts.length}
-        subtitle="5090·3090 렌더 노드 & 세션 생성물"
+        subtitle="5090·3090 렌더 · 투자 리포트 & 세션 생성물"
         action={
           onRefreshArtifacts && (
             <button
               type="button"
               onClick={handleRefresh}
               className="h-[28px] px-[9px] rounded-[8px] text-[11px] font-medium bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-              title="렌더 노드 출력(5090 Z:\output · 3090 D:\Artifact\3090 · Suno D:\Artifact\suno) 새로고침"
+              title="렌더 노드(5090 Z:\comfyui\output · 3090 D:\Artifact\3090 · Suno D:\Artifact\suno) 및 투자(Z:\Investment) 새로고침"
             >
               <IconRefresh size={12} className={isSpinning ? "animate-spin" : ""} />
               <span>새로고침</span>
@@ -161,7 +164,7 @@ export const ArtifactsPanel = ({
         />
 
         <div className="flex items-center gap-[4px]">
-          {(["all", "3090", "5090"] as const).map((id) => (
+          {(["all", "3090", "5090", "investment"] as const).map((id) => (
             <button
               key={id}
               type="button"
@@ -182,7 +185,7 @@ export const ArtifactsPanel = ({
                   : undefined
               }
             >
-              <span>{id === "all" ? "모든 GPU" : NODE_BADGE[id].label}</span>
+              <span>{id === "all" ? "전체" : NODE_BADGE[id].label}</span>
               <span className="font-mono text-[9.5px] opacity-70">{nodeCounts[id]}</span>
             </button>
           ))}

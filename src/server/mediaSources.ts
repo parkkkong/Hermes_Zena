@@ -9,7 +9,7 @@ import path from "path";
  * 첫 번째(5090)가 기본값이라 src 파라미터 없는 기존 /api/artifacts/stream URL도 그대로 동작한다.
  */
 export type MediaSource = {
-  id: "5090" | "3090" | "suno";
+  id: "5090" | "3090" | "suno" | "investment";
   label: string;
   dirs: string[];
   /** 목록에서 훑을 하위 폴더. ""는 루트 자체. 생략하면 video/image/audio */
@@ -20,7 +20,11 @@ export const MEDIA_SOURCES: MediaSource[] = [
   {
     id: "5090",
     label: "RTX 5090",
-    dirs: [process.env.COMFY_OUTPUT_DIR || "Z:\\output", "\\\\zenos-b\\comfy\\output"],
+    dirs: [
+      process.env.COMFY_OUTPUT_DIR || "Z:\\comfyui\\output",
+      "Z:\\output",
+      "\\\\zenos-b\\comfy\\output",
+    ],
   },
   {
     id: "3090",
@@ -32,6 +36,15 @@ export const MEDIA_SOURCES: MediaSource[] = [
     label: "Suno",
     dirs: [process.env.SUNO_OUTPUT_DIR || "D:\\Artifact\\suno"],
     subdirs: [""],
+  },
+  {
+    id: "investment",
+    label: "투자",
+    dirs: [
+      process.env.INVESTMENT_ARCHIVE_DIR || "Z:\\Investment",
+      "\\\\zenos-b\\archive\\Investment",
+    ],
+    subdirs: ["sqx", "economy", "equity", ""],
   },
 ];
 
@@ -75,9 +88,15 @@ export async function resolveSourceRoot(source: MediaSource): Promise<string | n
 }
 
 /** 파일명 접두사로 생성 모델 라벨 추정. */
-export function guessModelUsed(sourceId: MediaSource["id"], filename: string, type: string): string {
+export function guessModelUsed(sourceId: MediaSource["id"], filename: string, type: string, subdir?: string): string {
   const n = filename.toLowerCase();
   if (sourceId === "suno") return "Suno";
+  if (sourceId === "investment") {
+    if (subdir === "sqx") return "투자 · SQX 퀀트";
+    if (subdir === "economy") return "투자 · 경제/매크로";
+    if (subdir === "equity") return "투자 · 상장사 리포트";
+    return "투자 리포트";
+  }
   if (sourceId === "3090") {
     if (n.startsWith("klein4b_edit")) return "FLUX.2 klein 4B Edit (3090 Ti)";
     if (n.startsWith("klein4b")) return "FLUX.2 klein 4B (3090 Ti)";

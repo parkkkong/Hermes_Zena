@@ -16,6 +16,10 @@ const MIME_MAP: Record<string, string> = {
   ".mp3": "audio/mpeg",
   ".flac": "audio/flac",
   ".ogg": "audio/ogg",
+  ".svg": "image/svg+xml",
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
 };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

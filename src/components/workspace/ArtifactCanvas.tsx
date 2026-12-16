@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Artifact } from "@/types/workspace";
+import { MarkdownViewer } from "./MarkdownViewer";
 
 type Props = {
   artifact: Artifact | null;
@@ -12,15 +13,43 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
   const [copied, setCopied] = useState(false);
   const [folderOpening, setFolderOpening] = useState(false);
   const [activeView, setActiveView] = useState<"code" | "preview">("code");
+  const [loadedText, setLoadedText] = useState<string | null>(null);
 
-  // html 아티팩트는 꾸며진 결과를 바로 보여주는 게 목적이라 미리보기 탭으로 연다
+  const isStreamUrl = Boolean(artifact?.content?.startsWith("/api/artifacts/stream"));
+
+  // html / markdown 아티팩트는 꾸며진 결과를 바로 보여주는 게 목적이라 미리보기 탭으로 연다
   useEffect(() => {
-    if (artifact?.type === "html") {
+    if (artifact?.type === "html" || artifact?.type === "markdown") {
       setActiveView("preview");
     } else if (artifact) {
       setActiveView("code");
     }
   }, [artifact?.id, artifact?.type]);
+
+  // 파일 스트리밍으로 불러오는 문서(markdown/html code view)는 텍스트를 fetch해 표시
+  useEffect(() => {
+    if (!artifact || !isStreamUrl) {
+      setLoadedText(null);
+      return;
+    }
+    if (artifact.type !== "markdown" && artifact.type !== "html" && artifact.type !== "code") {
+      setLoadedText(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadedText("불러오는 중...");
+    fetch(artifact.content)
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((txt) => {
+        if (!cancelled) setLoadedText(txt);
+      })
+      .catch((err) => {
+        if (!cancelled) setLoadedText(`파일 로드 실패: ${err.message}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifact?.id, artifact?.content, artifact?.type, isStreamUrl]);
 
   if (!artifact) return null;
 
@@ -28,15 +57,16 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
   const isAudio = artifact.type === "audio" || artifact.category === "audio";
   const isImage = artifact.type === "image" || artifact.category === "image";
   const isMedia = isVideo || isAudio || isImage;
+  const displayText = isStreamUrl && loadedText !== null ? loadedText : artifact.content;
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(artifact.content);
+    navigator.clipboard.writeText(displayText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleDownload = () => {
-    if (isMedia) {
+    if (isMedia || isStreamUrl) {
       const a = document.createElement("a");
       a.href = artifact.content;
       a.download = artifact.metadata?.filename || artifact.title;
@@ -109,7 +139,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
             </button>
           )}
 
-          {artifact.type === "html" && (
+          {(artifact.type === "html" || artifact.type === "markdown") && (
             <div className="flex bg-[var(--dsh-surface-subtle)] p-[2px] rounded-[6px] border border-[var(--dsh-border-subtle)] mr-[6px]">
               <button
                 onClick={() => setActiveView("code")}
@@ -210,22 +240,26 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
         ) : artifact.type === "html" && activeView === "preview" ? (
           <div className="w-full h-full bg-white rounded-[8px] overflow-hidden shadow-inner">
             <iframe
-              srcDoc={artifact.content}
+              key={artifact.id}
+              src={isStreamUrl ? artifact.content : undefined}
+              srcDoc={isStreamUrl ? undefined : artifact.content}
               title={artifact.title}
               className="w-full h-full border-none"
-              sandbox="allow-scripts"
+              sandbox="allow-scripts allow-same-origin"
             />
           </div>
+        ) : artifact.type === "markdown" && activeView === "preview" ? (
+          <MarkdownViewer content={displayText} />
         ) : (
           /* 코드 / 마크다운 소스 뷰어 (줄 번호 포함) */
           <div className="w-full h-full flex leading-relaxed select-text font-mono text-xs overflow-auto">
             <div className="select-none text-[var(--dsh-text-muted)] pr-[16px] text-right font-mono border-r border-[var(--dsh-border-subtle)] shrink-0">
-              {artifact.content.split("\n").map((_, i) => (
+              {displayText.split("\n").map((_, i) => (
                 <div key={i}>{i + 1}</div>
               ))}
             </div>
             <pre className="pl-[16px] overflow-x-auto text-[var(--dsh-text-primary)] flex-1">
-              <code>{artifact.content}</code>
+              <code>{displayText}</code>
             </pre>
           </div>
         )}
@@ -236,7 +270,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
         <span>
           {isMedia
             ? `${artifact.metadata?.size || "Unknown size"} • ${artifact.metadata?.modelUsed || "Media"}`
-            : `${artifact.content.length.toLocaleString()} characters`}
+            : `${displayText.length.toLocaleString()} characters`}
         </span>
         <span className="truncate max-w-[300px]">
           {artifact.metadata?.smbPath ? artifact.metadata.smbPath : `UTF-8 • ${artifact.language || "Plain Text"}`}
