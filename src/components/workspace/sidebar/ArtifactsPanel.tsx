@@ -6,6 +6,7 @@ import {
   IconCode,
   IconImage,
   IconRefresh,
+  IconTrendingUp,
   IconVideo,
 } from "./SidebarIcons";
 import {
@@ -21,10 +22,10 @@ type Props = {
   onRefreshArtifacts?: () => void;
 };
 
-type CategoryFilter = "all" | "video" | "image" | "audio" | "code";
+type CategoryFilter = "all" | "video" | "image" | "audio" | "code" | "investment";
 
 type NodeId = "3090" | "5090" | "investment";
-type NodeFilter = "all" | NodeId;
+type NodeFilter = "all" | "3090" | "5090";
 
 const NODE_BADGE: Record<NodeId, { label: string; className: string }> = {
   "3090": { label: "3090 Ti", className: "bg-amber-500/10 text-amber-400 border-amber-500/20" },
@@ -48,7 +49,12 @@ function formatDateTime(iso: string): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function isInvestmentArtifact(art: Artifact): boolean {
+  return (art.metadata?.renderNode || "").includes("투자");
+}
+
 function isCodeArtifact(art: Artifact): boolean {
+  if (isInvestmentArtifact(art)) return false;
   return (
     art.type === "code" ||
     art.type === "markdown" ||
@@ -74,7 +80,6 @@ export const ArtifactsPanel = ({
       all: artifacts.length,
       "3090": artifacts.filter((a) => nodeOf(a) === "3090").length,
       "5090": artifacts.filter((a) => nodeOf(a) === "5090").length,
-      investment: artifacts.filter((a) => nodeOf(a) === "investment").length,
     }),
     [artifacts]
   );
@@ -87,11 +92,11 @@ export const ArtifactsPanel = ({
   // 종류별 개수는 선택한 노드 기준
   const counts = useMemo(
     () => ({
-      all: nodeArtifacts.length,
       video: nodeArtifacts.filter((a) => a.type === "video" || a.category === "video").length,
       image: nodeArtifacts.filter((a) => a.type === "image" || a.category === "image").length,
       audio: nodeArtifacts.filter((a) => a.type === "audio" || a.category === "audio").length,
       code: nodeArtifacts.filter((a) => isCodeArtifact(a)).length,
+      investment: nodeArtifacts.filter((a) => isInvestmentArtifact(a)).length,
     }),
     [nodeArtifacts]
   );
@@ -99,10 +104,12 @@ export const ArtifactsPanel = ({
   const filteredArtifacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return nodeArtifacts.filter((art) => {
+      if (category === "investment" && !isInvestmentArtifact(art)) return false;
       if (category === "code" && !isCodeArtifact(art)) return false;
       if (
         category !== "all" &&
         category !== "code" &&
+        category !== "investment" &&
         art.type !== category &&
         art.category !== category
       ) {
@@ -123,16 +130,16 @@ export const ArtifactsPanel = ({
   };
 
   const filterTabs: Array<{
-    id: CategoryFilter;
+    id: Exclude<CategoryFilter, "all">;
     label: string;
     count: number;
-    icon?: React.ReactNode;
+    icon: React.ReactNode;
   }> = [
-    { id: "all", label: "전체", count: counts.all },
     { id: "video", label: "영상", count: counts.video, icon: <IconVideo size={12} /> },
     { id: "image", label: "그림", count: counts.image, icon: <IconImage size={12} /> },
     { id: "audio", label: "음악", count: counts.audio, icon: <IconAudio size={12} /> },
     { id: "code", label: "코드", count: counts.code, icon: <IconCode size={12} /> },
+    { id: "investment", label: "투자", count: counts.investment, icon: <IconTrendingUp size={12} /> },
   ];
 
   return (
@@ -156,70 +163,116 @@ export const ArtifactsPanel = ({
         }
       />
 
-      <div className="px-[12px] pt-[10px] pb-[8px] border-b border-[var(--dsh-border-subtle)] flex flex-col gap-2 shrink-0">
+      <div className="px-[12px] pt-[10px] pb-[10px] border-b border-[var(--dsh-border-subtle)] flex flex-col gap-[8px] shrink-0">
         <SidebarSearchInput
           value={searchQuery}
           onChange={setSearchQuery}
           placeholder="파일명·모델 검색..."
         />
 
-        <div className="flex items-center gap-[4px]">
-          {(["all", "3090", "5090", "investment"] as const).map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setNode(id)}
-              aria-pressed={node === id}
-              className={`h-[24px] flex-1 rounded-[7px] text-[11px] flex items-center justify-center gap-[4px] border transition-all cursor-pointer ${
-                node === id
-                  ? "font-semibold"
-                  : "font-medium bg-[var(--dsh-surface-subtle)] border-transparent text-[var(--dsh-text-secondary)] hover:bg-[var(--dsh-surface-hover)] hover:text-[var(--dsh-text-primary)]"
-              }`}
-              style={
-                node === id
-                  ? {
-                      backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
-                      borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
-                      color: "var(--zena-pink, #ff5c8a)",
+        {/* 노드 필터 */}
+        <div className="flex flex-col gap-[5px]">
+          <span className="text-[10px] font-semibold tracking-wide text-[var(--dsh-text-muted)] px-[2px] leading-none">
+            노드
+          </span>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-[5px]">
+            {(["all", "3090", "5090"] as const).map((id) => {
+              const isNodeActive = node === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    if (id === "all" && node === "all" && category !== "all") {
+                      setCategory("all");
                     }
-                  : undefined
-              }
-            >
-              <span>{id === "all" ? "전체" : NODE_BADGE[id].label}</span>
-              <span className="font-mono text-[9.5px] opacity-70">{nodeCounts[id]}</span>
-            </button>
-          ))}
+                    setNode(id);
+                  }}
+                  aria-pressed={isNodeActive}
+                  className={`h-[26px] px-[8px] rounded-[7px] text-[11px] leading-none whitespace-nowrap min-w-0 inline-flex items-center justify-center gap-[4px] border transition-all cursor-pointer ${
+                    isNodeActive
+                      ? "font-semibold"
+                      : "font-medium bg-[var(--dsh-surface-subtle)] border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] hover:bg-[var(--dsh-surface-hover)] hover:text-[var(--dsh-text-primary)]"
+                  }`}
+                  style={
+                    isNodeActive
+                      ? {
+                          backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                          borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                          color: "var(--zena-pink, #ff5c8a)",
+                        }
+                      : undefined
+                  }
+                >
+                  <span>{id === "all" ? "전체" : NODE_BADGE[id].label}</span>
+                  <span className="font-mono text-[10px] tabular-nums opacity-70">
+                    {nodeCounts[id]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex items-center gap-[4px] overflow-x-auto scroll-hidden">
-          {filterTabs.map((tab) => {
-            const isCatActive = category === tab.id;
-            return (
+        {/* 유형 필터 (기본 2줄 그리드, 재클릭으로 해제) */}
+        <div className="flex flex-col gap-[5px] pt-[7px] border-t border-[var(--dsh-border-subtle)]/60">
+          <div className="flex items-center justify-between px-[2px]">
+            <span className="text-[10px] font-semibold tracking-wide text-[var(--dsh-text-muted)] leading-none">
+              유형
+            </span>
+            {category !== "all" && (
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setCategory(tab.id)}
-                className={`h-[26px] px-[8px] rounded-[7px] text-[11px] font-medium flex-1 shrink-0 flex items-center justify-center gap-[4px] border transition-all cursor-pointer ${
-                  isCatActive
-                    ? "font-semibold"
-                    : "bg-[var(--dsh-surface-subtle)] border-transparent text-[var(--dsh-text-secondary)] hover:bg-[var(--dsh-surface-hover)] hover:text-[var(--dsh-text-primary)]"
-                }`}
-                style={
-                  isCatActive
-                    ? {
-                        backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
-                        borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
-                        color: "var(--zena-pink, #ff5c8a)",
-                      }
-                    : undefined
-                }
+                onClick={() => setCategory("all")}
+                className="text-[10px] leading-none text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] transition-colors cursor-pointer"
               >
-                {tab.icon}
-                <span>{tab.label}</span>
-                <span className="font-mono text-[9.5px] opacity-70">{tab.count}</span>
+                해제
               </button>
-            );
-          })}
+            )}
+          </div>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(86px,1fr))] gap-[5px]">
+            {filterTabs.map((tab) => {
+              const isCatActive = category === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (isCatActive) {
+                      setCategory("all");
+                      return;
+                    }
+                    if (tab.id === "investment" && node !== "all") {
+                      setNode("all");
+                    }
+                    setCategory(tab.id);
+                  }}
+                  aria-pressed={isCatActive}
+                  title={isCatActive ? "다시 클릭하면 유형 필터 해제" : `${tab.label}만 보기`}
+                  className={`h-[26px] px-[7px] rounded-[7px] text-[11px] leading-none whitespace-nowrap min-w-0 inline-flex items-center justify-center gap-[4px] border transition-all cursor-pointer ${
+                    isCatActive
+                      ? "font-semibold"
+                      : "font-medium bg-[var(--dsh-surface-subtle)] border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] hover:bg-[var(--dsh-surface-hover)] hover:text-[var(--dsh-text-primary)]"
+                  }`}
+                  style={
+                    isCatActive
+                      ? {
+                          backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                          borderColor: "var(--zena-pink-border, rgba(255,92,138,0.45))",
+                          color: "var(--zena-pink, #ff5c8a)",
+                        }
+                      : undefined
+                  }
+                >
+                  <span className="shrink-0 inline-flex items-center">{tab.icon}</span>
+                  <span>{tab.label}</span>
+                  <span className="font-mono text-[10px] tabular-nums opacity-70">
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -243,6 +296,7 @@ export const ArtifactsPanel = ({
             const isVideo = art.type === "video" || art.category === "video";
             const isImage = art.type === "image" || art.category === "image";
             const isAudio = art.type === "audio" || art.category === "audio";
+            const isInvestment = isInvestmentArtifact(art);
             const artNode = nodeOf(art);
 
             const typeBadgeClass = isVideo
@@ -251,6 +305,8 @@ export const ArtifactsPanel = ({
               ? "bg-sky-500/10 text-sky-400 border-sky-500/20"
               : isAudio
               ? "bg-violet-500/10 text-violet-400 border-violet-500/20"
+              : isInvestment
+              ? "bg-cyan-500/10 text-cyan-400 border-cyan-500/20"
               : "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
 
             const TypeIconComp = isVideo
@@ -259,6 +315,8 @@ export const ArtifactsPanel = ({
               ? IconImage
               : isAudio
               ? IconAudio
+              : isInvestment
+              ? IconTrendingUp
               : IconCode;
 
             return (

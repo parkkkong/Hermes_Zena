@@ -83,8 +83,11 @@ export default function ChatWorkspacePage() {
   const [activeWorkspaceCategory, setActiveWorkspaceCategory] = useState<WorkspaceCategory>("trading");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
-  // VS Code 스타일 패널 너비 및 열림/닫힘 상태
+  // VS Code 스타일 패널 너비 및 열림/닫힘 상태 (아티팩트 탭은 320px 고정)
+  const ARTIFACTS_PANEL_WIDTH = 320;
   const [sidebarWidth, setSidebarWidth] = useState(320);
+  const isArtifactsTab = currentTab === "artifacts";
+  const effectiveSidebarWidth = isArtifactsTab ? ARTIFACTS_PANEL_WIDTH : sidebarWidth;
   const [canvasWidth, setCanvasWidth] = useState(560);
   const [isCanvasOpen, setIsCanvasOpen] = useState(false);
   const [isCanvasOnly, setIsCanvasOnly] = useState(false);
@@ -332,7 +335,7 @@ export default function ChatWorkspacePage() {
   // 마우스 드래그 리사이징 핸들러
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
-      if (isDraggingLeft) {
+      if (isDraggingLeft && !isArtifactsTab) {
         // 슬림 아이콘 레일(SIDEBAR_RAIL_WIDTH)을 제외한 서브패널 너비 계산 (240px ~ 480px)
         const newWidth = Math.max(240, Math.min(480, e.clientX - SIDEBAR_RAIL_WIDTH));
         setSidebarWidth(newWidth);
@@ -362,7 +365,7 @@ export default function ChatWorkspacePage() {
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
     };
-  }, [isDraggingLeft, isDraggingRight]);
+  }, [isDraggingLeft, isDraggingRight, isArtifactsTab]);
 
   // 기본 3단 분할 레이아웃 리셋
   const handleResetLayout = () => {
@@ -2079,7 +2082,7 @@ export default function ChatWorkspacePage() {
               setIsSidebarCollapsed(false);
             }}
             isBodySynced={isBodySynced}
-            sidebarWidth={sidebarWidth}
+            sidebarWidth={effectiveSidebarWidth}
             canvasWidth={canvasWidth}
             agentName={agentName}
             onOpenSettings={() => setIsGlobalSettingsOpen(true)}
@@ -2147,7 +2150,7 @@ export default function ChatWorkspacePage() {
                   activeArtifactId={activeArtifact?.id}
                   isCollapsed={isSidebarCollapsed}
                   onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                  panelWidth={sidebarWidth}
+                  panelWidth={effectiveSidebarWidth}
                   activeWorkspaceCategory={activeWorkspaceCategory}
                   onSelectWorkspaceCategory={(cat) => {
                     setIsArtifactSplitMode(false);
@@ -2159,8 +2162,8 @@ export default function ChatWorkspacePage() {
                   onOpenSettings={() => setIsGlobalSettingsOpen(true)}
                 />
 
-                {/* 좌측 리사이저 바 (드래그하여 사이드바 너비 조절) */}
-                {!isSidebarCollapsed && (
+                {/* 좌측 리사이저 바 (아티팩트 탭은 320px 고정이므로 숨김) */}
+                {!isSidebarCollapsed && !isArtifactsTab && (
                   <div
                     onMouseDown={() => setIsDraggingLeft(true)}
                     onDoubleClick={() => setSidebarWidth(320)}
