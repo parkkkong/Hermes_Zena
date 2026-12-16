@@ -88,6 +88,7 @@ export default function ChatWorkspacePage() {
   const [canvasWidth, setCanvasWidth] = useState(560);
   const [isCanvasOpen, setIsCanvasOpen] = useState(false);
   const [isCanvasOnly, setIsCanvasOnly] = useState(false);
+  const [isArtifactSplitMode, setIsArtifactSplitMode] = useState(false);
   const [isDraggingLeft, setIsDraggingLeft] = useState(false);
   const [isDraggingRight, setIsDraggingRight] = useState(false);
 
@@ -369,10 +370,28 @@ export default function ChatWorkspacePage() {
     setCanvasWidth(560);
     setIsSidebarCollapsed(false);
     setIsCanvasOnly(false);
+    setIsArtifactSplitMode(false);
     if (artifacts.length > 0 && !activeArtifact) {
       setActiveArtifact(artifacts[0]);
     }
     setIsCanvasOpen(true);
+  };
+
+  // 좌우 2단 아티팩트 보기 모드 (가운데 채팅창 숨기고 좌측 목록 + 우측 결과 캔버스만 표시)
+  const handleToggleArtifactSplitMode = () => {
+    setIsArtifactSplitMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsCanvasOnly(false);
+        setIsSidebarCollapsed(false);
+        setCurrentTab("artifacts");
+        if (!activeArtifact && artifacts.length > 0) {
+          setActiveArtifact(artifacts[0]);
+        }
+        setIsCanvasOpen(true);
+      }
+      return next;
+    });
   };
 
   // 아티팩트 전용 모드 (좌측 메뉴 & 채팅창 숨기고 결과 캔버스만 전체화면)
@@ -380,6 +399,7 @@ export default function ChatWorkspacePage() {
     setIsCanvasOnly((prev) => {
       const next = !prev;
       if (next) {
+        setIsArtifactSplitMode(false);
         if (!activeArtifact && artifacts.length > 0) {
           setActiveArtifact(artifacts[0]);
         }
@@ -2015,6 +2035,8 @@ export default function ChatWorkspacePage() {
             onToggleCanvas={() => {
               if (isCanvasOpen) {
                 setIsCanvasOpen(false);
+                setIsArtifactSplitMode(false);
+                setIsCanvasOnly(false);
               } else {
                 if (!activeArtifact && artifacts.length > 0) {
                   setActiveArtifact(artifacts[0]);
@@ -2025,6 +2047,8 @@ export default function ChatWorkspacePage() {
             onResetLayout={handleResetLayout}
             isCanvasOnly={isCanvasOnly}
             onToggleCanvasOnly={handleToggleCanvasOnly}
+            isArtifactSplitMode={isArtifactSplitMode}
+            onToggleArtifactSplitMode={handleToggleArtifactSplitMode}
             sessionTitle={
               currentTab === "workspace"
                 ? `👾 2D 픽셀 룸: ${
@@ -2078,9 +2102,15 @@ export default function ChatWorkspacePage() {
                   onChangeTab={setCurrentTab}
                   sessions={sessions}
                   currentSessionId={currentSessionId}
-                  onSelectSession={loadSession}
+                  onSelectSession={(id) => {
+                    setIsArtifactSplitMode(false);
+                    loadSession(id);
+                  }}
                   onPrefetchSession={prefetchSession}
-                  onNewChat={handleNewChat}
+                  onNewChat={() => {
+                    setIsArtifactSplitMode(false);
+                    handleNewChat();
+                  }}
                   onDeleteSession={handleDeleteSession}
                   models={models}
                   selectedModel={selectedModel}
@@ -2120,6 +2150,7 @@ export default function ChatWorkspacePage() {
                   panelWidth={sidebarWidth}
                   activeWorkspaceCategory={activeWorkspaceCategory}
                   onSelectWorkspaceCategory={(cat) => {
+                    setIsArtifactSplitMode(false);
                     setActiveWorkspaceCategory(cat);
                     setCurrentTab("workspace");
                   }}
@@ -2140,75 +2171,80 @@ export default function ChatWorkspacePage() {
                   </div>
                 )}
 
-                {/* 2. 중앙 컨텐츠: 픽셀 워크스페이스 또는 Claude 스타일 대화 타임라인 */}
-                {currentTab === "workspace" ? (
-                  <WorkspaceContainer
-                    category={activeWorkspaceCategory}
-                    onChangeCategory={setActiveWorkspaceCategory}
-                    models={models}
-                    selectedModel={selectedModel}
-                    onOpenArtifact={handleSelectArtifact}
-                  />
-                ) : (
-                  <ChatTimeline
-                    messages={messages}
-                    streamingText={streamingText}
-                    isStreaming={isStreaming}
-                    onSendMessage={handleSendMessage}
-                    onStopStreaming={handleStopStreaming}
-                    onOpenArtifact={handleSelectArtifact}
-                    models={models}
-                    selectedModel={selectedModel}
-                    onSelectModel={handleSelectModel}
-                    selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
-                    activeProfile={effectiveProfile}
-                    isProfileOverridden={isProfileOverridden}
-                    isBodySynced={isBodySynced}
-                    isTtsEnabled={isTtsEnabled}
-                    onToggleTts={handleToggleTts}
-                    userName={userName}
-                    onUpdateUserName={handleUpdateUserName}
-                    tps={currentTps}
-                    isLoadingSession={isLoadingSession}
-                  />
-                )}
+                {/* 2. 중앙 컨텐츠: 픽셀 워크스페이스 또는 Claude 스타일 대화 타임라인 (좌우 2단 아티팩트 모드에서는 숨김) */}
+                {!isArtifactSplitMode && (
+                  <>
+                    {currentTab === "workspace" ? (
+                      <WorkspaceContainer
+                        category={activeWorkspaceCategory}
+                        onChangeCategory={setActiveWorkspaceCategory}
+                        models={models}
+                        selectedModel={selectedModel}
+                        onOpenArtifact={handleSelectArtifact}
+                      />
+                    ) : (
+                      <ChatTimeline
+                        messages={messages}
+                        streamingText={streamingText}
+                        isStreaming={isStreaming}
+                        onSendMessage={handleSendMessage}
+                        onStopStreaming={handleStopStreaming}
+                        onOpenArtifact={handleSelectArtifact}
+                        models={models}
+                        selectedModel={selectedModel}
+                        onSelectModel={handleSelectModel}
+                        selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}
+                        activeProfile={effectiveProfile}
+                        isProfileOverridden={isProfileOverridden}
+                        isBodySynced={isBodySynced}
+                        isTtsEnabled={isTtsEnabled}
+                        onToggleTts={handleToggleTts}
+                        userName={userName}
+                        onUpdateUserName={handleUpdateUserName}
+                        tps={currentTps}
+                        isLoadingSession={isLoadingSession}
+                      />
+                    )}
 
-                {/* 우측 리사이저 바 (드래그하여 캔버스 너비 조절) */}
-                {isCanvasOpen && (activeArtifact || artifacts.length > 0) && (
-                  <div
-                    onMouseDown={() => setIsDraggingRight(true)}
-                    onDoubleClick={() => setCanvasWidth(560)}
-                    className="w-[5px] h-full cursor-col-resize hover:bg-[var(--zena-pink)] active:bg-[var(--zena-pink)] bg-transparent border-l border-[var(--dsh-border-subtle)] transition-colors z-20 shrink-0 select-none group"
-                    title="드래그하여 캔버스 너비 조절 (더블클릭 시 560px 복원)"
-                  >
-                    <div className="w-[1px] h-full mx-auto bg-[var(--dsh-border-subtle)] group-hover:bg-[var(--zena-pink)]" />
-                  </div>
+                    {/* 우측 리사이저 바 (드래그하여 캔버스 너비 조절) */}
+                    {isCanvasOpen && (activeArtifact || artifacts.length > 0) && (
+                      <div
+                        onMouseDown={() => setIsDraggingRight(true)}
+                        onDoubleClick={() => setCanvasWidth(560)}
+                        className="w-[5px] h-full cursor-col-resize hover:bg-[var(--zena-pink)] active:bg-[var(--zena-pink)] bg-transparent border-l border-[var(--dsh-border-subtle)] transition-colors z-20 shrink-0 select-none group"
+                        title="드래그하여 캔버스 너비 조절 (더블클릭 시 560px 복원)"
+                      >
+                        <div className="w-[1px] h-full mx-auto bg-[var(--dsh-border-subtle)] group-hover:bg-[var(--zena-pink)]" />
+                      </div>
+                    )}
+                  </>
                 )}
               </>
             )}
 
-            {/* 3. 우측 Claude 스타일 아티팩트 분할 캔버스 패널 (일반 분할 or 결과 전용 전체화면) */}
-            {(isCanvasOnly || (isCanvasOpen && (activeArtifact || artifacts.length > 0))) && (
+            {/* 3. 우측 Claude 스타일 아티팩트 분할 캔버스 패널 (일반 분할 or 목록+아티팩트 2단 or 결과 전용 전체화면) */}
+            {(isCanvasOnly || isArtifactSplitMode || (isCanvasOpen && (activeArtifact || artifacts.length > 0))) && (
               <ArtifactCanvas
                 artifact={activeArtifact || (artifacts.length > 0 ? artifacts[0] : null)}
                 onClose={() => {
                   setIsCanvasOpen(false);
                   setIsCanvasOnly(false);
+                  setIsArtifactSplitMode(false);
                 }}
                 width={canvasWidth}
-                isFullWidth={isCanvasOnly}
+                isFullWidth={isCanvasOnly || isArtifactSplitMode}
               />
             )}
           </div>
 
-          {/* 3.5 DSH 스타일 대화창 우측 하단 상주 3D 제나 아바타 플러그인 (워크룸·전체화면 캔버스에서만 숨김, 언마운트 방지) */}
+          {/* 3.5 DSH 스타일 대화창 우측 하단 상주 3D 제나 아바타 플러그인 (워크룸·아티팩트 전용 모드에서만 숨김, 언마운트 방지) */}
           <EmbeddedZenaAvatar
             speechStyle={speechStyle}
             isCanvasOpen={isCanvasOpen && (Boolean(activeArtifact) || artifacts.length > 0)}
             canvasWidth={canvasWidth}
             streamingText={streamingText}
             isStreaming={isStreaming}
-            isVisible={isAvatarVisible && !isCanvasOnly && currentTab !== "workspace"}
+            isVisible={isAvatarVisible && !isCanvasOnly && !isArtifactSplitMode && currentTab !== "workspace"}
             taskNotice={avatarTaskNotice}
           />
         </div>

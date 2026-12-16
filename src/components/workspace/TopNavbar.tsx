@@ -21,6 +21,7 @@ import {
   IconCrown,
   IconFlame,
   IconHeart,
+  IconLayoutArtifactSplit,
   IconLayoutReset,
   IconLayoutSidebarLeft,
   IconLayoutSidebarRight,
@@ -41,6 +42,8 @@ type Props = {
   onResetLayout: () => void;
   isCanvasOnly?: boolean;
   onToggleCanvasOnly?: () => void;
+  isArtifactSplitMode?: boolean;
+  onToggleArtifactSplitMode?: () => void;
   sessionTitle: string;
   selectedModelName: string;
   selectedModel?: string;
@@ -75,6 +78,8 @@ export const TopNavbar = ({
   onResetLayout,
   isCanvasOnly = false,
   onToggleCanvasOnly,
+  isArtifactSplitMode = false,
+  onToggleArtifactSplitMode,
   selectedModelName,
   selectedModel = "",
   mcpServers = [],
@@ -638,12 +643,12 @@ export const TopNavbar = ({
           type="button"
           onClick={onToggleCanvas}
           className={`relative group w-[34px] h-[34px] rounded-[9px] flex items-center justify-center transition-all cursor-pointer ${
-            isCanvasOpen && !isCanvasOnly
+            isCanvasOpen && !isCanvasOnly && !isArtifactSplitMode
               ? ""
               : "text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
           }`}
           style={
-            isCanvasOpen && !isCanvasOnly
+            isCanvasOpen && !isCanvasOnly && !isArtifactSplitMode
               ? {
                   backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
                   color: "var(--zena-pink, #ff5c8a)",
@@ -657,6 +662,32 @@ export const TopNavbar = ({
             {isCanvasOpen ? "캔버스 닫기" : "캔버스 열기"}
           </span>
         </button>
+
+        {onToggleArtifactSplitMode && (
+          <button
+            type="button"
+            onClick={onToggleArtifactSplitMode}
+            className={`relative group w-[34px] h-[34px] rounded-[9px] flex items-center justify-center transition-all cursor-pointer ${
+              isArtifactSplitMode
+                ? ""
+                : "text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
+            }`}
+            style={
+              isArtifactSplitMode
+                ? {
+                    backgroundColor: "var(--zena-pink-bg, rgba(255,92,138,0.12))",
+                    color: "var(--zena-pink, #ff5c8a)",
+                  }
+                : undefined
+            }
+            aria-label="목록+아티팩트 2단 보기"
+          >
+            <IconLayoutArtifactSplit size={16} />
+            <span className={tooltipClass}>
+              {isArtifactSplitMode ? "채팅창 복원" : "목록+아티팩트만 보기"}
+            </span>
+          </button>
+        )}
 
         {onToggleCanvasOnly && (
           <button

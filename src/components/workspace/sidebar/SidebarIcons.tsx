@@ -293,6 +293,16 @@ export const IconLayoutSidebarRight = ({ size = 16, className = "" }: IconProps)
   </svg>
 );
 
+export const IconLayoutArtifactSplit = ({ size = 16, className = "" }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <path d="M10 3v18" />
+    <path d="M5.5 8h2" />
+    <path d="M5.5 12h2" />
+    <path d="M5.5 16h2" />
+  </svg>
+);
+
 export const IconMaximizeCanvas = ({ size = 16, className = "" }: IconProps) => (
   <svg {...baseProps(size, className)}>
     <path d="M8 3H5a2 2 0 0 0-2 2v3" />

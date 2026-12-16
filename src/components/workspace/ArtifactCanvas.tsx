@@ -105,7 +105,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
     <div 
       style={isFullWidth ? undefined : { width: `${width}px` }}
       className={`h-full bg-[var(--dsh-sidebar-bg)] flex flex-col z-10 shadow-2xl transition-all duration-100 ${
-        isFullWidth ? "w-full flex-1 border-l-0" : "shrink-0 border-l border-[var(--dsh-border-subtle)]"
+        isFullWidth ? "flex-1 min-w-0 border-l-0" : "shrink-0 border-l border-[var(--dsh-border-subtle)]"
       }`}
     >
       {/* 1. 상단 캔버스 헤더 */}
