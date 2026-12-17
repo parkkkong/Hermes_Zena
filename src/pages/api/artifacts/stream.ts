@@ -91,11 +91,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     fileStream.pipe(res);
   } else {
     // 200 OK (Full content)
+    const cacheCtrl = ext === ".html" || ext === ".htm" || ext === ".md"
+      ? "no-store, max-age=0"
+      : "public, max-age=3600";
     res.writeHead(200, {
       "Content-Length": fileSize,
       "Content-Type": contentType,
       "Accept-Ranges": "bytes",
-      "Cache-Control": "public, max-age=3600",
+      "Cache-Control": cacheCtrl,
     });
 
     const fileStream = fs.createReadStream(resolvedTarget);

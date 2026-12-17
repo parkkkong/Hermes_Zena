@@ -43,6 +43,7 @@ export const MEDIA_SOURCES: MediaSource[] = [
     dirs: [
       process.env.INVESTMENT_ARCHIVE_DIR || "Z:\\Investment",
       "\\\\zenos-b\\archive\\Investment",
+      "D:\\GitHub\\TradingDataServer\\reports",
     ],
     subdirs: ["sqx", "economy", "equity", ""],
   },
@@ -92,6 +93,14 @@ export function guessModelUsed(sourceId: MediaSource["id"], filename: string, ty
   const n = filename.toLowerCase();
   if (sourceId === "suno") return "Suno";
   if (sourceId === "investment") {
+    if (n.includes("qfn_livesidecar_dualbook")) {
+      const m = filename.match(/^(\d{4})(\d{2})(\d{2})_/);
+      return m ? `NSS 장마감 · ${m[1]}-${m[2]}-${m[3]}` : "NSS 장마감 보고서";
+    }
+    if (n.includes("qfn5090_overnight_alpha_top3")) {
+      const m = filename.match(/^(\d{4})(\d{2})(\d{2})_/);
+      return m ? `NSS 아침 · ${m[1]}-${m[2]}-${m[3]}` : "NSS 아침 보고서";
+    }
     if (subdir === "sqx") return "투자 · SQX 퀀트";
     if (subdir === "economy") return "투자 · 경제/매크로";
     if (subdir === "equity") return "투자 · 상장사 리포트";

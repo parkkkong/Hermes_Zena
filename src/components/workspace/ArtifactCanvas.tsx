@@ -240,7 +240,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
         ) : artifact.type === "html" && activeView === "preview" ? (
           <div className="w-full h-full bg-white rounded-[8px] overflow-hidden shadow-inner">
             <iframe
-              key={artifact.id}
+              key={`${artifact.id}_${artifact.metadata?.mtimeMs || ""}`}
               src={isStreamUrl ? artifact.content : undefined}
               srcDoc={isStreamUrl ? undefined : artifact.content}
               title={artifact.title}

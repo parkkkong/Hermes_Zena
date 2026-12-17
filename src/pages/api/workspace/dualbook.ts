@@ -153,12 +153,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let reportFile = morningFile;
   let reportMode: "eod" | "morning" = "morning";
   let reportTitle = `${dateStr} QFN 아침 Top 3 인포그래픽`;
-  if (fs.existsSync(path.join(INV_EQUITY_DIR, eodFile))) {
+  const LOCAL_EQUITY_DIR = "d:\\GitHub\\TradingDataServer\\reports\\equity";
+  const pickExisting = (fname: string): string | null => {
+    const pZ = path.join(INV_EQUITY_DIR, fname);
+    if (fs.existsSync(pZ)) return pZ;
+    const pL = path.join(LOCAL_EQUITY_DIR, fname);
+    if (fs.existsSync(pL)) return pL;
+    return null;
+  };
+  const eodPath = pickExisting(eodFile);
+  const morningPath = pickExisting(morningFile);
+  if (eodPath) {
     reportFile = eodFile;
     reportMode = "eod";
     reportTitle = `${dateStr} 듀얼 북 장마감 결산 인포그래픽`;
   }
-  const reportUrl = `/api/artifacts/stream?path=${encodeURIComponent(`equity/${reportFile}`)}&src=investment`;
+  let mtimeVer = 0;
+  try {
+    const activePath = reportMode === "eod" ? eodPath : morningPath;
+    if (activePath && fs.existsSync(activePath)) {
+      mtimeVer = Math.floor(fs.statSync(activePath).mtimeMs);
+    }
+  } catch {
+    mtimeVer = 0;
+  }
+  const reportUrl = `/api/artifacts/stream?path=${encodeURIComponent(`equity/${reportFile}`)}&src=investment&v=${mtimeVer}`;
 
   return res.status(200).json({
     date: dateStr,

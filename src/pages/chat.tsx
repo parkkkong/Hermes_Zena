@@ -1824,9 +1824,10 @@ export default function ChatWorkspacePage() {
 
 
   // Z:\output 실시간 스토리지에서 미디어 아티팩트 동기화
-  const fetchMediaArtifacts = useCallback(async () => {
+  const fetchMediaArtifacts = useCallback(async (forceRefresh = false) => {
     try {
-      const resp = await fetch("/api/artifacts/media");
+      const url = forceRefresh ? `/api/artifacts/media?refresh=1&t=${Date.now()}` : "/api/artifacts/media";
+      const resp = await fetch(url, { cache: "no-store" });
       if (!resp.ok) return;
       const data = await resp.json();
       if (data.artifacts && Array.isArray(data.artifacts)) {
@@ -1835,10 +1836,22 @@ export default function ChatWorkspacePage() {
           const nonMedia = prev.filter((a) => !mediaIds.has(a.id) && !a.id.startsWith("media-"));
           return [...data.artifacts, ...nonMedia];
         });
-        // 캔버스가 열려있거나 열릴 때 activeArtifact가 없으면 최신 미디어 자동 선택
+        // 캔버스가 열려있거나 열릴 때 activeArtifact가 없으면 최신 미디어 자동 선택,
+        // 이미 열려 있는 아티팩트가 갱신됐으면 최신 메타데이터/URL로 즉시 교체
         setActiveArtifact((cur) => {
           if (!cur && data.artifacts.length > 0) {
             return data.artifacts[0];
+          }
+          if (cur) {
+            const updated = data.artifacts.find((a: Artifact) => a.id === cur.id);
+            if (
+              updated &&
+              (updated.content !== cur.content ||
+                updated.title !== cur.title ||
+                updated.metadata?.mtimeMs !== cur.metadata?.mtimeMs)
+            ) {
+              return updated;
+            }
           }
           return cur;
         });
@@ -2153,7 +2166,7 @@ export default function ChatWorkspacePage() {
                   onReloadMcpGateway={handleReloadMcpGateway}
                   artifacts={artifacts}
                   onSelectArtifact={handleSelectArtifact}
-                  onRefreshArtifacts={fetchMediaArtifacts}
+                  onRefreshArtifacts={() => fetchMediaArtifacts(true)}
                   activeArtifactId={activeArtifact?.id}
                   isCollapsed={isSidebarCollapsed}
                   onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
