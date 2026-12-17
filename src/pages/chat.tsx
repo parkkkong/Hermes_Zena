@@ -80,7 +80,7 @@ const DEFAULT_HERMES_PROFILES: HermesProfilesMap = {
 
 export default function ChatWorkspacePage() {
   const [currentTab, setCurrentTab] = useState<WorkspaceTab>("chat");
-  const [activeWorkspaceCategory, setActiveWorkspaceCategory] = useState<WorkspaceCategory>("trading");
+  const [activeWorkspaceCategory, setActiveWorkspaceCategory] = useState<WorkspaceCategory>("nss_alpha_desk");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // VS Code 스타일 패널 너비 및 열림/닫힘 상태 (아티팩트 탭은 320px 고정)
@@ -208,6 +208,23 @@ export default function ChatWorkspacePage() {
 
       const loadedWorkspaces = loadCustomWorkspacesFromStorage();
       setCustomWorkspaces(loadedWorkspaces);
+      if (loadedWorkspaces.length > 0) {
+        setActiveWorkspaceCategory(loadedWorkspaces[0].workspace_id);
+      }
+
+      fetch("/api/workspace/custom", { cache: "no-store" })
+        .then((res) => res.json())
+        .then((data) => {
+          if (data?.success && Array.isArray(data.workspaces) && data.workspaces.length > 0) {
+            setCustomWorkspaces(data.workspaces);
+            setActiveWorkspaceCategory((prev) =>
+              data.workspaces.some((w: any) => w.workspace_id === prev)
+                ? prev
+                : data.workspaces[0].workspace_id
+            );
+          }
+        })
+        .catch(() => {});
     }
 
     // Hermes Gateway 모델 목록 동적 로드
@@ -2054,17 +2071,7 @@ export default function ChatWorkspacePage() {
             onToggleArtifactSplitMode={handleToggleArtifactSplitMode}
             sessionTitle={
               currentTab === "workspace"
-                ? `👾 2D 픽셀 룸: ${
-                    activeWorkspaceCategory === "clinic"
-                      ? "한의원 (Clinic)"
-                      : activeWorkspaceCategory === "trading"
-                      ? "트레이딩룸 (Trading Room)"
-                      : activeWorkspaceCategory === "music_studio"
-                      ? "음악작업실 (Music Studio)"
-                      : activeWorkspaceCategory === "video_studio"
-                      ? "영상작업실 (Video Studio)"
-                      : customWorkspaces.find((w) => w.workspace_id === activeWorkspaceCategory)?.title || "커스텀 워크스페이스"
-                  }`
+                ? customWorkspaces.find((w) => w.workspace_id === activeWorkspaceCategory)?.title || "NSS 알파 트레이딩룸"
                 : sessions.find((s) => s.id === currentSessionId)?.title || ""
             }
             selectedModelName={models.find((m) => m.id === selectedModel)?.name || selectedModel}

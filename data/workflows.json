@@ -132,5 +132,99 @@
       }
     ],
     "logs": "[오후 3:47:11] [S3] [INFO] 5090 없이 3090 단독 실행 (SDXL+K-POP LoRA→klein + klein 편집)\n[오후 3:47:36] [S3] [INFO] 멤버 SDXL 히어로 완료: Sora → sdxl_00026_.png\n[오후 3:47:52] [S3] [INFO] 멤버 턴어라운드 완료: Sora → klein4b_edit_00031_.png\n[오후 3:48:17] [S3] [INFO] 멤버 SDXL 히어로 완료: Mina → sdxl_00027_.png\n[오후 3:48:31] [S3] [INFO] 멤버 체스트샷·5-View 완료: Sora → klein4b_edit_00032_.png / mv_1796280397910_z7t7i_Sora_5view.png\n[오후 3:48:37] [S3] [INFO] 멤버 턴어라운드 완료: Mina → klein4b_edit_00033_.png\n[오후 3:49:02] [S3] [INFO] 멤버 SDXL 히어로 완료: Yuna → sdxl_00028_.png\n[오후 3:49:15] [S3] [INFO] 멤버 체스트샷·5-View 완료: Mina → klein4b_edit_00034_.png / mv_1796280397910_z7t7i_Mina_5view.png\n[오후 3:49:22] [S3] [INFO] 멤버 턴어라운드 완료: Yuna → klein4b_edit_00035_.png\n[오후 3:49:47] [S3] [INFO] 멤버 SDXL 히어로 완료: Chae → sdxl_00029_.png\n[오후 3:50:03] [S3] [INFO] 멤버 체스트샷·5-View 완료: Yuna → klein4b_edit_00036_.png / mv_1796280397910_z7t7i_Yuna_5view.png\n[오후 3:50:10] [S3] [INFO] 멤버 턴어라운드 완료: Chae → klein4b_edit_00037_.png\n[오후 3:50:21] [S3] [INFO] 멤버 체스트샷·5-View 완료: Chae → klein4b_edit_00038_.png / mv_1796280397910_z7t7i_Chae_5view.png\n[오후 3:50:28] [S3] [INFO] 멤버 식별 단서 4/4: Sora=long straight black hair, silver metallic bomber jacket / Mina=platinum blonde bob hair, white jacket / Yuna=pink straight hair with bangs, light pink cropped blazer / Chae=blonde bob hair with bangs, charcoal leather jacket\n[오후 3:50:28] [S3] [INFO] 마스터 캐릭터 시트 완료: mv_1796280397910_z7t7i_sheet.png\n[오후 3:50:28] [S3] [INFO] 샷 구성 (그룹 4명): shot_01 wide [Sora, Mina, Yuna, Chae], shot_02 medium [Mina, Yuna], shot_03 close-up [Sora], shot_04 wide [Sora, Mina, Yuna, Chae]\n[오후 3:51:06] [S3] [INFO] [shot_01] 키프레임 검수 통과 (시도 1, 참조 히어로 4장): klein4b_edit_00039_.png\n[오후 3:51:06] [S3] [INFO] [1/4] shot_01 키프레임 완료: klein4b_edit_00039_.png\n[오후 3:51:28] [S3] [INFO] [shot_02] 키프레임 검수 통과 (시도 1, 참조 체스트+히어로 4장): klein4b_edit_00040_.png\n[오후 3:51:28] [S3] [INFO] [2/4] shot_02 키프레임 완료: klein4b_edit_00040_.png\n[오후 3:51:36] [S3] [INFO] [shot_03] 키프레임 검수 통과 (시도 1, 참조 체스트+히어로 2장): klein4b_edit_00041_.png\n[오후 3:51:36] [S3] [INFO] [3/4] shot_03 키프레임 완료: klein4b_edit_00041_.png\n[오후 3:52:06] [S3] [INFO] [shot_04] 키프레임 검수 통과 (시도 1, 참조 히어로 4장): klein4b_edit_00042_.png\n[오후 3:52:06] [S3] [INFO] [4/4] shot_04 키프레임 완료: klein4b_edit_00042_.png\n[오후 3:52:06] [S3] [INFO] stopAfterKeyframes: 키프레임까지 완료 — 영상 렌더(Stage 4·5)는 건너뜁니다."
+  },
+  {
+    "id": "nss-5090-alpha-hunter",
+    "name": "NSS · 5090 QFN 밤샘 알파 탐색",
+    "description": "평일 22:00~06:40 자동 가동. TDS(읽기전용)+네이버 T일 종가 선동기화+볼트 축적 지식+증권사 리포트를 B-Node RTX 5090 QFN 4병렬 최대 추론으로 탐색하고, 전일 실전 피드백으로 스크리닝 가중치를 자가 보정(RL)해 07:00 Top 3와 LLM Wiki를 발행합니다.",
+    "dockerImage": "Windows Daemon (Task Scheduler 22:00) · 5090 QFN parallel=4",
+    "targetGpu": "5090-Basalt-QFN",
+    "vramUsage": "32GB (Qwen3.8-FN-NVFP4-DQ8)",
+    "status": "completed",
+    "lastRun": "2026-12-17 07:33:09",
+    "port": "8080",
+    "endpoint": "http://192.168.0.199:8080/v1",
+    "agentModel": "QFN_DQ8",
+    "agentProfile": "zena",
+    "moduleType": "trading_daemon",
+    "triggerCommands": [
+      "/nss",
+      "/알파탐색"
+    ],
+    "engine": "overnight_qfn_alpha_hunter",
+    "logs": "[07:33:09] 12/16 실제 종가 동기화 3라운드 재선별 완료\n[Top 3] #1 파수AI(150900) 10,130원 | #2 아이티센엔텍(010280) 7,650원 | #3 진에어(272450) 9,120원\n[대기] 다음 자동 기동: 오늘 22:00 KST (RL 가중치 자가 보정 포함)",
+    "pipelineSteps": [
+      {
+        "stage": 1,
+        "id": "rl_calibrate",
+        "name": "RL 가중치 자가 보정 (±0.05 캡)",
+        "moduleRef": "qfn5090",
+        "description": "전일 확신도 vs 데이/스윙 실제 수익률 피드백으로 nss_weights.json 보정"
+      },
+      {
+        "stage": 2,
+        "id": "tds_sync",
+        "name": "TDS 507종목 + 네이버 T일 종가 동기화",
+        "moduleRef": "tds_ro",
+        "description": "market_meta.db 읽기전용 추출 + 507종목 당일 종가 메모리 오버레이"
+      },
+      {
+        "stage": 3,
+        "id": "qfn_4way",
+        "name": "5090 QFN 4병렬 밤샘 추론 (~06:40)",
+        "moduleRef": "5090-basalt-qfn",
+        "description": "퀀트·수급·재무/리포트·뉴스/악마의대변인 4슬롯 반복 토론"
+      },
+      {
+        "stage": 4,
+        "id": "publish_wiki",
+        "name": "07:00 Top 3 리포트 & LLM Wiki 발행",
+        "moduleRef": "vault_wiki",
+        "description": "Z:\\Investment\\equity\\ 인포그래픽 + Vault-Wiki-Private 3-layer 컴파일"
+      }
+    ]
+  },
+  {
+    "id": "qfn-dualbook-sidecar",
+    "name": "QFN · LS OBC 듀얼 북 실전 전진분석",
+    "description": "평일 07:50~16:05 자동 가동. NSS Top 3를 원금 1억 기준 Book A(데이 15:18 청산)와 Book B(스윙 5일 보유) 듀얼 북으로 LS증권 시장가 비용(수수료 0.015%·세금 0.18%·1틱 슬리피지) 반영 전진분석하고, 16:00 결산 리포트와 RL 피드백을 자동 발행합니다.",
+    "dockerImage": "Windows Daemon (Task Scheduler 07:50) · LS OBC Sidecar",
+    "targetGpu": "CPU + LS obc-stock",
+    "vramUsage": "0GB (A-Node 경량 데몬)",
+    "status": "running",
+    "lastRun": "2026-12-17 09:50:04",
+    "port": "3000",
+    "agentModel": "QFN_DQ8",
+    "agentProfile": "zena",
+    "moduleType": "trading_daemon",
+    "triggerCommands": [
+      "/사이드카",
+      "/전진분석"
+    ],
+    "engine": "live_qfn_equity_sidecar",
+    "logs": "[2026-12-17 09:13:24] === QFN Dual-Book Live Sidecar Started (date=20261217) ===\n[2026-12-17 09:13:24]   #1 파수AI(150900) | DAY T1/T2/SL=10,510/10,810/9,700 | SWING T1/T2/SL=11,000/11,800/9,600\n[2026-12-17 09:13:24]   #2 아이티센엔텍(010280) | DAY T1/T2/SL=7,920/8,150/7,210 | SWING T1/T2/SL=8,300/8,900/7,100\n[2026-12-17 09:13:24]   #3 진에어(272450) | DAY T1/T2/SL=9,500/9,780/8,770 | SWING T1/T2/SL=9,800/10,300/8,750\n[2026-12-17 09:13:24] [RESUME] Loaded mid-day checkpoint: DAY_pos=['150900', '010280'], SWING_pos=['150900', '010280']\n[2026-12-17 09:13:24] Dual-Book Sidecar ARMED (20261217): Picks=['파수AI', '아이티센엔텍', '진에어'] | Carried Swing=['150900', '010280']\n[2026-12-17 09:13:24] === KRX 09:00 Open — Dual-Book (Book A: DAY + Book B: SWING) Live Monitoring ===\n[2026-12-17 09:13:25] [DAY SELL:DAY_STOP] 파수AI(150900) 3,268주 @ 10,120원 | -200,189원 (-0.60%)\n[2026-12-17 09:15:01] [MTM 09:15] DAY=99,464,831(-0.54%) | SWING=101,359,400(+1.36%) | OpenSW=2\n[2026-12-17 09:20:01] [MTM 09:20] DAY=98,928,191(-1.07%) | SWING=100,626,680(+0.63%) | OpenSW=2\n[2026-12-17 09:20:55] [SWING SELL:SWING_STOP] 파수AI(150900) 3,268주 @ 10,130원 | -167,568원 (-0.50%)\n[2026-12-17 09:25:01] [MTM 09:25] DAY=99,299,711(-0.70%) | SWING=99,332,332(-0.67%) | OpenSW=1\n[2026-12-17 09:30:01] [MTM 09:30] DAY=99,258,431(-0.74%) | SWING=99,291,052(-0.71%) | OpenSW=1\n[2026-12-17 09:35:00] [MTM 09:35] DAY=99,052,031(-0.95%) | SWING=99,084,652(-0.92%) | OpenSW=1\n[2026-12-17 09:40:05] [MTM 09:40] DAY=98,763,071(-1.24%) | SWING=98,795,692(-1.20%) | OpenSW=1\n[2026-12-17 09:45:04] [MTM 09:45] DAY=99,093,311(-0.91%) | SWING=99,125,932(-0.87%) | OpenSW=1\n[2026-12-17 09:50:04] [MTM 09:50] DAY=99,629,951(-0.37%) | SWING=99,662,572(-0.34%) | OpenSW=1",
+    "pipelineSteps": [
+      {
+        "stage": 1,
+        "id": "pre_plan",
+        "name": "07:50 장전 듀얼 북 플랜 컴파일",
+        "moduleRef": "sidecar",
+        "description": "NSS Top 3 기반 데이/스윙 진입·목표·손절 가격표 확정"
+      },
+      {
+        "stage": 2,
+        "id": "live_exec",
+        "name": "09:00~15:20 실시간 호가·체결 시뮬레이션",
+        "moduleRef": "obc_stock",
+        "description": "5초 KRX 10호가 + obc-stock 스풀 연동, LS 비용 모델 체결"
+      },
+      {
+        "stage": 3,
+        "id": "eod_report",
+        "name": "16:00 듀얼 북 결산 & RL 피드백 발행",
+        "moduleRef": "vault_rl",
+        "description": "Z:\\Investment\\equity\\ 인포그래픽 + rl_feedback_history.jsonl 적재"
+      }
+    ]
   }
 ]

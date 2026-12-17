@@ -38,7 +38,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
     }
     let cancelled = false;
     setLoadedText("불러오는 중...");
-    fetch(artifact.content)
+    fetch(artifact.content, { cache: "no-store" })
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((txt) => {
         if (!cancelled) setLoadedText(txt);

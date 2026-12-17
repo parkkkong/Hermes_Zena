@@ -15,11 +15,11 @@ function resolveLoadoutView(agent: WorkspaceAgent, defaultModel?: string) {
   const pipelineOnly =
     !agent.model && !agent.toolPack && (agent.dataTools || []).some((d) => d.startsWith("pipeline."));
   if (pipelineOnly) {
-    return { pack: undefined, profile: undefined, model: agent.assignedModel, allowedTools: [] as string[], packLabel: "⚙️ 파이프라인 직접 호출" };
+    return { pack: undefined, profile: undefined, model: agent.assignedModel, allowedTools: [] as string[], packLabel: "파이프라인 직결" };
   }
   const pack = getToolPack(agent.toolPack);
   const profile = agent.assignedProfile || agent.toolPack;
-  const model = agent.assignedModel || agent.model || (defaultModel ? `${defaultModel} (선택 모델)` : undefined);
+  const model = agent.assignedModel || agent.model || (defaultModel ? `${defaultModel}` : undefined);
   const allowedTools = pack
     ? pack.tools
     : profile === "zena-fast"
@@ -27,7 +27,7 @@ function resolveLoadoutView(agent: WorkspaceAgent, defaultModel?: string) {
     : profile
     ? getToolPack(profile)?.tools || LEGACY_ROUTE_TOOLS.zena
     : LEGACY_ROUTE_TOOLS.zena;
-  const packLabel = pack ? `${pack.icon} ${pack.label}` : profile ? `🚀 ${profile}` : "자동 배정";
+  const packLabel = pack ? pack.label : profile ? profile : "자동 배정";
   return { pack, profile, model, allowedTools, packLabel };
 }
 
@@ -45,6 +45,9 @@ type Props = {
   onOpenReport?: () => void;
   /** 에이전트에 모델이 지정되지 않았을 때 쓰이는 상단 선택 모델 */
   defaultModel?: string;
+  controlledTab?: InspectorTab;
+  onTabChange?: (tab: InspectorTab) => void;
+  hideTopHeader?: boolean;
 };
 
 type InspectorTab = "logs" | "workflow" | "tools";
@@ -59,8 +62,16 @@ export const InspectorPanel = ({
   finalReport = null,
   onOpenReport,
   defaultModel,
+  controlledTab,
+  onTabChange,
+  hideTopHeader = false,
 }: Props) => {
-  const [activeTab, setActiveTab] = useState<InspectorTab>("logs");
+  const [internalTab, setInternalTab] = useState<InspectorTab>("workflow");
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (tab: InspectorTab) => {
+    setInternalTab(tab);
+    onTabChange?.(tab);
+  };
   const [logFilter, setLogFilter] = useState<"all" | "agent">("all");
   const [expandOutput, setExpandOutput] = useState(false);
   const logsEndRef = useRef<HTMLDivElement | null>(null);
@@ -133,33 +144,40 @@ export const InspectorPanel = ({
   const selectedAgentOutput = selectedAgent ? agentOutputs[selectedAgent.agent_id] : undefined;
 
   return (
-    <div className="flex flex-col h-full bg-[#12121c] border-l border-white/10 text-white/90 select-none overflow-hidden">
-      {/* 1. 상단 인스펙터 헤더 */}
-      <div className="p-[14px] bg-[#171724] border-b border-white/10 flex flex-col gap-[10px] shrink-0">
+    <div className="flex flex-col h-full bg-slate-950/75 backdrop-blur-xl border-l border-white/[0.08] text-white/90 select-none overflow-hidden">
+      {/* 1. 상단 인스펙터 헤더 (상단 바 통합 시 생략) */}
+      {!hideTopHeader && (
+      <div className="p-[14px] bg-white/[0.02] border-b border-white/[0.08] flex flex-col gap-[10px] shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-[8px]">
-            <span className="text-[14px]">🔍</span>
-            <span className="font-bold text-[13px] tracking-wide text-white">AGENT INSPECTOR</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-sky-400">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+            </svg>
+            <span className="font-semibold text-[12px] tracking-wider text-slate-200">AGENT INSPECTOR</span>
           </div>
 
-          <span className="text-[10px] font-mono px-[6px] py-[2px] rounded bg-white/5 text-white/50 border border-white/10">
+          <span className="text-[10px] font-mono px-[7px] py-[2px] rounded-md bg-white/[0.04] text-slate-400 border border-white/[0.08]">
             {config.workspace_id.toUpperCase()}
           </span>
         </div>
 
         {/* 에이전트 선택 여부에 따른 프로필 카드 */}
         {selectedAgent ? (
-          <div className="flex items-center justify-between p-[10px] rounded-[10px] bg-[#1d1d2e] border border-white/10">
+          <div className="flex items-center justify-between p-[10px] rounded-[12px] bg-white/[0.03] border border-white/[0.08] backdrop-blur-md">
             <div className="flex items-center gap-[10px] min-w-0">
               <div
-                className={`w-[36px] h-[36px] rounded-[10px] flex items-center justify-center text-[20px] shadow-md border shrink-0 ${
+                className={`w-[34px] h-[34px] rounded-[10px] flex items-center justify-center border shrink-0 ${
                   selectedAgent.isLeader
-                    ? "border-amber-400 bg-amber-500/20 shadow-[0_0_10px_rgba(245,158,11,0.3)]"
-                    : "border-white/20"
+                    ? "border-sky-400/50 bg-sky-500/15"
+                    : "border-white/15 bg-white/[0.04]"
                 }`}
-                style={{ backgroundColor: `${selectedAgent.color}25` }}
+                style={{ color: selectedAgent.color || "#38bdf8" }}
               >
-                {selectedAgent.avatarIcon || "🤖"}
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="4" y="4" width="16" height="16" rx="3" />
+                  <rect x="9" y="9" width="6" height="6" />
+                </svg>
               </div>
 
               <div className="flex flex-col min-w-0">
@@ -199,8 +217,8 @@ export const InspectorPanel = ({
                       >
                         {lv.packLabel}
                       </span>
-                      <span className="text-[9px] font-mono text-white/55 truncate max-w-[140px]" title="LLM">
-                        🤖 {lv.model || "LLM 없음"}
+                      <span className="text-[10px] font-mono text-slate-300 truncate max-w-[165px]" title="모델">
+                        {lv.model || "엔진 직결"}
                       </span>
                     </div>
                   );
@@ -228,8 +246,8 @@ export const InspectorPanel = ({
                   </span>
                 );
               })()}
-              <span className="text-[9px] font-mono text-white/40">
-                📍 {selectedAgent.station || "자율 순찰"}
+              <span className="text-[9.5px] font-mono text-slate-400">
+                {selectedAgent.station || "IDLE"}
               </span>
             </div>
           </div>
@@ -255,48 +273,99 @@ export const InspectorPanel = ({
                     : "bg-white/5 text-white/60 hover:text-white hover:bg-white/10 border border-white/5"
                 }`}
               >
-                <span>{ag.avatarIcon}</span>
+                <span className="w-[5px] h-[5px] rounded-full shrink-0" style={{ backgroundColor: ag.color || "#38bdf8" }} />
                 <span>{ag.name.split(" ")[0]}</span>
-                {ag.isLeader && <span className="text-[9px] text-amber-400">★</span>}
               </button>
             );
           })}
         </div>
       </div>
+      )}
 
-      {/* 2. 탭 네비게이션 */}
-      <div className="flex items-center border-b border-white/10 bg-[#141420] px-[12px] shrink-0">
+      {/* 2. 탭 네비게이션 (상단 바 통합 시 생략) */}
+      {!hideTopHeader && (
+      <div className="flex items-center border-b border-white/[0.08] bg-white/[0.02] px-[12px] shrink-0">
         <button
           onClick={() => setActiveTab("logs")}
-          className={`py-[8px] px-[12px] text-[11px] font-bold border-b-2 transition-all flex items-center gap-[5px] ${
+          className={`py-[8px] px-[12px] text-[11px] font-semibold border-b-2 transition-all flex items-center gap-[5px] ${
             activeTab === "logs"
-              ? "border-[#FF617F] text-white"
-              : "border-transparent text-white/50 hover:text-white/80"
+              ? "border-sky-400 text-white"
+              : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          <span>📜</span> 실시간 로그
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
+          </svg>
+          로그
         </button>
         <button
           onClick={() => setActiveTab("workflow")}
-          className={`py-[8px] px-[12px] text-[11px] font-bold border-b-2 transition-all flex items-center gap-[5px] ${
+          className={`py-[8px] px-[12px] text-[11px] font-semibold border-b-2 transition-all flex items-center gap-[5px] ${
             activeTab === "workflow"
-              ? "border-[#FF617F] text-white"
-              : "border-transparent text-white/50 hover:text-white/80"
+              ? "border-sky-400 text-white"
+              : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          <span>🌳</span> 워크플로 트리
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="12" r="2.5" /><circle cx="6" cy="18" r="2.5" />
+            <path d="M8.5 7l7 4M8.5 17l7-4" />
+          </svg>
+          워크플로
         </button>
         <button
           onClick={() => setActiveTab("tools")}
-          className={`py-[8px] px-[12px] text-[11px] font-bold border-b-2 transition-all flex items-center gap-[5px] ${
+          className={`py-[8px] px-[12px] text-[11px] font-semibold border-b-2 transition-all flex items-center gap-[5px] ${
             activeTab === "tools"
-              ? "border-[#FF617F] text-white"
-              : "border-transparent text-white/50 hover:text-white/80"
+              ? "border-sky-400 text-white"
+              : "border-transparent text-slate-400 hover:text-slate-200"
           }`}
         >
-          <span>🛠️</span> MCP 도구
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9 9h6v6H9z" />
+          </svg>
+          모델·도구
         </button>
       </div>
+      )}
+
+      {/* 2.5. 인스펙터 최상단 통합 탭 버튼 (워크플로 · 모델·도구 · 로그) */}
+      {hideTopHeader && (
+        <div className="flex items-center gap-[6px] px-[12px] py-[10px] border-b border-white/[0.08] bg-white/[0.02] shrink-0">
+          {(
+            [
+              { id: "workflow" as const, label: "워크플로" },
+              { id: "tools" as const, label: "모델·도구" },
+              { id: "logs" as const, label: "로그" },
+            ]
+          ).map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className="flex-1 h-[30px] rounded-[8px] text-[11.5px] font-semibold border transition-all"
+                style={
+                  active
+                    ? {
+                        backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.14))",
+                        borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.5))",
+                        color: "var(--zena-pink-sub, #a7f3d0)",
+                        boxShadow: "0 0 10px var(--zena-pink-glow, rgba(16, 185, 129, 0.18))",
+                      }
+                    : {
+                        backgroundColor: "rgba(255, 255, 255, 0.03)",
+                        borderColor: "rgba(255, 255, 255, 0.08)",
+                        color: "#94a3b8",
+                      }
+                }
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* 3. 탭별 컨텐츠 뷰 */}
       <div className="flex-1 overflow-y-auto p-[14px]">
@@ -373,7 +442,7 @@ export const InspectorPanel = ({
                   color: "#ddd6fe",
                 }}
               >
-                <span>📄 최종 팀 종합 리포트 준비 완료</span>
+                <span>최종 리포트 준비 완료</span>
                 <span className="font-mono text-[10px]">캔버스로 열기 →</span>
               </button>
             )}
@@ -381,13 +450,27 @@ export const InspectorPanel = ({
             <div className="bg-[#0b0b12] rounded-[10px] p-[12px] border border-white/10 font-mono text-[11px] flex flex-col gap-[8px] shadow-inner max-h-[300px] overflow-y-auto">
               {filteredLiveLogs.length > 0 ? (
                 <>
-                  {filteredLiveLogs.map((entry) => {
+                  {filteredLiveLogs.map((entry, idx) => {
                     const lv = logLevelStyleMap[entry.level] || logLevelStyleMap.info;
                     const t = new Date(entry.timestamp).toLocaleTimeString();
+                    const isLatest = idx === filteredLiveLogs.length - 1;
                     return (
                       <div
                         key={entry.id}
-                        className="flex flex-col gap-[2px] leading-relaxed border-b border-white/5 pb-[6px] last:border-b-0"
+                        className={`flex flex-col gap-[2px] leading-relaxed ${
+                          isLatest
+                            ? "p-[8px] rounded-[8px] border"
+                            : "border-b border-white/5 pb-[6px] last:border-b-0"
+                        }`}
+                        style={
+                          isLatest
+                            ? {
+                                backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.12))",
+                                borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.5))",
+                                boxShadow: "0 0 10px var(--zena-pink-glow, rgba(16, 185, 129, 0.16))",
+                              }
+                            : undefined
+                        }
                       >
                         <div className="flex items-center justify-between gap-[6px] text-[10px] text-white/40">
                           <div className="flex items-center gap-[6px] min-w-0">
@@ -412,17 +495,36 @@ export const InspectorPanel = ({
                   <div ref={logsEndRef} />
                 </>
               ) : selectedAgent ? (
-                getLogsForAgent(selectedAgent).map((log, idx) => (
-                  <div key={idx} className="flex flex-col gap-[2px] leading-relaxed border-b border-white/5 pb-[6px] last:border-b-0">
-                    <div className="flex items-center gap-[6px] text-[10px] text-white/40">
-                      <span>[{log.time}]</span>
-                      <span className={`font-bold ${log.color}`}>{log.level}</span>
+                getLogsForAgent(selectedAgent).map((log, idx, arr) => {
+                  const isLatest = idx === arr.length - 1;
+                  return (
+                    <div
+                      key={idx}
+                      className={`flex flex-col gap-[2px] leading-relaxed ${
+                        isLatest
+                          ? "p-[8px] rounded-[8px] border"
+                          : "border-b border-white/5 pb-[6px] last:border-b-0"
+                      }`}
+                      style={
+                        isLatest
+                          ? {
+                              backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.12))",
+                              borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.5))",
+                              boxShadow: "0 0 10px var(--zena-pink-glow, rgba(16, 185, 129, 0.16))",
+                            }
+                          : undefined
+                      }
+                    >
+                      <div className="flex items-center gap-[6px] text-[10px] text-white/40">
+                        <span>[{log.time}]</span>
+                        <span className={`font-bold ${log.color}`}>{log.level}</span>
+                      </div>
+                      <div className="text-white/85 break-all pl-[8px] border-l-2 border-white/15">
+                        {log.text}
+                      </div>
                     </div>
-                    <div className="text-white/85 break-all pl-[8px] border-l-2 border-white/15">
-                      {log.text}
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               ) : (
                 <div className="text-white/40 py-[20px] text-center">
                   상단 미션 입력창에서 팀을 실행하거나 에이전트를 선택하세요.
@@ -440,7 +542,7 @@ export const InspectorPanel = ({
               >
                 <div className="flex items-center justify-between gap-[6px]">
                   <span className="text-[11px] font-bold" style={{ color: "#6ee7b7" }}>
-                    📝 {selectedAgentOutput.agent_name} 산출물 ({(selectedAgentOutput.durationMs / 1000).toFixed(1)}s)
+                    {selectedAgentOutput.agent_name} 산출물 ({(selectedAgentOutput.durationMs / 1000).toFixed(1)}s)
                   </span>
                   <button
                     type="button"
@@ -465,34 +567,30 @@ export const InspectorPanel = ({
             {selectedAgent && (
               <div className="p-[10px] bg-white/[0.02] rounded-[8px] border border-white/5 flex flex-col gap-[4px]">
                 <span className="text-[10px] font-bold text-white/60">현재 말풍선 상태</span>
-                <span className="text-[12px] text-white font-medium">
-                  💬 &ldquo;{selectedAgent.status_message}&rdquo;
+                <span className="text-[12px] text-slate-200 font-medium">
+                  {selectedAgent.status_message}
                 </span>
               </div>
             )}
           </div>
         )}
 
-        {/* TAB 2: Hermes 워크플로 트리 */}
+        {/* TAB 2: 워크플로 트리 */}
         {activeTab === "workflow" && (
-          <div className="flex flex-col gap-[14px]">
-            <div className="text-[11px] text-white/50">
-              현재 <span className="text-white font-bold">{config.title}</span>에서 실행 중인 Hermes 에이전트 파이프라인
-            </div>
-
-            <div className="flex flex-col relative pl-[16px] border-l-2 border-[#856292]/40 gap-[16px]">
+          <div className="flex flex-col gap-[12px]">
+            <div className="flex flex-col relative pl-[16px] border-l-2 border-[#856292]/40 gap-[14px]">
               {config.workflow_nodes?.map((node, i) => {
                 const assignedAgent = config.agents.find((a) => a.agent_id === node.agent_id);
                 const isCurrentAgent = selectedAgent?.agent_id === node.agent_id;
 
-                const nodeIcon =
+                const nodeDotColor =
                   node.status === "completed"
-                    ? "✅"
+                    ? "#34d399"
                     : node.status === "running"
-                    ? "🔄"
+                    ? "#38bdf8"
                     : node.status === "error"
-                    ? "❌"
-                    : "⏳";
+                    ? "#f87171"
+                    : "#64748b";
 
                 const nodeBadgeStyle =
                   node.status === "completed"
@@ -508,19 +606,29 @@ export const InspectorPanel = ({
                     key={node.id}
                     onClick={() => onSelectAgent(node.agent_id)}
                     className={`relative p-[10px] rounded-[10px] border cursor-pointer transition-all flex flex-col gap-[4px] ${
-                      isCurrentAgent
-                        ? "bg-[#856292]/20 border-[#FF617F] shadow-sm"
-                        : "bg-white/[0.02] border-white/10 hover:bg-white/[0.06]"
+                      isCurrentAgent ? "shadow-sm" : "bg-white/[0.02] border-white/10 hover:bg-white/[0.06]"
                     }`}
+                    style={
+                      isCurrentAgent
+                        ? {
+                            backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.1))",
+                            borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.5))",
+                            boxShadow: "0 0 12px var(--zena-pink-glow, rgba(16, 185, 129, 0.15))",
+                          }
+                        : undefined
+                    }
                   >
                     {/* 파이프라인 노드 불릿 */}
-                    <span className="absolute -left-[23px] top-[14px] w-[12px] h-[12px] rounded-full bg-[#12121c] border-2 border-[#FF617F] flex items-center justify-center" />
+                    <span
+                      className="absolute -left-[23px] top-[14px] w-[12px] h-[12px] rounded-full bg-[#0b1120] border-2 flex items-center justify-center"
+                      style={{ borderColor: isCurrentAgent ? "var(--zena-pink, #34d399)" : "rgba(148,163,184,0.35)" }}
+                    />
 
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-[6px]">
-                        <span className="text-[12px]">{nodeIcon}</span>
-                        <span className="font-bold text-[12px] text-white">
-                          STEP {i + 1}: {node.label}
+                        <span className="w-[7px] h-[7px] rounded-full shrink-0" style={{ backgroundColor: nodeDotColor }} />
+                        <span className="font-semibold text-[12px] text-slate-100">
+                          {i + 1}. {node.label}
                         </span>
                       </div>
                       <span
@@ -544,8 +652,8 @@ export const InspectorPanel = ({
                         (() => {
                           const lv = resolveLoadoutView(assignedAgent, defaultModel);
                           return (
-                            <span className="text-white/50">
-                              · 🤖 {lv.model || "LLM 없음"} · {lv.packLabel}
+                            <span className="text-slate-400">
+                              · {lv.model || "엔진 직결"} · {lv.packLabel}
                             </span>
                           );
                         })()}
@@ -557,21 +665,67 @@ export const InspectorPanel = ({
           </div>
         )}
 
-        {/* TAB 3: MCP 도구 및 터미널 */}
+        {/* TAB 3: 모델 · 도구 */}
         {activeTab === "tools" && (
           <div className="flex flex-col gap-[12px]">
+            {/* 워크룸 전체 에이전트 LLM 모델 매핑 */}
+            <div className="p-[10px] rounded-[10px] bg-white/[0.03] border border-white/[0.08] flex flex-col gap-[6px]">
+              <div className="text-[10px] font-mono text-slate-400">WORKROOM LLM MODELS</div>
+              <div className="flex flex-col gap-[5px]">
+                {config.agents.map((ag) => {
+                  const agLv = resolveLoadoutView(ag, defaultModel);
+                  const isSel = selectedAgent?.agent_id === ag.agent_id;
+                  return (
+                    <button
+                      key={ag.agent_id}
+                      type="button"
+                      onClick={() => onSelectAgent(ag.agent_id)}
+                      className={`flex items-center justify-between gap-2 px-[8px] py-[6px] rounded-[8px] text-left border transition-all ${
+                        isSel ? "" : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]"
+                      }`}
+                      style={
+                        isSel
+                          ? {
+                              backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.14))",
+                              borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.5))",
+                              boxShadow: "0 0 10px var(--zena-pink-glow, rgba(16, 185, 129, 0.16))",
+                            }
+                          : undefined
+                      }
+                    >
+                      <span className="flex items-center gap-[6px] min-w-0">
+                        <span className="w-[6px] h-[6px] rounded-full shrink-0" style={{ backgroundColor: ag.color || "#38bdf8" }} />
+                        <span
+                          className="text-[11px] font-semibold truncate"
+                          style={{ color: isSel ? "var(--zena-pink-sub, #a7f3d0)" : "#f1f5f9" }}
+                        >
+                          {ag.name}
+                        </span>
+                      </span>
+                      <span
+                        className="text-[10.5px] font-mono truncate max-w-[175px]"
+                        style={{ color: isSel ? "var(--zena-pink-sub, #a7f3d0)" : "#7dd3fc" }}
+                      >
+                        {agLv.model || "엔진 직결"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {!selectedAgent ? (
-              <div className="text-[11px] text-white/50">에이전트를 선택하면 LLM과 허용 도구가 표시됩니다.</div>
+              <div className="text-[11px] text-white/50">에이전트를 선택하면 허용 도구가 표시됩니다.</div>
             ) : (
               (() => {
                 const lv = resolveLoadoutView(selectedAgent, defaultModel);
                 const dataTools = selectedAgent.dataTools || [];
-                const card = "p-[10px] rounded-[8px] bg-white/[0.03] border border-white/10 flex flex-col gap-[6px]";
+                const card = "p-[10px] rounded-[10px] bg-white/[0.03] border border-white/[0.08] flex flex-col gap-[6px]";
                 return (
                   <>
                     <div className={card}>
-                      <div className="text-[10px] font-mono text-white/40">LLM</div>
-                      <div className="text-[12px] font-mono font-bold text-violet-300">🤖 {lv.model || "사용 안 함"}</div>
+                      <div className="text-[10px] font-mono text-slate-400">SELECTED MODEL · {selectedAgent.name}</div>
+                      <div className="text-[12px] font-mono font-semibold text-sky-300">{lv.model || "엔진 직결"}</div>
                     </div>
 
                     <div className={card}>
@@ -604,8 +758,8 @@ export const InspectorPanel = ({
                           const t = getDataTool(id);
                           return (
                             <div key={id} className="flex flex-col">
-                              <span className="text-[11px] font-bold text-sky-300">
-                                {t?.icon || "📦"} {t?.label || id}
+                              <span className="text-[11px] font-semibold text-sky-300">
+                                {t?.label || id}
                               </span>
                               <span className="text-[10px] text-white/40">{t?.description || id}</span>
                             </div>

@@ -45,6 +45,48 @@ export const PixelCanvasView = ({
   const [isPanning, setIsPanning] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [hoveredAgentId, setHoveredAgentId] = useState<string | null>(null);
+  const [dualBook, setDualBook] = useState<{
+    mtmTime: string;
+    day: {
+      equity: number;
+      retPct: number;
+      openNames: string[];
+      positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number }>;
+      tradesCount: number;
+    };
+    swing: {
+      equity: number;
+      retPct: number;
+      openNames: string[];
+      positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number }>;
+      tradesCount: number;
+    };
+    lastTrade: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (config.workspace_id !== "nss_alpha_desk") {
+      setDualBook(null);
+      return;
+    }
+    let alive = true;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/workspace/dualbook", { cache: "no-store" });
+        if (!res.ok) return;
+        const d = await res.json();
+        if (alive) setDualBook(d);
+      } catch {
+        // ignore
+      }
+    };
+    poll();
+    const t = setInterval(poll, 10000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [config.workspace_id]);
 
   const prevAgentSignatureRef = useRef<string>("");
 
@@ -115,23 +157,35 @@ export const PixelCanvasView = ({
           const agentData = config.agents.find((a) => a.agent_id === av.id);
           if (!agentData) return av;
 
+          // IDLE 상태 에이전트는 자기 데스크 자리에서 코 골며 휴식 (돌아다니지 않음)
+          if (agentData.state === "IDLE") {
+            const homeStation = config.stations.find((s) => s.id === agentData.station);
+            const homeX = homeStation ? homeStation.coords[0] : agentData.coords[0];
+            const homeY = homeStation ? homeStation.coords[1] : agentData.coords[1];
+            return { ...av, targetX: homeX, targetY: homeY };
+          }
+
           if (Math.random() < 0.4) {
             let newTargetX = av.currentX;
             let newTargetY = av.currentY;
 
             if (agentData.isLeader) {
-              // 팀장은 중앙 원형 테이블 중심 반경 0.8타일 내에서 순찰/지휘
-              const angle = Math.random() * Math.PI * 2;
-              const r = Math.random() * 0.7;
-              newTargetX = 10 + Math.cos(angle) * r;
-              newTargetY = 7 + Math.sin(angle) * r;
+              // CIO는 보고실 중앙 책상 위쪽 상석에 고정 착석
+              newTargetX = 10;
+              newTargetY = 5.9;
             } else {
-              // 30% 확률로 중앙 원형 회의실의 원형 탁자 주변(원둘레)으로 걸어와서 보고!
-              const isReportingToRoundTable = Math.random() < 0.3;
+              // 35% 확률로 보고실 책상 맞은편 좌석에 앉아 CIO에게 보고!
+              const isReportingToRoundTable = Math.random() < 0.35;
               if (isReportingToRoundTable) {
-                const angle = Math.random() * Math.PI * 2;
-                newTargetX = 10 + Math.cos(angle) * 1.35;
-                newTargetY = 7 + Math.sin(angle) * 1.35;
+                const seats: Array<[number, number]> = [
+                  [9.0, 8.1],
+                  [9.7, 8.2],
+                  [10.3, 8.2],
+                  [11.0, 8.1],
+                ];
+                const idx = Math.max(0, config.agents.findIndex((a) => a.agent_id === av.id)) % seats.length;
+                newTargetX = seats[idx][0];
+                newTargetY = seats[idx][1];
               } else {
                 // 자기 분과 스테이션 주변 배회
                 const homeStation = config.stations.find((s) => s.id === agentData.station);
@@ -174,7 +228,7 @@ export const PixelCanvasView = ({
 
     // 베드 1 (좌측 침대)
     const hasBed1 = pixelAssetManager.drawTile(ctx, "indoor", 1, 8, x - 34 * s, y - 14 * s, 28 * s, 22 * s) &&
-                    pixelAssetManager.drawTile(ctx, "indoor", 1, 9, x - 34 * s, y + 8 * s, 28 * s, 22 * s);
+      pixelAssetManager.drawTile(ctx, "indoor", 1, 9, x - 34 * s, y + 8 * s, 28 * s, 22 * s);
     if (!hasBed1) {
       ctx.fillStyle = "#1e293b";
       ctx.fillRect(x - 34 * s, y - 14 * s, 28 * s, 44 * s);
@@ -191,7 +245,7 @@ export const PixelCanvasView = ({
 
     // 베드 2 (우측 침대)
     const hasBed2 = pixelAssetManager.drawTile(ctx, "indoor", 1, 8, x + 8 * s, y - 14 * s, 28 * s, 22 * s) &&
-                    pixelAssetManager.drawTile(ctx, "indoor", 1, 9, x + 8 * s, y + 8 * s, 28 * s, 22 * s);
+      pixelAssetManager.drawTile(ctx, "indoor", 1, 9, x + 8 * s, y + 8 * s, 28 * s, 22 * s);
     if (!hasBed2) {
       ctx.fillStyle = "#1e293b";
       ctx.fillRect(x + 8 * s, y - 14 * s, 28 * s, 44 * s);
@@ -387,7 +441,7 @@ export const PixelCanvasView = ({
 
     // 대형 책장 타일들 2동
     const hasShelves = pixelAssetManager.drawTile(ctx, "indoor", 4, 0, x - 36 * s, y - 22 * s, 26 * s, 36 * s) &&
-                       pixelAssetManager.drawTile(ctx, "indoor", 4, 1, x - 10 * s, y - 22 * s, 26 * s, 36 * s);
+      pixelAssetManager.drawTile(ctx, "indoor", 4, 1, x - 10 * s, y - 22 * s, 26 * s, 36 * s);
     if (!hasShelves) {
       ctx.fillStyle = "#291307";
       ctx.fillRect(x - 36 * s, y - 22 * s, 52 * s, 36 * s);
@@ -1522,21 +1576,6 @@ export const PixelCanvasView = ({
       ctx.fillStyle = "#0f172a";
       ctx.fillRect(startX, startY, wall1W, 6 * scale);
       ctx.fillRect(startX, startY + wallHeight - 5 * scale, wall1W, 5 * scale);
-
-      // 거대 KOSPI/KOSDAQ 실시간 티커 전광판
-      const tkrX = startX + 1.0 * tileSize;
-      const tkrY = startY + 10 * scale;
-      const tkrW = wall1W - 2.0 * tileSize;
-      const tkrH = 34 * scale;
-      ctx.fillStyle = "#020617";
-      ctx.fillRect(tkrX, tkrY, tkrW, tkrH);
-      ctx.strokeStyle = "#ef4444";
-      ctx.lineWidth = 1.5 * scale;
-      ctx.strokeRect(tkrX, tkrY, tkrW, tkrH);
-      const tickerShift = (time * 0.04) % 180;
-      ctx.fillStyle = "#ef4444";
-      ctx.font = `bold ${Math.floor(6.5 * scale)}px monospace`;
-      ctx.fillText("▲ KOSPI 2,654.80 (+1.42%)   ▲ 삼성전자 78,500 (+2.1%)   ▼ SK하이닉스 184,200   ▲ 현대차 245,000", tkrX + 10 * scale - tickerShift, tkrY + 20 * scale);
     } else if (wsId === "music_studio" || wsId === "music") {
       ctx.fillStyle = "#2e1065";
       ctx.fillRect(startX, startY, wall1W, wallHeight);
@@ -1889,9 +1928,18 @@ export const PixelCanvasView = ({
       const effectiveTheme = config.interiorTheme || config.workspace_id;
       drawMiniroomWallsAndFloors(ctx, effectiveTheme, startX, startY, cols, rows, tileSize, scale, time);
 
-      // 2. 전체 공간 4등분 사분면 상단 헤더 명판 렌더링
+      // 2. 전체 공간 4등분 사분면 콤팩트 명판 렌더링 (보고실 스타일 + 해당 에이전트 컬러 투명 틴트)
       const zones = config.zones || [];
       const nonLeaderZones = zones.filter((z) => !z.isLeaderZone);
+
+      const hexToRgba = (hex: string, alpha: number) => {
+        const clean = (hex || "#38bdf8").replace("#", "");
+        if (clean.length !== 6) return `rgba(56, 189, 248, ${alpha})`;
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      };
 
       nonLeaderZones.forEach((zone) => {
         const [minX, minY, maxX, maxY] = zone.bounds;
@@ -1899,117 +1947,122 @@ export const PixelCanvasView = ({
         const zy = startY + minY * tileSize;
         const zw = (maxX - minX + 1) * tileSize;
 
-        ctx.save();
-        // 상단 헤더 명판 바
-        ctx.fillStyle = "rgba(10, 11, 18, 0.88)";
-        ctx.fillRect(zx + 4, zy + 4, zw - 8, 20 * scale);
-        ctx.strokeStyle = `${zone.color}60`;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(zx + 4, zy + 4, zw - 8, 20 * scale);
+        // 해당 구역 소속 에이전트 컬러 우선 매칭 (없으면 zone.color)
+        const zoneAgent = config.agents.find(
+          (a) =>
+            !a.isLeader &&
+            a.coords[0] >= minX &&
+            a.coords[0] <= maxX &&
+            a.coords[1] >= minY &&
+            a.coords[1] <= maxY
+        );
+        const accentColor = zoneAgent?.color || zone.color || "#38bdf8";
 
-        ctx.font = `bold ${Math.floor(10 * scale)}px sans-serif`;
-        ctx.fillStyle = zone.color;
-        ctx.textAlign = "left";
+        ctx.save();
+        ctx.font = `600 ${Math.floor(9.5 * scale)}px "Segoe UI", -apple-system, sans-serif`;
+        const textW = ctx.measureText(zone.name).width;
+        const badgeH = 18 * scale;
+        const badgeW = Math.max(62 * scale, textW + 22 * scale);
+        const isRightSide = minX >= 10;
+        const badgeX = isRightSide ? zx + zw - badgeW - 8 * scale : zx + 8 * scale;
+        const badgeY = zy + 6 * scale;
+
+        // 다크 글래스 베이스 + 에이전트 컬러 반투명 틴트
+        ctx.beginPath();
+        ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 6 * scale);
+        ctx.fillStyle = "rgba(10, 15, 28, 0.78)";
+        ctx.fill();
+        ctx.fillStyle = hexToRgba(accentColor, 0.16);
+        ctx.fill();
+
+        ctx.strokeStyle = hexToRgba(accentColor, 0.5);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = "rgba(241, 245, 249, 0.95)";
+        ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(`${zone.icon} ${zone.name}`, zx + 12 * scale, zy + 4 + 10 * scale);
+        ctx.fillText(zone.name, badgeX + badgeW / 2, badgeY + badgeH / 2);
         ctx.restore();
       });
 
-      // 4. ★ 정중앙 원형 회의실 (Central Circular Conference Pod)
+      // 4. ★ 정중앙 원형 보고실 (Briefing Room: 중앙 책상 1개 + 상석 CIO + 맞은편 보고석)
       ctx.save();
       ctx.beginPath();
       ctx.arc(centerX, centerY, circlePodRadius, 0, Math.PI * 2);
-      ctx.fillStyle = "#16182c";
+      ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
       ctx.fill();
 
-      // 내부 동심원 데코레이션 링
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, circlePodRadius * 0.75, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(245, 158, 11, 0.15)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      // 원형 글래스 테두리 벽 (네온 골드 링)
+      // 원형 글래스 테두리 링
       ctx.beginPath();
       ctx.arc(centerX, centerY, circlePodRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = "#fbbf24";
-      ctx.lineWidth = 2.5;
-      ctx.shadowColor = "#f59e0b";
-      ctx.shadowBlur = 12;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 1.8;
+      ctx.shadowColor = "rgba(56, 189, 248, 0.25)";
+      ctx.shadowBlur = 10;
       ctx.stroke();
       ctx.shadowBlur = 0;
 
-      // 4방향 출입구 (게이트웨이)
+      // 4방향 출입구 게이트
       [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2].forEach((gateAngle) => {
         const gx = centerX + Math.cos(gateAngle) * circlePodRadius;
         const gy = centerY + Math.sin(gateAngle) * circlePodRadius;
         ctx.beginPath();
-        ctx.arc(gx, gy, 8 * scale, 0, Math.PI * 2);
-        ctx.fillStyle = "#16182c";
+        ctx.arc(gx, gy, 7 * scale, 0, Math.PI * 2);
+        ctx.fillStyle = "#0f172a";
         ctx.fill();
-        ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
-        ctx.fillRect(gx - 2, gy - 2, 4, 4);
       });
 
-      // 중앙 원형 회의 탁자 (Central Round Table)
-      const tableRadius = circlePodRadius * 0.38;
+      // 중앙 단일 회의 책상 (의자 + 노트북 실루엣 포함)
+      const deskW = circlePodRadius * 1.12;
+      const deskH = circlePodRadius * 0.44;
+      const deskX = centerX - deskW / 2;
+      const deskY = centerY - deskH / 2 + 2 * scale;
+
+      const chairPositions: Array<[number, number, boolean]> = [
+        [centerX, deskY - 9 * scale, true],
+        [centerX - deskW * 0.3, deskY + deskH + 9 * scale, false],
+        [centerX, deskY + deskH + 10 * scale, false],
+        [centerX + deskW * 0.3, deskY + deskH + 9 * scale, false],
+      ];
+      chairPositions.forEach(([cx, cy, isCioChair]) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, (isCioChair ? 6.5 : 5.5) * scale, 0, Math.PI * 2);
+        ctx.fillStyle = isCioChair ? "rgba(56, 189, 248, 0.28)" : "rgba(148, 163, 184, 0.2)";
+        ctx.fill();
+        ctx.strokeStyle = isCioChair ? "rgba(56, 189, 248, 0.65)" : "rgba(148, 163, 184, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
+
+      ctx.fillStyle = "#1e293b";
       ctx.beginPath();
-      ctx.arc(centerX, centerY, tableRadius, 0, Math.PI * 2);
-      ctx.fillStyle = "#22263d";
+      ctx.roundRect(deskX, deskY, deskW, deskH, 8 * scale);
       ctx.fill();
-      ctx.strokeStyle = "#facc15";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // 원형 탁자 중심 3D 홀로그램 코어 (회전하는 픽셀 큐브 파티클 & 오비탈 링)
-      const holoPulse = Math.sin(time * 0.006) * 3 * scale;
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, 8 * scale + holoPulse, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(56, 189, 248, 0.4)";
-      ctx.shadowColor = "#38bdf8";
-      ctx.shadowBlur = 12;
-      ctx.fill();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.fillRect(centerX - 8 * scale, deskY + 4 * scale, 16 * scale, 5 * scale);
 
-      // 회전하는 3개 오비탈 픽셀 위성
-      for (let orb = 0; orb < 3; orb++) {
-        const orbAngle = time * 0.003 + (orb * Math.PI * 2) / 3;
-        const ox = centerX + Math.cos(orbAngle) * 14 * scale;
-        const oy = centerY + Math.sin(orbAngle) * 14 * scale;
-        ctx.fillStyle = "#38bdf8";
-        ctx.fillRect(ox - 1.5 * scale, oy - 1.5 * scale, 3 * scale, 3 * scale);
-      }
-      ctx.shadowBlur = 0;
-
-      // 4방향 회의용 체어 (Kenney Indoor 고급 가죽 체어 스프라이트)
-      for (let c = 0; c < 4; c++) {
-        const cAngle = (c * Math.PI) / 2 + Math.PI / 4;
-        const cx = centerX + Math.cos(cAngle) * (tableRadius + 9 * scale);
-        const cy = centerY + Math.sin(cAngle) * (tableRadius + 9 * scale);
-        const chairSize = 18 * scale;
-        const hasChair = pixelAssetManager.drawTile(ctx, "indoor", 9, 8, cx - chairSize / 2, cy - chairSize / 2, chairSize, chairSize);
-        if (!hasChair) {
-          ctx.fillStyle = "#334155";
-          ctx.beginPath();
-          ctx.arc(cx, cy, 5 * scale, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // 원형 회의실 상단 명판
-      const podBadgeW = 150 * scale;
+      // 보고실 상단 명판
+      const podBadgeW = 76 * scale;
       const podBadgeH = 18 * scale;
       const podBadgeY = centerY - circlePodRadius - 12 * scale;
-      ctx.fillStyle = "rgba(245, 158, 11, 0.2)";
-      ctx.fillRect(centerX - podBadgeW / 2, podBadgeY, podBadgeW, podBadgeH);
-      ctx.strokeStyle = "#f59e0b";
+      ctx.fillStyle = "rgba(10, 15, 28, 0.82)";
+      ctx.beginPath();
+      ctx.roundRect(centerX - podBadgeW / 2, podBadgeY, podBadgeW, podBadgeH, 6 * scale);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.4)";
       ctx.lineWidth = 1;
-      ctx.strokeRect(centerX - podBadgeW / 2, podBadgeY, podBadgeW, podBadgeH);
+      ctx.stroke();
 
-      ctx.font = `bold ${Math.floor(9.5 * scale)}px sans-serif`;
-      ctx.fillStyle = "#fef08a";
+      ctx.font = `600 ${Math.floor(9.5 * scale)}px "Segoe UI", -apple-system, sans-serif`;
+      ctx.fillStyle = "#bae6fd";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(`👑 원형 회의실 (팀장실 겸 보고공간)`, centerX, podBadgeY + podBadgeH / 2);
+      ctx.fillText("보고실", centerX, podBadgeY + podBadgeH / 2);
       ctx.restore();
 
       // ==========================================
@@ -2021,6 +2074,8 @@ export const PixelCanvasView = ({
       // 5. 각 워크스페이스별 특화된 도트 가구 & 설비 렌더링
       // ==========================================
       config.stations.forEach((st) => {
+        // 보고실 원형 내부 스테이션은 오피스 가구(서랍·프린터·큰 모니터) 중복 렌더링 제외
+        if (Math.hypot(st.coords[0] - 10, st.coords[1] - 7) < 2.8) return;
         const sx = startX + st.coords[0] * tileSize;
         const sy = startY + st.coords[1] * tileSize;
 
@@ -2254,33 +2309,64 @@ export const PixelCanvasView = ({
           ctx.strokeStyle = badgeColor;
           ctx.lineWidth = 1;
           ctx.stroke();
+        } else if (agentData.state === "IDLE") {
+          // 잠자는 코골이 애니메이션: 콧방울 + 떠오르는 Z z z
+          const breath = (Math.sin(time * 0.0032 + px * 0.1) + 1) * 0.5;
+          // 콧방울 (snoring bubble)
+          const bubR = (2.2 + breath * 2.6) * scale;
+          ctx.beginPath();
+          ctx.arc(px + 6 * scale, py - 8 * scale, bubR, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(186, 230, 253, 0.55)";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(224, 242, 254, 0.9)";
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+
+          // 떠오르는 Z z z 3단계 파티클
+          const zChars = ["z", "z", "Z"];
+          for (let zi = 0; zi < 3; zi++) {
+            const phase = ((time * 0.00055 + zi * 0.33 + px * 0.01) % 1);
+            const zx = px + (8 + Math.sin(phase * Math.PI * 2) * 3 + zi * 3) * scale;
+            const zy = py - (18 + phase * 22) * scale;
+            const alpha = phase < 0.2 ? phase / 0.2 : Math.max(0, 1 - (phase - 0.2) / 0.8);
+            ctx.font = `bold ${Math.floor((8 + zi * 2) * scale)}px monospace`;
+            ctx.fillStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
+            ctx.textAlign = "center";
+            ctx.fillText(zChars[zi], zx, zy);
+          }
         }
         ctx.restore();
 
-        // 에이전트 이름표 라벨
+        // 에이전트 이름표 라벨 (모던 글래스 필 · 이모지 제거)
         ctx.save();
-        ctx.font = `bold ${Math.floor(10 * scale)}px sans-serif`;
+        ctx.font = `600 ${Math.floor(10 * scale)}px "Segoe UI", -apple-system, sans-serif`;
         ctx.textAlign = "center";
-        const nameText = isLeader ? `👑 ${agentData.name.split(" ")[0]}` : agentData.name.split(" ")[0];
+        ctx.textBaseline = "middle";
+        const nameText = agentData.name.split(" ")[0];
         const textMetrics = ctx.measureText(nameText);
-        const nameBgW = textMetrics.width + 12;
-        const nameBgH = 15 * scale;
+        const nameBgW = textMetrics.width + 16;
+        const nameBgH = 16 * scale;
+        const pillX = px - nameBgW / 2;
+        const pillY = py + 15 * scale;
 
-        ctx.fillStyle = isLeader ? "rgba(35, 25, 10, 0.9)" : "rgba(14, 14, 20, 0.85)";
-        ctx.fillRect(px - nameBgW / 2, py + 16 * scale, nameBgW, nameBgH);
-        ctx.strokeStyle = isLeader ? "#f59e0b" : isSelected ? "#FF617F" : "rgba(255, 255, 255, 0.15)";
+        ctx.fillStyle = isLeader ? "rgba(15, 23, 42, 0.88)" : "rgba(10, 15, 28, 0.82)";
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, nameBgW, nameBgH, 6 * scale);
+        ctx.fill();
+        ctx.strokeStyle = isLeader ? "rgba(56, 189, 248, 0.55)" : isSelected ? "rgba(255, 97, 127, 0.7)" : "rgba(255, 255, 255, 0.12)";
         ctx.lineWidth = 1;
-        ctx.strokeRect(px - nameBgW / 2, py + 16 * scale, nameBgW, nameBgH);
+        ctx.stroke();
 
-        ctx.fillStyle = isLeader ? "#fef08a" : isSelected ? "#FF8DA1" : "#ffffff";
-        ctx.fillText(nameText, px, py + 16 * scale + nameBgH - 4);
+        ctx.fillStyle = isLeader ? "#bae6fd" : isSelected ? "#fda4af" : "rgba(241, 245, 249, 0.95)";
+        ctx.fillText(nameText, px, pillY + nameBgH / 2);
         ctx.restore();
 
-        // 실시간 말풍선
-        if (agentData.status_message) {
+        // 실시간 말풍선 (IDLE 수면 상태일 때는 zzZ  zzZ 표시)
+        const bubbleRawText = agentData.state === "IDLE" ? "zzZ  zzZ" : agentData.status_message;
+        if (bubbleRawText) {
           ctx.save();
           ctx.font = `500 ${Math.floor(10 * scale)}px sans-serif`;
-          const msgMetrics = ctx.measureText(agentData.status_message);
+          const msgMetrics = ctx.measureText(bubbleRawText);
           const bubbleW = Math.min(240, msgMetrics.width + 16);
           const bubbleH = 22 * scale;
           const bubbleX = px - bubbleW / 2;
@@ -2307,10 +2393,10 @@ export const PixelCanvasView = ({
           ctx.stroke();
 
           ctx.shadowBlur = 0;
-          ctx.fillStyle = isLeader ? "#fef3c7" : "#ffffff";
+          ctx.fillStyle = agentData.state === "IDLE" ? "#bae6fd" : isLeader ? "#fef3c7" : "#ffffff";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          let displayText = agentData.status_message;
+          let displayText = bubbleRawText;
           if (msgMetrics.width > bubbleW - 16) {
             displayText = displayText.slice(0, 18) + "...";
           }
@@ -2319,9 +2405,9 @@ export const PixelCanvasView = ({
         }
       });
 
-      // 외곽 프레임
-      ctx.strokeStyle = config.themeColor;
-      ctx.lineWidth = 2;
+      // 외곽 프레임 (세련된 글래스 헤어라인)
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+      ctx.lineWidth = 1;
       ctx.strokeRect(startX, startY, roomWidth, roomHeight);
 
       animationFrameId = requestAnimationFrame(render);
@@ -2406,8 +2492,44 @@ export const PixelCanvasView = ({
   };
 
   const handleResetView = () => {
-    setScale(0.95);
+    const canvas = canvasRef.current;
+    const [cols] = config.grid_size || [20, 14];
+    if (canvas && canvas.clientWidth > 0) {
+      const availW = Math.max(200, canvas.clientWidth - 24);
+      const fitScale = Math.min(2.0, Math.max(0.4, availW / (cols * 44)));
+      setScale(Number(fitScale.toFixed(3)));
+    } else {
+      setScale(0.95);
+    }
     setOffset({ x: 0, y: 0 });
+  };
+
+  const renderBookPositions = (
+    positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number }>
+  ) => {
+    if (!positions || positions.length === 0) {
+      return <span className="text-slate-500 text-[11.5px]">현금대기</span>;
+    }
+    return (
+      <div className="flex flex-wrap items-center gap-x-[10px] gap-y-[2px]">
+        {positions.map((p, idx) => {
+          const r = typeof p.ret_pct === "number" ? p.ret_pct : 0;
+          const posColor = r >= 0 ? "text-emerald-300" : "text-rose-400";
+          return (
+            <span key={p.code || idx} className="inline-flex items-center gap-[5px] text-[12px]">
+              <span className="text-slate-200 font-semibold">{p.name}</span>
+              {p.last_px ? (
+                <span className="text-slate-400 text-[11px]">{Number(p.last_px).toLocaleString()}</span>
+              ) : null}
+              <span className={`font-bold ${posColor}`}>
+                {r >= 0 ? "+" : ""}
+                {r.toFixed(2)}%
+              </span>
+            </span>
+          );
+        })}
+      </div>
+    );
   };
 
   return (
@@ -2415,33 +2537,34 @@ export const PixelCanvasView = ({
       ref={containerRef}
       className="relative w-full h-full bg-[#08090f] overflow-hidden select-none flex flex-col"
     >
-      {/* 상단 오버레이 바 */}
-      <div className="absolute top-[12px] left-[16px] right-[16px] flex items-center justify-between pointer-events-none z-10">
-        <div className="pointer-events-auto flex items-center gap-[8px] bg-[#141522]/85 backdrop-blur-md px-[12px] py-[6px] rounded-[10px] border border-white/10 shadow-lg text-[12px]">
-          <span className="w-[8px] h-[8px] rounded-full animate-pulse" style={{ backgroundColor: config.themeColor }} />
-          <span className="font-bold text-white tracking-wide">{config.title}</span>
-          <span className="text-white/40 font-mono text-[10px]">|</span>
-          <span className="text-amber-400 font-bold text-[11px] flex items-center gap-[3px]">
-            <span>👑 중앙 원형 회의실</span>
-          </span>
-          <span className="text-white/40 font-mono text-[10px]">|</span>
-          <span className="text-white/70 text-[11px] font-mono">
-            4분할 분과 + 총 {config.agents.length}인
-          </span>
-        </div>
+      {/* 1행: 좌측 현재 시각(LIVE) + 우측 일시정지/줌 컨트롤 (동일 레벨) */}
+      <div className="shrink-0 px-[12px] pt-[8px] pb-[4px] flex items-center justify-between gap-[8px] z-20">
+        {config.workspace_id === "nss_alpha_desk" && dualBook ? (
+          <div className="inline-flex items-center gap-[7px] bg-slate-950/75 backdrop-blur-xl px-[11px] py-[5px] rounded-[10px] border border-white/[0.09] shadow-lg font-mono tabular-nums">
+            <span className="w-[7px] h-[7px] rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
+            <span className="text-[11px] font-extrabold tracking-widest text-emerald-300">LIVE</span>
+            <span className="text-[12px] font-semibold text-slate-200">{dualBook.mtmTime}</span>
+          </div>
+        ) : (
+          <div />
+        )}
 
-        <div className="pointer-events-auto flex items-center gap-[6px] bg-[#141522]/85 backdrop-blur-md px-[10px] py-[6px] rounded-[10px] border border-white/10 shadow-lg">
+        <div className="flex items-center gap-[6px] bg-slate-950/70 backdrop-blur-xl px-[10px] py-[5px] rounded-[10px] border border-white/[0.09] shadow-lg shrink-0">
           {onToggleSimulate && (
             <button
               onClick={onToggleSimulate}
-              className={`px-[8px] py-[3px] rounded-[6px] text-[11px] font-bold transition-all flex items-center gap-[4px] ${
-                isSimulating
-                  ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                  : "bg-white/5 text-white/50 hover:text-white"
-              }`}
-              title="에이전트 자율 이동 및 상호작용 시뮬레이션 토글"
+              className={`px-[8px] py-[3px] rounded-[6px] text-[10.5px] font-semibold transition-all flex items-center gap-[5px] ${isSimulating
+                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/30"
+                : "bg-white/5 text-slate-400 hover:text-white"
+                }`}
+              title="시뮬레이션 토글"
             >
-              <span>{isSimulating ? "⏸️ 정지" : "▶️ 시뮬레이트"}</span>
+              {isSimulating ? (
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" /><rect x="14" y="4" width="4" height="16" /></svg>
+              ) : (
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20" /></svg>
+              )}
+              <span>{isSimulating ? "일시정지" : "재생"}</span>
             </button>
           )}
 
@@ -2471,28 +2594,85 @@ export const PixelCanvasView = ({
         </div>
       </div>
 
-      {/* 메인 2D Canvas */}
-      <canvas
-        ref={canvasRef}
-        onClick={handleCanvasClick}
-        onMouseMove={handleMouseMove}
-        onMouseDown={handleMouseDown}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-        className={`w-full h-full flex-1 ${
-          isPanning ? "cursor-grabbing" : hoveredAgentId ? "cursor-pointer" : "cursor-default"
-        }`}
-      />
+      {/* 2행: 일시정지 바 아래 ~ 워크룸 사이 고정형 듀얼북 전광판 (DAY 50% | SWING 50%) */}
+      {config.workspace_id === "nss_alpha_desk" && dualBook && (
+        <div
+          className="shrink-0 mx-[12px] mb-[4px] rounded-[10px] border grid grid-cols-2 divide-x divide-white/[0.08] font-mono tabular-nums overflow-hidden z-20"
+          style={{
+            background:
+              "repeating-linear-gradient(0deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 3px), linear-gradient(180deg, #070b16 0%, #050811 100%)",
+            borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.4))",
+            boxShadow:
+              "inset 0 0 18px rgba(0,0,0,0.6), 0 0 12px var(--zena-pink-glow, rgba(16, 185, 129, 0.14))",
+          }}
+        >
+          {/* 좌측 50%: DAY BOOK */}
+          <div className="px-[14px] py-[7px] flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[3px] min-w-0">
+            <div className="flex items-center gap-[8px] shrink-0">
+              <span className="px-[6px] py-[1px] rounded bg-sky-500/15 border border-sky-400/35 text-sky-300 text-[11px] font-bold tracking-wider">
+                DAY
+              </span>
+              <span
+                className={`text-[15px] font-extrabold tracking-tight ${
+                  dualBook.day.retPct >= 0 ? "text-emerald-300" : "text-rose-400"
+                }`}
+                style={{
+                  textShadow:
+                    dualBook.day.retPct >= 0
+                      ? "0 0 10px rgba(52,211,153,0.45)"
+                      : "0 0 10px rgba(251,113,133,0.45)",
+                }}
+              >
+                {dualBook.day.retPct >= 0 ? "+" : ""}
+                {dualBook.day.retPct.toFixed(2)}%
+              </span>
+            </div>
+            <div className="min-w-0">{renderBookPositions(dualBook.day.positions)}</div>
+          </div>
 
-      {/* 하단 단축 안내 팁 및 구역 인디케이터 */}
-      <div className="absolute bottom-[10px] left-[16px] right-[16px] pointer-events-none flex items-center justify-between text-[10px] text-white/40 font-mono">
-        <div className="flex items-center gap-[10px]">
-          <span>🖱️ 에이전트 클릭: 인스펙터 상세 조회</span>
-          <span>• Shift + 드래그: 팬 이동</span>
+          {/* 우측 50%: SWING BOOK */}
+          <div className="px-[14px] py-[7px] flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[3px] min-w-0">
+            <div className="flex items-center gap-[8px] shrink-0">
+              <span className="px-[6px] py-[1px] rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-bold tracking-wider">
+                SWING
+              </span>
+              <span
+                className={`text-[15px] font-extrabold tracking-tight ${
+                  dualBook.swing.retPct >= 0 ? "text-emerald-300" : "text-rose-400"
+                }`}
+                style={{
+                  textShadow:
+                    dualBook.swing.retPct >= 0
+                      ? "0 0 10px rgba(52,211,153,0.45)"
+                      : "0 0 10px rgba(251,113,133,0.45)",
+                }}
+              >
+                {dualBook.swing.retPct >= 0 ? "+" : ""}
+                {dualBook.swing.retPct.toFixed(2)}%
+              </span>
+            </div>
+            <div className="min-w-0">{renderBookPositions(dualBook.swing.positions)}</div>
+          </div>
         </div>
-        <div className="flex items-center gap-[8px] bg-black/50 px-[8px] py-[3px] rounded border border-white/5">
-          <span className="text-amber-400 font-bold">⭕ 정중앙: 원형 회의실 (팀장실 겸 브리핑 룸)</span>
-          <span>| 4분면: 전문 분과 구역</span>
+      )}
+
+      {/* 메인 2D Canvas 래퍼 */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <canvas
+          ref={canvasRef}
+          onClick={handleCanvasClick}
+          onMouseMove={handleMouseMove}
+          onMouseDown={handleMouseDown}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseUp}
+          className={`w-full h-full flex-1 ${isPanning ? "cursor-grabbing" : hoveredAgentId ? "cursor-pointer" : "cursor-default"
+            }`}
+        />
+
+        {/* 하단 미니멀 컨트롤 힌트 */}
+        <div className="absolute bottom-[8px] left-[14px] right-[14px] pointer-events-none flex items-center justify-between text-[10px] text-slate-500 font-mono">
+          <span>클릭: 상세 · Shift+드래그: 이동</span>
+          <span>보고실 · 4분과</span>
         </div>
       </div>
     </div>

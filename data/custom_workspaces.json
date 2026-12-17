@@ -1,173 +1,184 @@
 [
   {
-    "workspace_id": "biomed_research_lab",
-    "title": "바이오 헬스케어 연구팀",
-    "subtitle": "표적 단백질 검증부터 분자 도킹, 임상 통계 분석까지",
-    "icon": "🧬",
-    "themeColor": "#059669",
-    "interiorTheme": "cyber_lab",
-    "description": "차세대 합성 신약 및 바이오마커 발굴을 위한 5인 인공지능 연구원 랩",
+    "workspace_id": "nss_alpha_desk",
+    "title": "NSS 알파 트레이딩룸",
+    "subtitle": "알파 탐색 · 재무 감사 · 장중 듀얼 북 전진분석",
+    "icon": "",
+    "themeColor": "#38bdf8",
+    "interiorTheme": "trading",
+    "description": "NSS 밤샘 알파 탐색 및 장중 듀얼 북 실전 전진분석",
+    "briefingLines": [
+      "[현상태] 장중집행(LS OBC 듀얼 북) 09:00 개장 대기 무장 완료 · 밤샘 NSS 4인방 수면 대기 (22:00 자동 기동)",
+      "[오늘의 Top 3] #1 파수AI(150900 · 10,130원) · #2 아이티센엔텍(010280 · 7,650원) · #3 진에어(272450 · 9,120원)",
+      "[듀얼 북 설계] Book A(데이 15:18 청산) 1억 + Book B(스윙 최대 5일) 1억 · LS 시장가(0.015% + 세금0.18% + 1틱)",
+      "[야간 탐색] 5090 QFN 75라운드(302회 추론) + 12/16 종가 동기화 3R 재선별 완주 (에스엘 +7.8% 과열 자동 탈락)",
+      "[이슈/조치] krx_daily_market_cap T-1 지연 해소 → 507종목 네이버 T일 종가 메모리 선동기화 & DB 읽기전용 잠금 완료",
+      "[다음 일정] 09:00 실시간 호가 체결 개시 → 16:00 듀얼 북 결산 인포그래픽 & 첫 RL 확신도 피드백 발행"
+    ],
     "grid_size": [
       20,
       14
     ],
     "zones": [
       {
-        "id": "biomed_research_lab_zone_leader",
-        "name": "중앙 통제실 (닥터 헬레나 총괄 회의실)",
-        "shortName": "중앙통제실",
-        "icon": "👑",
+        "id": "nss_alpha_desk_zone_leader",
+        "name": "보고실",
+        "shortName": "보고실",
+        "icon": "",
         "bounds": [
           8,
           5,
           12,
           9
         ],
-        "color": "#10b981",
+        "color": "#38bdf8",
         "isLeaderZone": true,
-        "description": "중앙 원형 브리핑 회의실: 후보 물질 파이프라인 유효성 검증 및 전임상 진입 타당성 결재"
+        "description": "Top 3 확정 · RL 가중치 보정"
       },
       {
-        "id": "biomed_research_lab_zone_1",
-        "name": "타깃 유전체실",
-        "shortName": "타깃 유전",
-        "icon": "🏢",
+        "id": "nss_alpha_desk_zone_1",
+        "name": "퀀트 알파",
+        "shortName": "퀀트 알파",
+        "icon": "",
         "bounds": [
           0,
           0,
           9,
           6
         ],
-        "color": "#06b6d4",
-        "description": "유전체 표적 검증관: 질환 연관 타깃 단백질 PDB 구조 확보 및 변이 분석"
+        "color": "#818cf8",
+        "description": "팩터 IC · 볼트 전략 탐색"
       },
       {
-        "id": "biomed_research_lab_zone_2",
-        "name": "PubMed 문헌실",
-        "shortName": "PubMe",
-        "icon": "🏢",
+        "id": "nss_alpha_desk_zone_2",
+        "name": "수급 · 뉴스",
+        "shortName": "수급 · 뉴스",
+        "icon": "",
         "bounds": [
           10,
           0,
           19,
           6
         ],
-        "color": "#14b8a6",
-        "description": "의학 문헌 RAG 마이너: 기존 억제제의 약물 저항성 기전 및 부작용 문헌 총정리"
+        "color": "#f43f5e",
+        "description": "외국계 수급 · 과열 검증"
       },
       {
-        "id": "biomed_research_lab_zone_3",
-        "name": "분자 도킹 연산실",
-        "shortName": "분자 도킹",
-        "icon": "🏢",
+        "id": "nss_alpha_desk_zone_3",
+        "name": "재무 감사",
+        "shortName": "재무 감사",
+        "icon": "",
         "bounds": [
           0,
           7,
           9,
-          13
-        ],
-        "color": "#6366f1",
-        "description": "분자 도킹 시뮬레이터: 상위 10개 최적 결합 구조(Conformation) 및 Kd값 산출"
-      },
-      {
-        "id": "biomed_research_lab_zone_4",
-        "name": "임상 통계 분석실",
-        "shortName": "임상 통계",
-        "icon": "🏢",
-        "bounds": [
-          10,
-          7,
-          19,
           13
         ],
         "color": "#f59e0b",
-        "description": "생존분석 & 임상 통계관: 대조군 대비 무진행 생존율(PFS) p < 0.01 통계적 유의성 검정"
+        "description": "DART 재무 · 증권사 리포트 감사"
+      },
+      {
+        "id": "nss_alpha_desk_zone_4",
+        "name": "장중 집행",
+        "shortName": "장중 집행",
+        "icon": "",
+        "bounds": [
+          10,
+          7,
+          19,
+          13
+        ],
+        "color": "#22c55e",
+        "description": "데이 · 스윙 듀얼 북 체결"
       }
     ],
     "stations": [
       {
-        "id": "biomed_research_lab_st_leader",
-        "name": "총괄 데스크 (닥터 헬레나)",
+        "id": "nss_st_cio",
+        "name": "보고실 상석 (CIO)",
         "coords": [
           10,
-          7
+          5.9
         ],
-        "icon": "👑",
-        "description": "신약개발 총괄 연구소장"
+        "icon": "",
+        "description": "RL 보정 · Top 3 확정"
       },
       {
-        "id": "diag_desk",
-        "name": "타깃 유전체실 설비",
+        "id": "nss_st_quant",
+        "name": "퀀트 팩터 터미널",
         "coords": [
           4,
           3
         ],
-        "icon": "⚡",
-        "description": "김윤아 박사의 주 작업대"
+        "icon": "",
+        "description": "TDS IC · 볼트 전략"
       },
       {
-        "id": "rag_shelf",
-        "name": "PubMed 문헌실 설비",
+        "id": "nss_st_flow",
+        "name": "수급 · 뉴스 터미널",
         "coords": [
           15,
           3
         ],
-        "icon": "⚡",
-        "description": "최정호 연구원의 주 작업대"
+        "icon": "",
+        "description": "수급 감사 · 리스크 체크"
       },
       {
-        "id": "render_cluster",
-        "name": "분자 도킹 연산실 설비",
+        "id": "nss_st_fino1",
+        "name": "재무 감사 데스크",
         "coords": [
           4,
           10
         ],
-        "icon": "⚡",
-        "description": "로건 퀀트바이오의 주 작업대"
+        "icon": "",
+        "description": "재무 · 리포트 교차검증"
       },
       {
-        "id": "kr_desk",
-        "name": "임상 통계 분석실 설비",
+        "id": "nss_st_obc",
+        "name": "장중 집행 터미널",
         "coords": [
           15,
           10
         ],
-        "icon": "⚡",
-        "description": "문소희 통계관의 주 작업대"
+        "icon": "",
+        "description": "실시간 호가 · 듀얼 북 체결"
       }
     ],
     "agents": [
       {
-        "agent_id": "bio_lead",
-        "name": "닥터 헬레나",
-        "role": "신약개발 총괄 연구소장",
+        "agent_id": "nss_cio_5090",
+        "name": "총괄CIO",
+        "role": "총괄 · RL 가중치 보정",
+        "model": "Qwen3.8-FN-NVFP4-DQ8",
+        "toolPack": "pack-quant",
         "state": "IDLE",
-        "station": "biomed_research_lab_st_leader",
+        "station": "nss_st_cio",
         "coords": [
           10,
-          7
+          5.9
         ],
         "target_coords": [
           10,
-          7
+          5.9
         ],
-        "status_message": "대기 중: 후보 물질 파이프라인 유효성 검증 및 전임상 진입 타당성 결재",
-        "log_detail": "글로벌 제약사 출신의 바이오 R&D 디렉터입니다. 표적 단백질 선정부터 인실리코(In-silico) 스크리닝, 유효성 검증 단계를 오케스트레이션합니다.",
+        "status_message": "zzZ  zzZ",
+        "log_detail": "Top 3 확정 · RL 가중치 보정 · Vault-Wiki 컴파일",
         "mcp_tools": [
-          "web_search",
-          "arxiv_search",
-          "docx_generator"
+          "tds_ro",
+          "vault_wiki"
         ],
-        "color": "#10b981",
+        "color": "#38bdf8",
         "isLeader": true,
-        "zoneId": "biomed_research_lab_zone_leader"
+        "zoneId": "nss_alpha_desk_zone_leader"
       },
       {
-        "agent_id": "target_analyst",
-        "name": "김윤아 박사",
-        "role": "유전체 표적 검증관",
+        "agent_id": "nss_qfn_quant",
+        "name": "퀀트알파",
+        "role": "팩터 IC · 전략 탐색",
+        "model": "Qwen3.8-FN-NVFP4-DQ8",
+        "toolPack": "pack-quant",
         "state": "IDLE",
-        "station": "diag_desk",
+        "station": "nss_st_quant",
         "coords": [
           4,
           3
@@ -176,22 +187,24 @@
           4,
           3
         ],
-        "status_message": "대기 중: 질환 연관 타깃 단백질 PDB 구조 확보 및 변이 분석",
-        "log_detail": "단백질 발현 데이터와 환자 코호트 시퀀싱 데이터를 통해 신규 질환 표적의 타당성을 평가하는 생물정보학자(Bioinformatician)입니다.",
+        "status_message": "zzZ  zzZ",
+        "log_detail": "TDS 507종목 T일 동기화 · 42일 팩터 IC · 볼트 전략 연동",
         "mcp_tools": [
-          "python_eval",
-          "bigquery_query"
+          "tds_ro",
+          "vault_wiki"
         ],
-        "color": "#06b6d4",
+        "color": "#818cf8",
         "isLeader": false,
-        "zoneId": "biomed_research_lab_zone_1"
+        "zoneId": "nss_alpha_desk_zone_1"
       },
       {
-        "agent_id": "lit_miner",
-        "name": "최정호 연구원",
-        "role": "의학 문헌 RAG 마이너",
+        "agent_id": "nss_qfn_flow",
+        "name": "수급뉴스",
+        "role": "수급 · 과열 검증",
+        "model": "Qwen3.8-FN-NVFP4-DQ8",
+        "toolPack": "pack-web",
         "state": "IDLE",
-        "station": "rag_shelf",
+        "station": "nss_st_flow",
         "coords": [
           15,
           3
@@ -200,23 +213,24 @@
           15,
           3
         ],
-        "status_message": "대기 중: 기존 억제제의 약물 저항성 기전 및 부작용 문헌 총정리",
-        "log_detail": "PubMed와 Nature/Science 최신 바이오 논문에서 표적의 메커니즘과 선행 억제제 실패 사례를 마이닝하는 지식 큐레이터입니다.",
+        "status_message": "zzZ  zzZ",
+        "log_detail": "외국계 창구 5D 수급 · 네이버 뉴스 · 갭상승 과열 차단",
         "mcp_tools": [
-          "web_search",
-          "arxiv_search",
-          "vault_search_notes"
+          "naver_news",
+          "macro_feed"
         ],
-        "color": "#14b8a6",
+        "color": "#f43f5e",
         "isLeader": false,
-        "zoneId": "biomed_research_lab_zone_2"
+        "zoneId": "nss_alpha_desk_zone_2"
       },
       {
-        "agent_id": "docking_sim",
-        "name": "로건 퀀트바이오",
-        "role": "분자 도킹 시뮬레이터",
+        "agent_id": "nss_3090_fino1",
+        "name": "재무감사",
+        "role": "재무 · 리포트 감사",
+        "model": "TheFinAI/Fin-o1-14B (Q8_0)",
+        "toolPack": "pack-quant",
         "state": "IDLE",
-        "station": "render_cluster",
+        "station": "nss_st_fino1",
         "coords": [
           4,
           10
@@ -225,78 +239,78 @@
           4,
           10
         ],
-        "status_message": "대기 중: 상위 10개 최적 결합 구조(Conformation) 및 Kd값 산출",
-        "log_detail": "AutoDock/Vina 엔진과 딥러닝 스크리닝 알고리즘을 사용해 수만 개의 화합물 라이브러리 결합 친화도(Binding Affinity)를 시뮬레이션합니다.",
+        "status_message": "zzZ  zzZ",
+        "log_detail": "DART 재무 · 내부자 공시 · 증권사 리포트 독립 감사",
         "mcp_tools": [
-          "python_eval",
-          "run_command",
-          "render_chart"
-        ],
-        "color": "#6366f1",
-        "isLeader": false,
-        "zoneId": "biomed_research_lab_zone_3"
-      },
-      {
-        "agent_id": "clinic_stats",
-        "name": "문소희 통계관",
-        "role": "생존분석 & 임상 통계관",
-        "state": "IDLE",
-        "station": "kr_desk",
-        "coords": [
-          15,
-          10
-        ],
-        "target_coords": [
-          15,
-          10
-        ],
-        "status_message": "대기 중: 대조군 대비 무진행 생존율(PFS) p < 0.01 통계적 유의성 검정",
-        "log_detail": "카플란-마이어(Kaplan-Meier) 생존곡선 및 위험비(Hazard Ratio)를 계산하여 약효군의 통계적 유의성(p-value)을 검증하는 바이오 통계 전문가입니다.",
-        "mcp_tools": [
-          "python_eval",
-          "data_autocleaning",
-          "render_chart"
+          "dart_fs",
+          "broker_reports"
         ],
         "color": "#f59e0b",
         "isLeader": false,
-        "zoneId": "biomed_research_lab_zone_4"
+        "zoneId": "nss_alpha_desk_zone_3"
+      },
+      {
+        "agent_id": "nss_obc_sidecar",
+        "name": "장중집행",
+        "role": "데이 · 스윙 듀얼 북",
+        "model": "LS OBC Dual-Book Engine",
+        "toolPack": "pack-none",
+        "state": "WORKING",
+        "station": "nss_st_obc",
+        "coords": [
+          15,
+          10
+        ],
+        "target_coords": [
+          10.4,
+          8.1
+        ],
+        "status_message": "[2026-12-17 09:50:04] [MTM 09:50] DAY=99,629,951(-0.37%) | SWING=99,662,572(-0.34%) | OpenSW=1",
+        "log_detail": "데이(15:18) + 스윙(5일) 동시 체결 · 16:00 결산 & RL 피드백",
+        "mcp_tools": [
+          "obc_stock",
+          "krx_quote"
+        ],
+        "color": "#22c55e",
+        "isLeader": false,
+        "zoneId": "nss_alpha_desk_zone_4"
       }
     ],
     "workflow_nodes": [
       {
-        "id": "biomed_research_lab_wf_leader",
-        "label": "[총괄 디렉팅] 후보 물질 파이프라인 유효성 ",
-        "agent_id": "bio_lead",
-        "status": "idle",
-        "description": "1. 신규 질환 표적 타깃 선정 및 가설 수립 ➔ 2. 논문 RAG 및 분자 구조 스크리닝 지시 ➔ 3. 독성 및 PK/PD 예측 결과 종합 검토 ➔ 4. 전임상 후보물질 추천서 확정"
+        "id": "nss_wf_cio",
+        "label": "총괄 CIO · RL 보정",
+        "agent_id": "nss_cio_5090",
+        "status": "completed",
+        "description": "RL 가중치 보정 · Top 3 확정"
       },
       {
-        "id": "biomed_research_lab_wf_sub_1",
-        "label": "[타깃 유전체실] 질환 연관 타깃 단백질 PDB",
-        "agent_id": "target_analyst",
-        "status": "idle",
-        "description": "UniProt/PDB 데이터 파싱 ➔ 암종별 변이 빈도 분석 ➔ 드러거빌리티(Druggability) 점수 산출"
+        "id": "nss_wf_quant",
+        "label": "퀀트 알파 · 팩터 IC",
+        "agent_id": "nss_qfn_quant",
+        "status": "completed",
+        "description": "507종목 T일 동기화 · 팩터 IC"
       },
       {
-        "id": "biomed_research_lab_wf_sub_2",
-        "label": "[PubMed 문헌실] 기존 억제제의 약물 저항성 기",
-        "agent_id": "lit_miner",
-        "status": "idle",
-        "description": "PubMed 메쉬 텀 쿼리 실행 ➔ 약물 상호작용 지식그래프 추출 ➔ 작용 기전(MoA) 요약본 작성"
+        "id": "nss_wf_flow",
+        "label": "수급 · 뉴스 검증",
+        "agent_id": "nss_qfn_flow",
+        "status": "completed",
+        "description": "외국계 수급 · 과열 적대 검증"
       },
       {
-        "id": "biomed_research_lab_wf_sub_3",
-        "label": "[분자 도킹 연산실] 상위 10개 최적 결합 구조(",
-        "agent_id": "docking_sim",
+        "id": "nss_wf_fino1",
+        "label": "재무 감사 · Fin-o1",
+        "agent_id": "nss_3090_fino1",
         "status": "idle",
-        "description": "리간드 포켓 좌표 추출 ➔ 도킹 시뮬레이션 분산 배치 실행 ➔ 결합 에너지 랭킹 도출"
+        "description": "DART 재무 · 증권사 리포트 감사"
       },
       {
-        "id": "biomed_research_lab_wf_sub_4",
-        "label": "[임상 통계 분석실] 대조군 대비 무진행 생존율(P",
-        "agent_id": "clinic_stats",
-        "status": "idle",
-        "description": "코호트 생존 데이터 로드 ➔ 콕스 비례위험 모델 적합 ➔ 생존 곡선 시각화 그래프 생성"
+        "id": "nss_wf_obc",
+        "label": "장중 집행 · 듀얼 북",
+        "agent_id": "nss_obc_sidecar",
+        "status": "running",
+        "description": "데이+스윙 실시간 체결 · 16:00 결산"
       }
     ],
     "isCustom": true

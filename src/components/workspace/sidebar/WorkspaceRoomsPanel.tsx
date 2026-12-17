@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { WORKSPACES_CONFIG } from "@/constants/workspacesData";
 import { WorkspaceCategory, WorkspaceConfig } from "@/types/workspace";
 import { IconSparkles } from "./SidebarIcons";
@@ -11,12 +11,7 @@ type Props = {
   onOpenBuilderModal?: () => void;
 };
 
-const BUILTIN_ROOM_KEYS: WorkspaceCategory[] = [
-  "clinic",
-  "trading",
-  "music_studio",
-  "video_studio",
-];
+const BUILTIN_ROOM_KEYS: WorkspaceCategory[] = [];
 
 export const WorkspaceRoomsPanel = ({
   activeWorkspaceCategory,
@@ -24,6 +19,30 @@ export const WorkspaceRoomsPanel = ({
   customWorkspaces,
   onOpenBuilderModal,
 }: Props) => {
+  const [fetchedRooms, setFetchedRooms] = useState<WorkspaceConfig[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/workspace/custom", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : Array.isArray(data?.workspaces) ? data.workspaces : [];
+        if (alive && list.length > 0) setFetchedRooms(list);
+      } catch {
+        // ignore
+      }
+    };
+    load();
+    const timer = setInterval(load, 15000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const mergedCustomRooms = customWorkspaces.length > 0 ? customWorkspaces : fetchedRooms;
   const builtinRooms = BUILTIN_ROOM_KEYS.map((key) => WORKSPACES_CONFIG[key]).filter(Boolean);
 
   const renderRoomCard = (room: WorkspaceConfig, isCustom = false) => {
@@ -112,28 +131,16 @@ export const WorkspaceRoomsPanel = ({
     <div className="flex flex-col h-full bg-transparent">
       <SidebarPanelHeader
         title="워크룸"
-        count={builtinRooms.length + customWorkspaces.length}
-        badge="HERMES 2D"
-        subtitle="멀티 에이전트 가상 협업 공간"
+        count={builtinRooms.length + mergedCustomRooms.length}
       />
 
       <div
         className="flex-1 overflow-y-auto scroll-hidden p-[12px] flex flex-col gap-3"
         style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
       >
-        <div className="flex flex-col gap-[8px]">
-          <div className="px-[4px] text-[10.5px] font-semibold tracking-wider text-[var(--dsh-text-muted)] uppercase">
-            기본 워크룸
-          </div>
-          {builtinRooms.map((room) => renderRoomCard(room, false))}
-        </div>
-
-        {customWorkspaces.length > 0 && (
+        {mergedCustomRooms.length > 0 && (
           <div className="flex flex-col gap-[8px]">
-            <div className="px-[4px] text-[10.5px] font-semibold tracking-wider text-[var(--dsh-text-muted)] uppercase">
-              커스텀 워크룸
-            </div>
-            {customWorkspaces.map((cws) => renderRoomCard(cws, true))}
+            {mergedCustomRooms.map((cws) => renderRoomCard(cws, true))}
           </div>
         )}
 

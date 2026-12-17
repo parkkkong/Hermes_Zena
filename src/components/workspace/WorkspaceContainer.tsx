@@ -38,7 +38,7 @@ export const WorkspaceContainer = ({
   category,
   onChangeCategory,
   models = [],
-  selectedModel = "solar",
+  selectedModel = "Qwen3.8-FN-NVFP4-DQ8",
   onOpenArtifact,
 }: Props) => {
   // 커스텀 워크스페이스 상태
@@ -51,24 +51,27 @@ export const WorkspaceContainer = ({
     setCustomWorkspaces(loaded);
 
     // 서버 측과 비동기 동기화
-    fetch("/api/workspace/custom")
+    fetch("/api/workspace/custom", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (data?.success && Array.isArray(data.workspaces) && data.workspaces.length > 0) {
           setCustomWorkspaces(data.workspaces);
+          if (!data.workspaces.some((w: WorkspaceConfig) => w.workspace_id === category)) {
+            onChangeCategory(data.workspaces[0].workspace_id);
+          }
         }
       })
       .catch((err) => console.warn("Failed to fetch custom workspaces from API:", err));
   }, []);
 
   const allWorkspacesMap = useMemo(() => getAllWorkspacesMap(customWorkspaces), [customWorkspaces]);
-  const currentConfig: WorkspaceConfig = allWorkspacesMap[category] || WORKSPACES_CONFIG.trading;
+  const currentConfig: WorkspaceConfig = allWorkspacesMap[category] || customWorkspaces[0] || WORKSPACES_CONFIG.trading;
 
   // 리더(zena) 및 고속 로컬 워커(zena-fast) 모델 자동 산출
   const leaderModel = useMemo(() => {
     if (selectedModel && !isFastLocalModel(selectedModel)) return selectedModel;
     const external = models.find((m) => !isFastLocalModel(m.id));
-    return external?.id || selectedModel || "solar";
+    return external?.id || selectedModel || "Qwen3.8-FN-NVFP4-DQ8";
   }, [models, selectedModel]);
 
   const workerFastModel = useMemo(() => {
@@ -107,6 +110,34 @@ export const WorkspaceContainer = ({
 
   // 선택된 에이전트 상태
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<"workflow" | "tools" | "logs">("workflow");
+  const [showBriefing, setShowBriefing] = useState<boolean>(true);
+  const [showInlineReport, setShowInlineReport] = useState<boolean>(false);
+  const [dualBookLive, setDualBookLive] = useState<any>(null);
+
+  useEffect(() => {
+    if (category !== "nss_alpha_desk") {
+      setDualBookLive(null);
+      return;
+    }
+    let alive = true;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/workspace/dualbook", { cache: "no-store" });
+        if (!res.ok) return;
+        const d = await res.json();
+        if (alive) setDualBookLive(d);
+      } catch {
+        // ignore
+      }
+    };
+    poll();
+    const timer = setInterval(poll, 10000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [category]);
 
   // 워크스페이스 카테고리 변경 시 실행 중단·초기화 및 첫 에이전트 선택
   useEffect(() => {
@@ -200,13 +231,8 @@ export const WorkspaceContainer = ({
     };
   }, [isDragging, layoutMode]);
 
-  // 기본 빌트인 4개 룸
-  const builtinCategories: Array<{ id: WorkspaceCategory; title: string; icon: string; shortName: string }> = [
-    { id: "clinic", title: "한의원", icon: "🏥", shortName: "Clinic" },
-    { id: "trading", title: "트레이딩룸", icon: "📈", shortName: "Trading" },
-    { id: "music_studio", title: "음악작업실", icon: "🎵", shortName: "Music" },
-    { id: "video_studio", title: "영상작업실", icon: "🎬", shortName: "Video" },
-  ];
+  // 기본 목업 룸 제거 — 실전 등록 워크룸(customWorkspaces)만 표시
+  const builtinCategories: Array<{ id: WorkspaceCategory; title: string; icon: string; shortName: string }> = [];
 
   // 새 워크스페이스 생성 완료 핸들러
   const handleWorkspaceCreated = (newConfig: WorkspaceConfig) => {
@@ -442,140 +468,116 @@ export const WorkspaceContainer = ({
       {/* 1. 상단 서브 네비게이션: 워크스페이스 카테고리 탭 바 (시안 2_ZENA 워크룸 1:1) */}
       <div className="h-[52px] bg-[#141420] border-b border-white/10 px-[16px] flex items-center justify-between shrink-0 z-10 gap-3">
         {/* 좌측: 워크스페이스 룸 칩들 (기본 4종 + 커스텀) & +새작업실 버튼 */}
-        <div className="flex items-center gap-[8px] overflow-x-auto no-scrollbar py-1">
-          {/* 빌트인 4대 룸 */}
-          {builtinCategories.map((cat) => {
-            const isActive = category === cat.id;
-            return (
-              <button
-                key={cat.id}
-                onClick={() => onChangeCategory(cat.id)}
-                className={`h-[34px] px-[14px] rounded-[10px] flex items-center gap-[6px] text-[12px] font-bold transition-all shrink-0 border ${
-                  isActive
-                    ? "bg-white/10 shadow-md"
-                    : "bg-[#1a1a26] text-white/60 hover:text-white border-[#2b2b3b]"
-                }`}
-                style={
-                  isActive
-                    ? {
-                        borderColor: "var(--zena-pink, #ff5c8a)",
-                        color: "var(--zena-pink-sub, #ffa3c0)",
-                        boxShadow: "0 0 12px var(--zena-pink-glow, rgba(255,92,138,0.25))",
-                      }
-                    : undefined
-                }
-              >
-                <span className="text-[13px]">{cat.icon}</span>
-                <span>{cat.title}</span>
-                {isActive && (
-                  <span
-                    className="w-[5px] h-[5px] rounded-full animate-pulse ml-[2px]"
-                    style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
-                  />
-                )}
-              </button>
-            );
-          })}
-
-          {/* 사용자가 동적으로 생성한 커스텀 룸 목록 */}
-          {customWorkspaces.map((cws) => {
-            const isActive = category === cws.workspace_id;
-            return (
-              <div
-                key={cws.workspace_id}
-                onClick={() => onChangeCategory(cws.workspace_id)}
-                className={`h-[34px] pl-[12px] pr-[8px] rounded-[10px] flex items-center gap-[6px] text-[12px] font-bold cursor-pointer transition-all border shrink-0 ${
-                  isActive
-                    ? "bg-white/10 shadow-md"
-                    : "bg-[#1a1a26] text-white/70 hover:text-white border-[#2b2b3b]"
-                }`}
-                style={
-                  isActive
-                    ? {
-                        borderColor: "var(--zena-pink, #ff5c8a)",
-                        color: "var(--zena-pink-sub, #ffa3c0)",
-                        boxShadow: "0 0 12px var(--zena-pink-glow, rgba(255,92,138,0.25))",
-                      }
-                    : undefined
-                }
-              >
-                <span className="text-[13px]">{cws.icon || "🏢"}</span>
-                <span className="max-w-[120px] truncate">{cws.title}</span>
-                {/* 커스텀 룸 삭제 버튼 */}
-                <button
-                  type="button"
-                  onClick={(e) => handleDeleteCustomWorkspace(e, cws.workspace_id)}
-                  title="이 워크스페이스 삭제"
-                  className="w-4 h-4 rounded hover:bg-rose-500/30 text-white/40 hover:text-rose-300 flex items-center justify-center transition-colors text-[10px] ml-1"
-                >
-                  ✕
-                </button>
-              </div>
-            );
-          })}
-
-          {/* ★ + 새 작업실 빌더 오픈 버튼 */}
-          <button
-            onClick={() => setIsBuilderModalOpen(true)}
-            className="h-[34px] px-[12px] rounded-[10px] bg-white/[0.04] hover:bg-white/[0.08] text-[12px] font-bold border border-dashed border-[#3a3a52] hover:border-white/30 flex items-center gap-[6px] transition-all shrink-0 active:scale-95"
+        {/* 좌측: 워크룸 타이틀 배지 + 에이전트 빠른 전환 칩 */}
+        <div className="flex items-center gap-[10px] overflow-x-auto no-scrollbar py-1 min-w-0 flex-1">
+          <div
+            className="flex items-center gap-[8px] h-[30px] px-[12px] rounded-[9px] border shrink-0"
             style={{
-              color: "var(--zena-pink-sub, #ffa3c0)",
+              backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.12))",
+              borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.45))",
+              boxShadow: "0 0 12px var(--zena-pink-glow, rgba(16, 185, 129, 0.18))",
             }}
-            title="새 멀티에이전트 워크스페이스 생성"
           >
-            <span className="text-[13px]">✨</span>
-            <span>+ 새 작업실</span>
-          </button>
+            <span
+              className="w-[7px] h-[7px] rounded-full shrink-0"
+              style={{ backgroundColor: "var(--zena-pink, #34d399)" }}
+            />
+            <span
+              className="text-[12.5px] font-bold tracking-tight whitespace-nowrap"
+              style={{ color: "var(--zena-pink-sub, #a7f3d0)" }}
+            >
+              {effectiveConfig.title.split(" (")[0]}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-[5px] shrink-0">
+            {effectiveConfig.agents.map((ag) => {
+              const isSel = selectedAgent?.agent_id === ag.agent_id;
+              return (
+                <button
+                  key={ag.agent_id}
+                  type="button"
+                  onClick={() => setSelectedAgentId(ag.agent_id)}
+                  className={`h-[26px] px-[8px] rounded-[7px] text-[11px] font-medium flex items-center gap-[5px] border transition-all ${
+                    isSel
+                      ? "bg-sky-500/15 text-sky-200 border-sky-400/40"
+                      : "bg-white/[0.02] text-slate-400 border-white/[0.06] hover:text-slate-200 hover:bg-white/[0.06]"
+                  }`}
+                >
+                  <span className="w-[5px] h-[5px] rounded-full" style={{ backgroundColor: ag.color || "#38bdf8" }} />
+                  <span>{ag.name}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* 우측: 시안 2_ZENA 워크룸 제어 도구 (100% 줌, 테마 배경, 인스펙터 ON) */}
-        <div className="flex items-center gap-[8px] shrink-0">
-          {/* 테마 배경 토글 */}
+        {/* 우측: 상세브리핑 · 오늘 리포트 · 인스펙터 */}
+        <div className="flex items-center gap-[6px] shrink-0">
           <button
-            onClick={() => setShowOfficeBg((prev) => !prev)}
-            className={`h-[30px] px-[10px] rounded-[8px] text-[11px] font-medium flex items-center gap-[4px] border transition-colors ${
-              showOfficeBg
-                ? "bg-white/10 text-white border-white/20"
-                : "bg-white/5 text-white/40 border-white/5 hover:text-white"
-            }`}
-            title="에이전트 활동 배경 레이어 On/Off"
+            type="button"
+            onClick={() => setShowBriefing((b) => !b)}
+            className="h-[30px] px-[10px] rounded-[8px] text-[11px] font-semibold border transition-all"
+            style={
+              showBriefing
+                ? {
+                    backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.14))",
+                    borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.45))",
+                    color: "var(--zena-pink-sub, #a7f3d0)",
+                  }
+                : {
+                    backgroundColor: "rgba(255, 255, 255, 0.03)",
+                    borderColor: "rgba(255, 255, 255, 0.08)",
+                    color: "#94a3b8",
+                  }
+            }
           >
-            <span>🖼️ 배경 {showOfficeBg ? "ON" : "OFF"}</span>
+            상세브리핑
           </button>
 
-          {/* 줌 배율 표시 */}
-          <span className="h-[30px] px-[10px] rounded-[8px] bg-white/5 border border-white/10 text-[11px] font-mono text-white/70 flex items-center justify-center">
-            100%
-          </span>
+          {dualBookLive?.report?.url && (
+            <button
+              type="button"
+              onClick={() => setShowInlineReport((v) => !v)}
+              className="h-[30px] px-[10px] rounded-[8px] text-[11px] font-semibold border transition-all"
+              style={
+                showInlineReport
+                  ? {
+                      backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.14))",
+                      borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.45))",
+                      color: "var(--zena-pink-sub, #a7f3d0)",
+                    }
+                  : {
+                      backgroundColor: "rgba(255, 255, 255, 0.03)",
+                      borderColor: "rgba(255, 255, 255, 0.08)",
+                      color: "#94a3b8",
+                    }
+              }
+              title={dualBookLive.report.title}
+            >
+              {dualBookLive.report.mode === "eod" ? "결산 리포트" : "아침 리포트"}
+            </button>
+          )}
 
-          {/* 레이아웃 분할 방향 전환 */}
           <button
-            onClick={() => setLayoutMode((m) => (m === "horizontal" ? "vertical" : "horizontal"))}
-            className="h-[30px] px-[10px] rounded-[8px] bg-white/5 hover:bg-white/10 text-white/70 hover:text-white text-[11px] font-medium flex items-center gap-[4px] border border-white/10 transition-colors"
-            title={layoutMode === "horizontal" ? "상하 분할로 전환" : "좌우 분할로 전환"}
-          >
-            <span>{layoutMode === "horizontal" ? "▥ 분할" : "▤ 분할"}</span>
-          </button>
-
-          {/* 인스펙터 패널 열기/닫기 토글 */}
-          <button
-            onClick={() => setIsInspectorOpen((open) => !open)}
-            className={`h-[30px] px-[12px] rounded-[8px] text-[11px] font-bold flex items-center gap-[4px] border transition-all ${
-              isInspectorOpen
-                ? "bg-white/10 shadow-sm"
-                : "bg-white/5 text-white/50 border-white/10 hover:text-white"
-            }`}
+            type="button"
+            onClick={() => setIsInspectorOpen((o) => !o)}
+            className="h-[30px] px-[10px] rounded-[8px] text-[11px] font-semibold border transition-all"
             style={
               isInspectorOpen
                 ? {
-                    borderColor: "var(--zena-pink, #ff5c8a)",
-                    color: "var(--zena-pink-sub, #ffa3c0)",
+                    backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.14))",
+                    borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.45))",
+                    color: "var(--zena-pink-sub, #a7f3d0)",
                   }
-                : undefined
+                : {
+                    backgroundColor: "rgba(255, 255, 255, 0.03)",
+                    borderColor: "rgba(255, 255, 255, 0.08)",
+                    color: "#94a3b8",
+                  }
             }
-            title="에이전트 인스펙터 패널 열기/닫기"
           >
-            <span>인스펙터 {isInspectorOpen ? "ON" : "OFF"}</span>
+            인스펙터
           </button>
         </div>
       </div>
@@ -583,7 +585,10 @@ export const WorkspaceContainer = ({
       {/* 1.5. 에이전트 팀 실전 오케스트레이션 미션 커맨드 바 */}
       <div className="min-h-[48px] bg-[#11111b] border-b border-white/10 px-[16px] py-[8px] flex items-center justify-between gap-[10px] shrink-0 flex-wrap">
         <div className="flex items-center gap-[8px] flex-1 min-w-[260px]">
-          <span className="text-[14px] shrink-0">🎯</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-sky-400 shrink-0">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
           <input
             type="text"
             value={taskInput}
@@ -663,7 +668,7 @@ export const WorkspaceContainer = ({
                   : "Suno → 디렉터 → Flux → MiniMax-H3 ↔ Critic → FFmpeg (실제 파이프라인)"
               }
             >
-              {runner === "trading_desk" ? "🌐 실데이터 병렬종합" : "⛓️ 실제 MV 파이프라인"}
+              {runner === "trading_desk" ? "실데이터 병렬" : "MV 파이프라인"}
             </span>
           )}
 
@@ -674,38 +679,38 @@ export const WorkspaceContainer = ({
               [
                 {
                   id: "hierarchical" as MultiAgentTopology,
-                  label: "👑 계층형",
+                  label: "계층",
                   bg: "rgba(255, 92, 138, 0.22)",
                   color: "#ffa3c0",
-                  title: "총괄 리더 지시 하달 → 분과 워커 실행 → 리더 종합",
+                  title: "총괄 리더 지시 → 분과 실행 → 리더 종합",
                 },
                 {
                   id: "sequential" as MultiAgentTopology,
-                  label: "⛓️ 릴레이",
+                  label: "릴레이",
                   bg: "rgba(56, 189, 248, 0.22)",
                   color: "#7dd3fc",
-                  title: "1단계부터 순서대로 산출물을 인계하는 릴레이 파이프라인",
+                  title: "순차 인계 파이프라인",
                 },
                 {
                   id: "consensus" as MultiAgentTopology,
-                  label: "🏛️ 원탁합의",
+                  label: "합의",
                   bg: "rgba(245, 158, 11, 0.22)",
                   color: "#fcd34d",
-                  title: "1라운드 발제 → 2라운드 교차 토론 → 의장 최종 합의",
+                  title: "발제 → 교차 토론 → 최종 합의",
                 },
                 {
                   id: "generator_critic" as MultiAgentTopology,
-                  label: "🎯 생성·비평",
+                  label: "생성·비평",
                   bg: "rgba(139, 92, 246, 0.22)",
                   color: "#c4b5fd",
-                  title: "생성자 초안 ↔ 비평가 검수·반려 피드백 루프",
+                  title: "초안 ↔ 비평 검수 루프",
                 },
                 {
                   id: "fan_out_in" as MultiAgentTopology,
-                  label: "🌐 병렬종합",
+                  label: "병렬",
                   bg: "rgba(16, 185, 129, 0.22)",
                   color: "#6ee7b7",
-                  title: "디스패처 분배 → 병렬 수집(Map) → 애그리게이터 종합(Reduce)",
+                  title: "병렬 수집 → 종합",
                 },
               ]
             ).map((item) => {
@@ -735,20 +740,26 @@ export const WorkspaceContainer = ({
         {/* 우측: 자동 모델·프로필 라우팅 배지 & 실행/중지/리포트 버튼 */}
         <div className="flex items-center gap-[8px] shrink-0 flex-wrap">
           <div
-            className="hidden xl:flex items-center gap-[6px] h-[30px] px-[10px] rounded-[8px] border text-[10px] font-mono"
+            className="hidden xl:flex items-center gap-[8px] h-[30px] px-[10px] rounded-[8px] border text-[10.5px] font-mono backdrop-blur-md"
             style={{
-              backgroundColor: "rgba(255, 255, 255, 0.03)",
+              backgroundColor: "rgba(15, 23, 42, 0.55)",
               borderColor: "rgba(255, 255, 255, 0.1)",
             }}
-            title="총괄/복합 MCP는 zena, 일반 워커는 zena-fast 로컬 모델로 자동 분배됩니다"
+            title="총괄/복합 MCP와 로컬 워커 모델 라우팅"
           >
             {runner === "kpop_mv" ? (
-              <span style={{ color: "#fda4af" }}>🎬 LLM: gemini3.8 고정 · 미디어: 5090 ComfyUI</span>
+              <span className="text-rose-300">LLM: gemini3.8 · Media: 5090 ComfyUI</span>
             ) : (
               <>
-                <span style={{ color: "#c4b5fd" }}>🚀 zena: {leaderModel}</span>
-                <span className="text-white/25">|</span>
-                <span style={{ color: "#34d399" }}>⚡ zena-fast: {workerFastModel}</span>
+                <span className="inline-flex items-center gap-[5px] text-sky-300">
+                  <span className="w-[6px] h-[6px] rounded-full bg-sky-400" />
+                  5090: {leaderModel}
+                </span>
+                <span className="text-white/20">|</span>
+                <span className="inline-flex items-center gap-[5px] text-emerald-300">
+                  <span className="w-[6px] h-[6px] rounded-full bg-emerald-400" />
+                  worker: {workerFastModel}
+                </span>
               </>
             )}
           </div>
@@ -763,7 +774,7 @@ export const WorkspaceContainer = ({
               }}
               title={runError}
             >
-              ⚠️ {runError}
+              {runError}
             </span>
           )}
 
@@ -779,7 +790,7 @@ export const WorkspaceContainer = ({
               }}
               title={runArtifacts[0].title}
             >
-              <span>🎬 최종 영상</span>
+              <span>최종 영상</span>
             </button>
           )}
 
@@ -793,9 +804,9 @@ export const WorkspaceContainer = ({
                 borderColor: "rgba(167, 139, 250, 0.5)",
                 color: "#ddd6fe",
               }}
-              title="최종 팀 종합 리포트를 아티팩트 캔버스로 열기"
+              title="최종 리포트 열기"
             >
-              <span>📄 리포트 캔버스</span>
+              <span>리포트</span>
               {runDurationMs !== null && (
                 <span className="font-mono text-[10px] opacity-80">
                   ({(runDurationMs / 1000).toFixed(1)}s)
@@ -836,10 +847,218 @@ export const WorkspaceContainer = ({
         </div>
       </div>
 
-      {/* 2. 메인 컨텐츠 영역 (2단 분할 레이아웃) */}
+      {/* 1.2. 전체 프레임 인라인 리포트 뷰 (다시 버튼 누르면 워크룸으로 복귀) */}
+      {showInlineReport && dualBookLive?.report?.url && (
+        <div className="flex-1 w-full min-h-0 bg-[#080b14] overflow-hidden">
+          <iframe
+            src={dualBookLive.report.url}
+            title={dualBookLive.report.title}
+            className="w-full h-full border-0"
+          />
+        </div>
+      )}
+
+      {/* 1.5. 상단 대표 에이전트 상세 브리핑 패널 (실시간 보유·체결 내역 통합) */}
+      {!(showInlineReport && dualBookLive?.report?.url) && showBriefing && (() => {
+        const leader =
+          effectiveConfig.agents.find((a) => a.isLeader) || effectiveConfig.agents[0];
+        const activeAgents = effectiveConfig.agents.filter(
+          (a) => a.state === "WORKING" || a.state === "THINKING" || a.state === "TOOL_CALL"
+        );
+        const idleAgents = effectiveConfig.agents.filter((a) => a.state === "IDLE");
+        const errorAgents = effectiveConfig.agents.filter((a) => a.state === "ERROR");
+        const customLines: string[] = Array.isArray((effectiveConfig as any).briefingLines)
+          ? (effectiveConfig as any).briefingLines
+          : [];
+        const reportLines = finalReport
+          ? finalReport
+              .split("\n")
+              .map((l) => l.replace(/^#+\s*/, "").trim())
+              .filter(Boolean)
+              .slice(0, 4)
+          : [];
+        const lines: string[] =
+          customLines.length > 0
+            ? customLines.slice(0, 8)
+            : [
+                `[현상태] 활성 ${activeAgents.length}명 (${activeAgents.map((a) => a.name).join(", ") || "없음"}) · 대기 ${idleAgents.length}명`,
+                ...(reportLines.length > 0
+                  ? reportLines.map((l) => `[결과] ${l}`)
+                  : [
+                      `[역할] ${effectiveConfig.subtitle || effectiveConfig.description || "멀티 에이전트 워크룸"}`,
+                      `[대표] ${leader?.name || "Leader"} — ${leader?.status_message || "대기 중"}`,
+                    ]),
+                ...(runError
+                  ? [`[이슈] 실행 오류: ${runError}`]
+                  : errorAgents.length > 0
+                  ? [`[이슈] 오류 에이전트 감지: ${errorAgents.map((a) => a.name).join(", ")}`]
+                  : [`[이슈] 특이 장애 없음 · 정상 대기/가동 중`]),
+              ];
+
+        return (
+          <div
+            className="shrink-0 mx-[12px] mt-[10px] mb-[6px] rounded-[14px] border bg-slate-950/65 backdrop-blur-xl px-[16px] py-[11px]"
+            style={{
+              borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.45))",
+              boxShadow: "0 0 18px var(--zena-pink-glow, rgba(16, 185, 129, 0.16)), 0 8px 28px rgba(0, 0, 0, 0.32)",
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 pb-[7px] mb-[7px] border-b border-white/[0.07]">
+              <div className="flex items-center gap-[8px] min-w-0">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="text-sky-400 shrink-0"
+                >
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                </svg>
+                <span className="text-[12px] font-semibold text-slate-100 tracking-tight truncate">
+                  {(leader?.name || "CIO").replace(/^총괄/, "")} 브리핑
+                </span>
+              </div>
+              <div className="flex items-center gap-[8px] shrink-0 text-[10.5px] font-mono">
+                <span className="inline-flex items-center gap-[5px] px-[7px] py-[1px] rounded-md bg-emerald-500/10 border border-emerald-400/25 text-emerald-300">
+                  <span className="w-[5px] h-[5px] rounded-full bg-emerald-400" />
+                  활성 {activeAgents.length}
+                </span>
+                <span className="inline-flex items-center gap-[5px] px-[7px] py-[1px] rounded-md bg-slate-500/10 border border-white/[0.08] text-slate-400">
+                  수면 {idleAgents.length}
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-[3px] text-[11.5px] leading-[1.45] text-slate-300 font-normal">
+              {lines.slice(0, dualBookLive ? 3 : 7).map((line, idx) => {
+                const tagMatch = line.match(/^(\[[^\]]+\])\s*(.*)$/);
+                const isIssue = line.includes("[이슈]");
+                return (
+                  <div key={idx} className="flex items-start gap-[7px] truncate">
+                    {tagMatch ? (
+                      <>
+                        <span
+                          className={`font-mono text-[10.5px] font-semibold shrink-0 ${
+                            isIssue ? "text-amber-300" : "text-sky-300/90"
+                          }`}
+                        >
+                          {tagMatch[1]}
+                        </span>
+                        <span className="text-slate-200/90 truncate">{tagMatch[2]}</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-200/90 truncate">{line}</span>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* NSS 실시간 보유종목 & 장중 체결 내역 상세 */}
+              {dualBookLive && (
+                <div className="mt-[6px] pt-[6px] border-t border-white/[0.07] grid grid-cols-1 lg:grid-cols-2 gap-[8px] text-[11px] font-mono">
+                  <div className="flex flex-col gap-[3px] bg-white/[0.02] rounded-[8px] px-[10px] py-[6px] border border-white/[0.06]">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span>실시간 보유종목 ({dualBookLive.mtmTime})</span>
+                      <span>
+                        DAY{" "}
+                        <b className={dualBookLive.day.retPct >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                          {dualBookLive.day.retPct >= 0 ? "+" : ""}
+                          {dualBookLive.day.retPct.toFixed(2)}%
+                        </b>{" "}
+                        · SWING{" "}
+                        <b className={dualBookLive.swing.retPct >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                          {dualBookLive.swing.retPct >= 0 ? "+" : ""}
+                          {dualBookLive.swing.retPct.toFixed(2)}%
+                        </b>
+                      </span>
+                    </div>
+                    <div className="text-slate-200 truncate">
+                      <span className="text-sky-300 mr-1">[DAY]</span>
+                      {dualBookLive.day.positions?.length > 0
+                        ? dualBookLive.day.positions.map((p: any, idx: number) => {
+                            const r = typeof p.ret_pct === "number" ? p.ret_pct : 0;
+                            const pxInfo = p.last_px ? `${Number(p.entry_px).toLocaleString()}→${Number(p.last_px).toLocaleString()}` : Number(p.entry_px).toLocaleString();
+                            return (
+                              <span key={p.code || idx}>
+                                {idx > 0 && " · "}
+                                {p.name}{" "}
+                                <b className={r >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                                  {r >= 0 ? "+" : ""}
+                                  {r.toFixed(2)}%
+                                </b>{" "}
+                                <span className="text-slate-400">
+                                  ({Number(p.qty).toLocaleString()}주 @{pxInfo} · SL {Number(p.active_stop).toLocaleString()})
+                                </span>
+                              </span>
+                            );
+                          })
+                        : "현금 대기"}
+                    </div>
+                    <div className="text-slate-200 truncate">
+                      <span className="text-emerald-300 mr-1">[SWING]</span>
+                      {dualBookLive.swing.positions?.length > 0
+                        ? dualBookLive.swing.positions.map((p: any, idx: number) => {
+                            const r = typeof p.ret_pct === "number" ? p.ret_pct : 0;
+                            const pxInfo = p.last_px ? `${Number(p.entry_px).toLocaleString()}→${Number(p.last_px).toLocaleString()}` : Number(p.entry_px).toLocaleString();
+                            return (
+                              <span key={p.code || idx}>
+                                {idx > 0 && " · "}
+                                {p.name}{" "}
+                                <b className={r >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                                  {r >= 0 ? "+" : ""}
+                                  {r.toFixed(2)}%
+                                </b>{" "}
+                                <span className="text-slate-400">
+                                  ({Number(p.qty).toLocaleString()}주 @{pxInfo} · SL {Number(p.active_stop).toLocaleString()})
+                                </span>
+                              </span>
+                            );
+                          })
+                        : "현금 대기"}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-[3px] bg-white/[0.02] rounded-[8px] px-[10px] py-[6px] border border-white/[0.06]">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span>장중 청산·체결 내역</span>
+                      <span>총 {dualBookLive.trades?.length || 0}건</span>
+                    </div>
+                    {dualBookLive.trades?.length > 0 ? (
+                      dualBookLive.trades.slice(-2).map((tr: any, i: number) => (
+                        <div key={i} className="flex items-center justify-between gap-2 text-slate-200 truncate">
+                          <span className="truncate">
+                            [{tr.book}] {tr.name} {tr.exit_time} @{Number(tr.exit_px).toLocaleString()} ({tr.reason})
+                          </span>
+                          <span className={tr.net_pnl >= 0 ? "text-emerald-300 font-bold shrink-0" : "text-rose-300 font-bold shrink-0"}>
+                            {tr.net_pnl >= 0 ? "+" : ""}
+                            {Number(tr.net_pnl).toLocaleString()}원 ({tr.ret_pct >= 0 ? "+" : ""}
+                            {tr.ret_pct}%)
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-slate-400">진입 보유 중 · 청산 체결 대기</div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 2. 하단 워크룸 메인 컨텐츠 영역 (2단 분할 레이아웃) */}
       <div
         ref={containerRef}
-        className={`flex-1 flex overflow-hidden relative ${
+        className={`${
+          showInlineReport && dualBookLive?.report?.url ? "hidden" : "flex-1 flex"
+        } overflow-hidden relative ${
           layoutMode === "horizontal" ? "flex-row" : "flex-col"
         }`}
       >
@@ -913,6 +1132,9 @@ export const WorkspaceContainer = ({
               finalReport={finalReport}
               onOpenReport={finalReport && onOpenArtifact ? handleOpenFinalReport : undefined}
               defaultModel={leaderModel}
+              controlledTab={inspectorTab}
+              onTabChange={setInspectorTab}
+              hideTopHeader={true}
             />
           </div>
         )}
