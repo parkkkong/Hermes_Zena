@@ -53,6 +53,54 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const statePath = path.join(FORWARD_DIR, "sessions", `${dateStr}_state.json`);
   const logPath = path.join(FORWARD_DIR, "sessions", `${dateStr}_sidecar.log`);
+  const planPath = path.join(FORWARD_DIR, "plans", `${dateStr}_plan.json`);
+
+  const todayPickCodes = new Set<string>();
+  if (fs.existsSync(planPath)) {
+    try {
+      const plan = JSON.parse(fs.readFileSync(planPath, "utf-8"));
+      for (const p of plan?.picks || []) {
+        if (p?.code) todayPickCodes.add(String(p.code));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 전일 이월 스윙 종목의 전일 종가(last_mtm_px) 로드
+  const prevSwingCloses: Record<string, number> = {};
+  try {
+    const sessDir = path.join(FORWARD_DIR, "sessions");
+    if (fs.existsSync(sessDir)) {
+      const priorFiles = fs
+        .readdirSync(sessDir)
+        .filter((f) => f.endsWith("_dual_trades.json") && f.slice(0, 8) < dateStr)
+        .sort();
+      if (priorFiles.length > 0) {
+        const prevObj = JSON.parse(
+          fs.readFileSync(path.join(sessDir, priorFiles[priorFiles.length - 1]), "utf-8")
+        );
+        for (const [code, info] of Object.entries<any>(prevObj?.swing_open || {})) {
+          const px = Number(info?.last_mtm_px || info?.entry_px || 0);
+          if (px > 0) prevSwingCloses[String(code)] = px;
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const isCarriedSwing = (item: any): boolean => {
+    const ed = String(item?.entry_date || "");
+    if (ed && ed < dateStr) return true;
+    if (ed === dateStr) return false;
+    const code = String(item?.code || "");
+    if (code && todayPickCodes.size > 0 && !todayPickCodes.has(code)) return true;
+    const et = String(item?.entry_time || "");
+    const xt = String(item?.exit_time || "");
+    if (et && xt && et > xt) return true;
+    return false;
+  };
 
   let state: any = null;
   if (fs.existsSync(statePath)) {
@@ -130,7 +178,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   };
 
   const dayPos = rawDayPos.map(enrichPos);
-  const swPos = rawSwPos.map(enrichPos);
+  const swPos = rawSwPos.map((p) => ({
+    ...enrichPos(p),
+    origin: isCarriedSwing(p) ? "보유" : undefined,
+  }));
+  const enrichedSwTrades = swTrades.map((t: any) => {
+    const carried = isCarriedSwing(t);
+    let dayPnl = typeof t.day_pnl === "number" ? t.day_pnl : Number(t.net_pnl || 0);
+    let dayRet = typeof t.day_ret_pct === "number" ? t.day_ret_pct : Number(t.ret_pct || 0);
+    if (carried && typeof t.day_pnl !== "number") {
+      const prevPx = Number(t.prev_close_px || prevSwingCloses[String(t.code || "")] || 0);
+      const qty = Number(t.qty || 0);
+      const exitPx = Number(t.exit_px || 0);
+      if (prevPx > 0 && qty > 0 && exitPx > 0) {
+        const sellAmt = Math.round(exitPx * qty);
+        const sfee = Math.floor((sellAmt * 0.00015) / 10) * 10;
+        const tax = typeof t.tax === "number" ? t.tax : Math.floor(sellAmt * 0.0018);
+        dayPnl = sellAmt - sfee - tax - Math.round(prevPx * qty);
+        dayRet = Number(((dayPnl / Math.max(1, prevPx * qty)) * 100).toFixed(2));
+      }
+    }
+    return {
+      ...t,
+      origin: carried ? "보유" : undefined,
+      day_pnl: dayPnl,
+      day_ret_pct: dayRet,
+    };
+  });
 
   const hasLiveQuotes = Object.keys(livePrices).length > 0;
   if (state && typeof state.day_cash === "number" && (hasLiveQuotes || dayPos.length === 0)) {
@@ -196,7 +270,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       positions: swPos,
       tradesCount: swTrades.length,
     },
-    trades: [...dayTrades, ...swTrades],
+    trades: [...dayTrades, ...enrichedSwTrades],
     lastTrade,
     report: {
       mode: reportMode,

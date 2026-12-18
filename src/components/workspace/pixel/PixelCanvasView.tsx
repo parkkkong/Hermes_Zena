@@ -51,14 +51,14 @@ export const PixelCanvasView = ({
       equity: number;
       retPct: number;
       openNames: string[];
-      positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number }>;
+      positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number; unreal_pnl?: number; qty?: number; origin?: string }>;
       tradesCount: number;
     };
     swing: {
       equity: number;
       retPct: number;
       openNames: string[];
-      positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number }>;
+      positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number; unreal_pnl?: number; qty?: number; origin?: string }>;
       tradesCount: number;
     };
     lastTrade: string;
@@ -2505,7 +2505,8 @@ export const PixelCanvasView = ({
   };
 
   const renderBookPositions = (
-    positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number }>
+    positions?: Array<{ code: string; name: string; ret_pct?: number; last_px?: number; entry_px?: number; unreal_pnl?: number; qty?: number; origin?: string }>,
+    showOrigin = false
   ) => {
     if (!positions || positions.length === 0) {
       return <span className="text-slate-500 text-[11.5px]">현금대기</span>;
@@ -2514,16 +2515,33 @@ export const PixelCanvasView = ({
       <div className="flex flex-wrap items-center gap-x-[10px] gap-y-[2px]">
         {positions.map((p, idx) => {
           const r = typeof p.ret_pct === "number" ? p.ret_pct : 0;
-          const posColor = r >= 0 ? "text-emerald-300" : "text-rose-400";
+          const entryPx = Number(p.entry_px || 0);
+          const lastPx = Number(p.last_px || entryPx);
+          const pnl =
+            typeof p.unreal_pnl === "number"
+              ? p.unreal_pnl
+              : Math.round((lastPx - entryPx) * Number(p.qty || 0));
+          const signVal = pnl !== 0 ? pnl : r;
+          const posColor = signVal > 0 ? "text-red-400" : signVal < 0 ? "text-sky-400" : "text-slate-300";
+          const orig = showOrigin && p.origin === "보유" ? "보유" : "";
           return (
             <span key={p.code || idx} className="inline-flex items-center gap-[5px] text-[12px]">
               <span className="text-slate-200 font-semibold">{p.name}</span>
-              {p.last_px ? (
-                <span className="text-slate-400 text-[11px]">{Number(p.last_px).toLocaleString()}</span>
+              {orig ? (
+                <span className="px-[5px] py-[0.5px] rounded-full text-[9.5px] font-bold border bg-amber-500/15 border-amber-400/35 text-amber-200">
+                  {orig}
+                </span>
+              ) : null}
+              {entryPx > 0 ? (
+                <span className="text-slate-400 text-[11px]">
+                  진입 {entryPx.toLocaleString()}
+                  {lastPx > 0 ? `→${lastPx.toLocaleString()}` : ""}
+                </span>
               ) : null}
               <span className={`font-bold ${posColor}`}>
-                {r >= 0 ? "+" : ""}
-                {r.toFixed(2)}%
+                {pnl > 0 ? "+" : ""}
+                {Math.round(pnl).toLocaleString()}원 ({r > 0 ? "+" : ""}
+                {r.toFixed(2)}%)
               </span>
             </span>
           );
@@ -2614,16 +2632,22 @@ export const PixelCanvasView = ({
               </span>
               <span
                 className={`text-[15px] font-extrabold tracking-tight ${
-                  dualBook.day.retPct >= 0 ? "text-emerald-300" : "text-rose-400"
+                  dualBook.day.retPct > 0
+                    ? "text-red-400"
+                    : dualBook.day.retPct < 0
+                    ? "text-sky-400"
+                    : "text-slate-300"
                 }`}
                 style={{
                   textShadow:
-                    dualBook.day.retPct >= 0
-                      ? "0 0 10px rgba(52,211,153,0.45)"
-                      : "0 0 10px rgba(251,113,133,0.45)",
+                    dualBook.day.retPct > 0
+                      ? "0 0 10px rgba(248,113,113,0.45)"
+                      : dualBook.day.retPct < 0
+                      ? "0 0 10px rgba(56,189,248,0.45)"
+                      : "none",
                 }}
               >
-                {dualBook.day.retPct >= 0 ? "+" : ""}
+                {dualBook.day.retPct > 0 ? "+" : ""}
                 {dualBook.day.retPct.toFixed(2)}%
               </span>
             </div>
@@ -2638,20 +2662,26 @@ export const PixelCanvasView = ({
               </span>
               <span
                 className={`text-[15px] font-extrabold tracking-tight ${
-                  dualBook.swing.retPct >= 0 ? "text-emerald-300" : "text-rose-400"
+                  dualBook.swing.retPct > 0
+                    ? "text-red-400"
+                    : dualBook.swing.retPct < 0
+                    ? "text-sky-400"
+                    : "text-slate-300"
                 }`}
                 style={{
                   textShadow:
-                    dualBook.swing.retPct >= 0
-                      ? "0 0 10px rgba(52,211,153,0.45)"
-                      : "0 0 10px rgba(251,113,133,0.45)",
+                    dualBook.swing.retPct > 0
+                      ? "0 0 10px rgba(248,113,113,0.45)"
+                      : dualBook.swing.retPct < 0
+                      ? "0 0 10px rgba(56,189,248,0.45)"
+                      : "none",
                 }}
               >
-                {dualBook.swing.retPct >= 0 ? "+" : ""}
+                {dualBook.swing.retPct > 0 ? "+" : ""}
                 {dualBook.swing.retPct.toFixed(2)}%
               </span>
             </div>
-            <div className="min-w-0">{renderBookPositions(dualBook.swing.positions)}</div>
+            <div className="min-w-0">{renderBookPositions(dualBook.swing.positions, true)}</div>
           </div>
         </div>
       )}

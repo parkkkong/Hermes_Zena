@@ -936,11 +936,11 @@ export const WorkspaceContainer = ({
               </div>
             </div>
             <div className="grid grid-cols-1 gap-[3px] text-[11.5px] leading-[1.45] text-slate-300 font-normal">
-              {lines.slice(0, dualBookLive ? 3 : 7).map((line, idx) => {
+              {lines.slice(0, dualBookLive ? 5 : 7).map((line, idx) => {
                 const tagMatch = line.match(/^(\[[^\]]+\])\s*(.*)$/);
-                const isIssue = line.includes("[이슈]");
+                const isIssue = line.includes("[이슈]") || line.includes("[개장 체크");
                 return (
-                  <div key={idx} className="flex items-start gap-[7px] truncate">
+                  <div key={idx} className="flex items-start gap-[7px]">
                     {tagMatch ? (
                       <>
                         <span
@@ -950,104 +950,140 @@ export const WorkspaceContainer = ({
                         >
                           {tagMatch[1]}
                         </span>
-                        <span className="text-slate-200/90 truncate">{tagMatch[2]}</span>
+                        <span className="text-slate-200/90 break-words">{tagMatch[2]}</span>
                       </>
                     ) : (
-                      <span className="text-slate-200/90 truncate">{line}</span>
+                      <span className="text-slate-200/90 break-words">{line}</span>
                     )}
                   </div>
                 );
               })}
 
               {/* NSS 실시간 보유종목 & 장중 체결 내역 상세 */}
-              {dualBookLive && (
+              {dualBookLive && (() => {
+                const krPnlColor = (v: number) =>
+                  v > 0 ? "text-red-400" : v < 0 ? "text-sky-400" : "text-slate-300";
+                const fmtSigned = (v: number, dec = 0) =>
+                  `${v > 0 ? "+" : ""}${dec > 0 ? v.toFixed(dec) : Math.round(v).toLocaleString()}`;
+                const renderPosRow = (positions: any[], showOrigin = false) =>
+                  positions?.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-x-[10px] gap-y-[3px]">
+                      {positions.map((p: any, idx: number) => {
+                        const r = typeof p.ret_pct === "number" ? p.ret_pct : 0;
+                        const pnl =
+                          typeof p.unreal_pnl === "number"
+                            ? p.unreal_pnl
+                            : Math.round((Number(p.last_px || p.entry_px || 0) - Number(p.entry_px || 0)) * Number(p.qty || 0));
+                        const entryPx = Number(p.entry_px || 0);
+                        const lastPx = Number(p.last_px || entryPx);
+                        const orig = showOrigin && p.origin === "보유" ? "보유" : "";
+                        return (
+                          <span key={p.code || idx} className="inline-flex flex-wrap items-center gap-[4px]">
+                            <span className="text-slate-100 font-semibold">{p.name}</span>
+                            {orig && (
+                              <span className="px-[5px] py-[0.5px] rounded-full text-[9.5px] font-bold border bg-amber-500/15 border-amber-400/35 text-amber-200">
+                                {orig}
+                              </span>
+                            )}
+                            <span className="text-slate-400">
+                              진입 {entryPx.toLocaleString()}
+                              {lastPx > 0 ? `→${lastPx.toLocaleString()}` : ""}
+                            </span>
+                            <b className={krPnlColor(pnl !== 0 ? pnl : r)}>
+                              {fmtSigned(pnl)}원 ({fmtSigned(r, 2)}%)
+                            </b>
+                            <span className="text-slate-500">
+                              · {Number(p.qty || 0).toLocaleString()}주 · SL {Number(p.active_stop || 0).toLocaleString()}
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">현금 대기</span>
+                  );
+
+                const sortedTrades = [...(dualBookLive.trades || [])].sort((a: any, b: any) =>
+                  String(b.exit_time || "").localeCompare(String(a.exit_time || ""))
+                );
+
+                return (
                 <div className="mt-[6px] pt-[6px] border-t border-white/[0.07] grid grid-cols-1 lg:grid-cols-2 gap-[8px] text-[11px] font-mono">
-                  <div className="flex flex-col gap-[3px] bg-white/[0.02] rounded-[8px] px-[10px] py-[6px] border border-white/[0.06]">
+                  <div className="flex flex-col gap-[4px] bg-white/[0.02] rounded-[8px] px-[10px] py-[6px] border border-white/[0.06]">
                     <div className="flex items-center justify-between text-[10px] text-slate-400">
                       <span>실시간 보유종목 ({dualBookLive.mtmTime})</span>
                       <span>
                         DAY{" "}
-                        <b className={dualBookLive.day.retPct >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                          {dualBookLive.day.retPct >= 0 ? "+" : ""}
-                          {dualBookLive.day.retPct.toFixed(2)}%
+                        <b className={krPnlColor(dualBookLive.day.retPct)}>
+                          {fmtSigned(dualBookLive.day.retPct, 2)}%
                         </b>{" "}
                         · SWING{" "}
-                        <b className={dualBookLive.swing.retPct >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                          {dualBookLive.swing.retPct >= 0 ? "+" : ""}
-                          {dualBookLive.swing.retPct.toFixed(2)}%
+                        <b className={krPnlColor(dualBookLive.swing.retPct)}>
+                          {fmtSigned(dualBookLive.swing.retPct, 2)}%
                         </b>
                       </span>
                     </div>
-                    <div className="text-slate-200 truncate">
-                      <span className="text-sky-300 mr-1">[DAY]</span>
-                      {dualBookLive.day.positions?.length > 0
-                        ? dualBookLive.day.positions.map((p: any, idx: number) => {
-                            const r = typeof p.ret_pct === "number" ? p.ret_pct : 0;
-                            const pxInfo = p.last_px ? `${Number(p.entry_px).toLocaleString()}→${Number(p.last_px).toLocaleString()}` : Number(p.entry_px).toLocaleString();
-                            return (
-                              <span key={p.code || idx}>
-                                {idx > 0 && " · "}
-                                {p.name}{" "}
-                                <b className={r >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                                  {r >= 0 ? "+" : ""}
-                                  {r.toFixed(2)}%
-                                </b>{" "}
-                                <span className="text-slate-400">
-                                  ({Number(p.qty).toLocaleString()}주 @{pxInfo} · SL {Number(p.active_stop).toLocaleString()})
-                                </span>
-                              </span>
-                            );
-                          })
-                        : "현금 대기"}
+                    <div className="flex items-start gap-[5px] text-slate-200">
+                      <span className="text-sky-300 shrink-0">[DAY]</span>
+                      {renderPosRow(dualBookLive.day.positions, false)}
                     </div>
-                    <div className="text-slate-200 truncate">
-                      <span className="text-emerald-300 mr-1">[SWING]</span>
-                      {dualBookLive.swing.positions?.length > 0
-                        ? dualBookLive.swing.positions.map((p: any, idx: number) => {
-                            const r = typeof p.ret_pct === "number" ? p.ret_pct : 0;
-                            const pxInfo = p.last_px ? `${Number(p.entry_px).toLocaleString()}→${Number(p.last_px).toLocaleString()}` : Number(p.entry_px).toLocaleString();
-                            return (
-                              <span key={p.code || idx}>
-                                {idx > 0 && " · "}
-                                {p.name}{" "}
-                                <b className={r >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                                  {r >= 0 ? "+" : ""}
-                                  {r.toFixed(2)}%
-                                </b>{" "}
-                                <span className="text-slate-400">
-                                  ({Number(p.qty).toLocaleString()}주 @{pxInfo} · SL {Number(p.active_stop).toLocaleString()})
-                                </span>
-                              </span>
-                            );
-                          })
-                        : "현금 대기"}
+                    <div className="flex items-start gap-[5px] text-slate-200">
+                      <span className="text-emerald-300 shrink-0">[SWING]</span>
+                      {renderPosRow(dualBookLive.swing.positions, true)}
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-[3px] bg-white/[0.02] rounded-[8px] px-[10px] py-[6px] border border-white/[0.06]">
                     <div className="flex items-center justify-between text-[10px] text-slate-400">
                       <span>장중 청산·체결 내역</span>
-                      <span>총 {dualBookLive.trades?.length || 0}건</span>
+                      <span>총 {sortedTrades.length}건</span>
                     </div>
-                    {dualBookLive.trades?.length > 0 ? (
-                      dualBookLive.trades.slice(-2).map((tr: any, i: number) => (
-                        <div key={i} className="flex items-center justify-between gap-2 text-slate-200 truncate">
-                          <span className="truncate">
-                            [{tr.book}] {tr.name} {tr.exit_time} @{Number(tr.exit_px).toLocaleString()} ({tr.reason})
-                          </span>
-                          <span className={tr.net_pnl >= 0 ? "text-emerald-300 font-bold shrink-0" : "text-rose-300 font-bold shrink-0"}>
-                            {tr.net_pnl >= 0 ? "+" : ""}
-                            {Number(tr.net_pnl).toLocaleString()}원 ({tr.ret_pct >= 0 ? "+" : ""}
-                            {tr.ret_pct}%)
-                          </span>
-                        </div>
-                      ))
+                    {sortedTrades.length > 0 ? (
+                      <div className="flex flex-col gap-[3px] max-h-[92px] overflow-y-auto pr-[4px] scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent">
+                        {sortedTrades.map((tr: any, i: number) => {
+                          const isCarried = tr.book === "SWING" && tr.origin === "보유";
+                          const dispPnl = isCarried && typeof tr.day_pnl === "number" ? tr.day_pnl : Number(tr.net_pnl || 0);
+                          const dispRet = isCarried && typeof tr.day_ret_pct === "number" ? tr.day_ret_pct : Number(tr.ret_pct || 0);
+                          const rawReason = String(tr.reason || "");
+                          const reasonTxt = rawReason.includes("STOP")
+                            ? dispPnl > 0
+                              ? "트레일링"
+                              : "스탑로스"
+                            : rawReason.includes("T2")
+                            ? "프라핏타켓(T2)"
+                            : rawReason.includes("T1")
+                            ? "프라핏타켓(T1)"
+                            : rawReason.includes("EOD")
+                            ? "장마감청산"
+                            : rawReason;
+                          return (
+                            <div key={i} className="flex items-center justify-between gap-2 text-slate-200 shrink-0">
+                              <span className="truncate inline-flex items-center gap-[4px]">
+                                <span>[{tr.book}]</span>
+                                <span>{tr.name}</span>
+                                {isCarried && (
+                                  <span className="px-[5px] py-[0.5px] rounded-full text-[9.5px] font-bold border shrink-0 bg-amber-500/15 border-amber-400/35 text-amber-200">
+                                    보유
+                                  </span>
+                                )}
+                                <span>
+                                  {tr.exit_time} @{Number(tr.exit_px).toLocaleString()} ({reasonTxt})
+                                </span>
+                              </span>
+                              <span className={`${krPnlColor(dispPnl)} font-bold shrink-0`}>
+                                {fmtSigned(dispPnl)}원 ({fmtSigned(dispRet, 2)}%)
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     ) : (
                       <div className="text-slate-400">진입 보유 중 · 청산 체결 대기</div>
                     )}
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         );
