@@ -4,6 +4,7 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { cleanTtsSpeech } from "@/utils/textSanitizer";
 import path from "path";
 import fs from "fs";
+import { spawn } from "child_process";
 
 type Data = {
   audio: string;
@@ -13,6 +14,80 @@ const RVC_SERVER_URL = process.env.RVC_SERVER_URL || "http://127.0.0.1:8002";
 const RVC_ENABLED = process.env.RVC_ENABLED !== "false";
 const RVC_INDEX_RATE = Number(process.env.RVC_INDEX_RATE) || 0.7;
 const GCP_TTS_VOICE = process.env.GCP_TTS_VOICE || "ko-KR-Chirp3-HD-Aoede";
+const STRATA_SERVER_URL = (process.env.STRATA3090_URL || "http://127.0.0.1:8081").replace(/\/$/, "");
+
+let rvcStartPromise: Promise<boolean> | null = null;
+
+async function isStrataLoaded(): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    const res = await fetch(`${STRATA_SERVER_URL}/v1/status`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data?.loaded);
+  } catch {
+    return false;
+  }
+}
+
+async function isRvcHealthy(): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1000);
+    const res = await fetch(`${RVC_SERVER_URL}/health`, { signal: controller.signal });
+    clearTimeout(timer);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureRvcServerRunning(): Promise<boolean> {
+  if (await isRvcHealthy()) return true;
+  if (rvcStartPromise) return rvcStartPromise;
+
+  rvcStartPromise = (async () => {
+    try {
+      const rootDir = process.cwd();
+      const pythonExe = path.resolve(rootDir, ".venv", "Scripts", "python.exe");
+      const rvcScript = path.resolve(rootDir, "scripts", "rvc_server.py");
+      if (!fs.existsSync(pythonExe) || !fs.existsSync(rvcScript)) {
+        console.warn(`[TTS] Cannot auto-start RVC: missing ${pythonExe} or ${rvcScript}`);
+        return false;
+      }
+
+      const rvcPort = new URL(RVC_SERVER_URL).port || "8002";
+      console.log(`[TTS] Auto-starting RVC server on port ${rvcPort}...`);
+      const child = spawn(pythonExe, [rvcScript, "--port", rvcPort], {
+        cwd: rootDir,
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.unref();
+
+      const deadline = Date.now() + 12000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 400));
+        if (await isRvcHealthy()) {
+          console.log(`[TTS] RVC server ready on port ${rvcPort}.`);
+          return true;
+        }
+      }
+      console.warn(`[TTS] RVC server auto-start timed out on port ${rvcPort}.`);
+      return false;
+    } catch (e: any) {
+      console.warn("[TTS] RVC server auto-start failed:", e?.message || e);
+      return false;
+    } finally {
+      rvcStartPromise = null;
+    }
+  })();
+
+  return rvcStartPromise;
+}
 
 // Google Cloud Text-to-Speech 클라이언트 싱글톤 인스턴스
 let gcpClient: TextToSpeechClient | null = null;
@@ -132,56 +207,61 @@ export default async function handler(
       isWavFormat = false;
     }
 
-    // 2단계: 로컬 RVC 음색 변환 시도 (활성화된 경우 최대 2회 시도)
+    // 2단계: 로컬 RVC 음색 변환 시도 (Strata 3090 로드 중이면 RAM/VRAM 보호를 위해 건너뛰고, 미로드 시 필요하면 자동 기동)
     if (RVC_ENABLED) {
-      const maxRetries = 2;
-      let lastErrorMsg = "";
+      const strataActive = await isStrataLoaded();
+      if (strataActive) {
+        console.log("[TTS] Strata 3090 is loaded — skipping RVC to protect VRAM/RAM, using clean source audio.");
+      } else if (await ensureRvcServerRunning()) {
+        const maxRetries = 2;
+        let lastErrorMsg = "";
 
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 12000); // 12초 타임아웃
+        for (let attempt = 1; attempt <= maxRetries; attempt++) {
+          try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 25000); // 콜드스타트 lazy-load 고려 25초 타임아웃
 
-          const contentType = isWavFormat ? "audio/wav" : "audio/mpeg";
-          const rvcRes = await fetch(
-            `${RVC_SERVER_URL}/convert?pitch=${pitchVal}&index_rate=${RVC_INDEX_RATE}`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": contentType,
-              },
-              body: sourceAudioBuffer,
-              signal: controller.signal,
-            }
-          );
-          clearTimeout(timeoutId);
-
-          if (rvcRes.ok) {
-            const rvcArrayBuffer = await rvcRes.arrayBuffer();
-            const rvcBuffer = Buffer.from(rvcArrayBuffer);
-            const base64Audio = rvcBuffer.toString("base64");
-            const dataUrl = `data:audio/wav;base64,${base64Audio}`;
-            console.log(
-              `[TTS] RVC conversion successful (${sourceAudioBuffer.length}B -> ${rvcBuffer.length}B, pitch: ${pitchVal}${attempt > 1 ? `, retry: ${attempt}` : ""})`
+            const contentType = isWavFormat ? "audio/wav" : "audio/mpeg";
+            const rvcRes = await fetch(
+              `${RVC_SERVER_URL}/convert?pitch=${pitchVal}&index_rate=${RVC_INDEX_RATE}`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": contentType,
+                },
+                body: sourceAudioBuffer,
+                signal: controller.signal,
+              }
             );
-            res.status(200).json({ audio: dataUrl });
-            return;
-          } else {
-            lastErrorMsg = `status ${rvcRes.status}`;
-            console.warn(`[TTS] RVC server returned status ${rvcRes.status} (attempt ${attempt}/${maxRetries})`);
+            clearTimeout(timeoutId);
+
+            if (rvcRes.ok) {
+              const rvcArrayBuffer = await rvcRes.arrayBuffer();
+              const rvcBuffer = Buffer.from(rvcArrayBuffer);
+              const base64Audio = rvcBuffer.toString("base64");
+              const dataUrl = `data:audio/wav;base64,${base64Audio}`;
+              console.log(
+                `[TTS] RVC conversion successful (${sourceAudioBuffer.length}B -> ${rvcBuffer.length}B, pitch: ${pitchVal}${attempt > 1 ? `, retry: ${attempt}` : ""})`
+              );
+              res.status(200).json({ audio: dataUrl });
+              return;
+            } else {
+              lastErrorMsg = `status ${rvcRes.status}`;
+              console.warn(`[TTS] RVC server returned status ${rvcRes.status} (attempt ${attempt}/${maxRetries})`);
+            }
+          } catch (rvcErr: any) {
+            lastErrorMsg = rvcErr.message || String(rvcErr);
+            console.warn(`[TTS] RVC attempt ${attempt}/${maxRetries} failed: ${lastErrorMsg}`);
           }
-        } catch (rvcErr: any) {
-          lastErrorMsg = rvcErr.message || String(rvcErr);
-          console.warn(`[TTS] RVC attempt ${attempt}/${maxRetries} failed: ${lastErrorMsg}`);
+
+          // 1차 실패 시 서버 초기화 대기를 위해 700ms 딜레이 후 2회차 재시도
+          if (attempt < maxRetries) {
+            await new Promise((resolve) => setTimeout(resolve, 700));
+          }
         }
 
-        // 1차 실패 시 서버 초기화 대기를 위해 700ms 딜레이 후 2회차 재시도
-        if (attempt < maxRetries) {
-          await new Promise((resolve) => setTimeout(resolve, 700));
-        }
+        console.warn(`[TTS] RVC unavailable after ${maxRetries} attempts (${lastErrorMsg}), falling back to clean source audio`);
       }
-
-      console.warn(`[TTS] RVC unavailable after ${maxRetries} attempts (${lastErrorMsg}), falling back to clean source audio`);
     }
 
     // 3단계: RVC 미적용 또는 실패 시 고음질 소스 오디오(Google Chirp3 또는 Edge-TTS) 직접 반환

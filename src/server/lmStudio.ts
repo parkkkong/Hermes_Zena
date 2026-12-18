@@ -562,36 +562,83 @@ async function evacuate3090ForLmStudio(): Promise<void> {
   }
 }
 
-// LM Studio 모델 로드 (CLI 우선, REST API 폴백)
+const lmGlobal = globalThis as typeof globalThis & {
+  __zenaLmInFlightLoads?: Map<string, Promise<{ success: boolean; message: string }>>;
+};
+const inFlightLmLoads = (lmGlobal.__zenaLmInFlightLoads ??= new Map());
+
+async function isModelKeyAlreadyLoaded(modelKey: string): Promise<boolean> {
+  const loadedList = await getLoadedLmStudioModels();
+  const lowerKey = modelKey.toLowerCase();
+  return loadedList.some((lm) => {
+    const lmId = lm.id.toLowerCase();
+    return lmId === lowerKey || lmId.includes(lowerKey) || lowerKey.includes(lmId);
+  });
+}
+
+// LM Studio 모델 로드 (single-flight 락 + REST API 우선, 폴백 전 재확인으로 중복 인스턴스 로드 방지)
 export async function loadLmStudioModel(modelKey: string): Promise<{ success: boolean; message: string }> {
-  await evacuate3090ForLmStudio();
-  console.log(`[LM Studio] 모델 로드 시도: ${modelKey}`);
-
-  // 1. CLI lms load 시도
-  try {
-    const { stdout, stderr } = await execAsync(`lms load "${modelKey}" -y`, {
-      timeout: 30000, // 모델 로드는 수 초 걸릴 수 있음
-    });
-    console.log(`[LM Studio CLI load output]:`, stdout || stderr);
-    return { success: true, message: `lms load 성공: ${modelKey}` };
-  } catch (cliErr: any) {
-    console.warn(`[LM Studio CLI load 실패, REST API 시도]:`, cliErr.message);
+  const normKey = modelKey.trim().toLowerCase();
+  const existing = inFlightLmLoads.get(normKey);
+  if (existing) {
+    console.log(`[LM Studio] 이미 진행 중인 로드 대기(중복 방지): ${modelKey}`);
+    return existing;
   }
 
-  // 2. REST API 폴백
-  try {
-    const res = await fetch("http://127.0.0.1:1234/api/v1/models/load", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modelKey }),
-      signal: AbortSignal.timeout(30000),
-    });
-    if (res.ok) {
-      return { success: true, message: `REST API load 성공: ${modelKey}` };
+  const promise = (async (): Promise<{ success: boolean; message: string }> => {
+    if (await isModelKeyAlreadyLoaded(modelKey)) {
+      return { success: true, message: `이미 로드됨: ${modelKey}` };
     }
-    const errBody = await res.text();
-    return { success: false, message: `REST API load 실패 (${res.status}): ${errBody}` };
-  } catch (restErr: any) {
-    return { success: false, message: `LM Studio 로드 실패: ${restErr.message}` };
-  }
+
+    await evacuate3090ForLmStudio();
+    console.log(`[LM Studio] 모델 로드 시도: ${modelKey}`);
+
+    // 1. REST API 우선 (60초 타임아웃)
+    let restErrMsg = "";
+    try {
+      const res = await fetch("http://127.0.0.1:1234/api/v1/models/load", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: modelKey }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (res.ok) {
+        return { success: true, message: `REST API load 성공: ${modelKey}` };
+      }
+      const errBody = await res.text();
+      restErrMsg = `REST API load 실패 (${res.status}): ${errBody}`;
+      console.warn(`[LM Studio] ${restErrMsg}`);
+    } catch (restErr: any) {
+      restErrMsg = restErr.message || String(restErr);
+      console.warn(`[LM Studio REST API load 실패]:`, restErrMsg);
+    }
+
+    // 폴백 전 이미 로드 완료됐는지 반드시 재확인 (중복 인스턴스 방지)
+    if (await isModelKeyAlreadyLoaded(modelKey)) {
+      console.log(`[LM Studio] REST 오류 후 재확인 결과 이미 로드 완료: ${modelKey}`);
+      return { success: true, message: `이미 로드 완료 확인: ${modelKey}` };
+    }
+
+    // 2. CLI lms load 폴백 (60초 타임아웃)
+    try {
+      const { stdout, stderr } = await execAsync(`lms load "${modelKey}" -y`, {
+        timeout: 60000,
+      });
+      console.log(`[LM Studio CLI load output]:`, stdout || stderr);
+      return { success: true, message: `lms load 성공: ${modelKey}` };
+    } catch (cliErr: any) {
+      if (await isModelKeyAlreadyLoaded(modelKey)) {
+        return { success: true, message: `CLI 오류 후 재확인 결과 로드 완료: ${modelKey}` };
+      }
+      return {
+        success: false,
+        message: `LM Studio 로드 실패 (REST: ${restErrMsg} / CLI: ${cliErr.message})`,
+      };
+    }
+  })().finally(() => {
+    inFlightLmLoads.delete(normKey);
+  });
+
+  inFlightLmLoads.set(normKey, promise);
+  return promise;
 }
