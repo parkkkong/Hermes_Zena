@@ -112,7 +112,7 @@ export const WorkspaceContainer = ({
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<"workflow" | "tools" | "logs">("workflow");
   const [showBriefing, setShowBriefing] = useState<boolean>(true);
-  const [showInlineReport, setShowInlineReport] = useState<boolean>(false);
+  const [inlineReportTab, setInlineReportTab] = useState<"none" | "equity" | "futures">("none");
   const [dualBookLive, setDualBookLive] = useState<any>(null);
 
   useEffect(() => {
@@ -538,10 +538,10 @@ export const WorkspaceContainer = ({
           {dualBookLive?.report?.url && (
             <button
               type="button"
-              onClick={() => setShowInlineReport((v) => !v)}
+              onClick={() => setInlineReportTab((v) => (v === "equity" ? "none" : "equity"))}
               className="h-[30px] px-[10px] rounded-[8px] text-[11px] font-semibold border transition-all"
               style={
-                showInlineReport
+                inlineReportTab === "equity"
                   ? {
                       backgroundColor: "var(--zena-pink-bg, rgba(16, 185, 129, 0.14))",
                       borderColor: "var(--zena-pink-border, rgba(52, 211, 153, 0.45))",
@@ -556,6 +556,30 @@ export const WorkspaceContainer = ({
               title={dualBookLive.report.title}
             >
               {dualBookLive.report.mode === "eod" ? "결산 리포트" : "아침 리포트"}
+            </button>
+          )}
+
+          {dualBookLive?.futures?.report?.url && (
+            <button
+              type="button"
+              onClick={() => setInlineReportTab((v) => (v === "futures" ? "none" : "futures"))}
+              className="h-[30px] px-[10px] rounded-[8px] text-[11px] font-semibold border transition-all"
+              style={
+                inlineReportTab === "futures"
+                  ? {
+                      backgroundColor: "rgba(167, 139, 250, 0.18)",
+                      borderColor: "rgba(167, 139, 250, 0.5)",
+                      color: "#ddd6fe",
+                    }
+                  : {
+                      backgroundColor: "rgba(255, 255, 255, 0.03)",
+                      borderColor: "rgba(255, 255, 255, 0.08)",
+                      color: "#94a3b8",
+                    }
+              }
+              title={dualBookLive.futures.report.title}
+            >
+              {dualBookLive.futures.report.mode === "eod" ? "선물 결산" : "선물 장전"}
             </button>
           )}
 
@@ -848,18 +872,22 @@ export const WorkspaceContainer = ({
       </div>
 
       {/* 1.2. 전체 프레임 인라인 리포트 뷰 (다시 버튼 누르면 워크룸으로 복귀) */}
-      {showInlineReport && dualBookLive?.report?.url && (
-        <div className="flex-1 w-full min-h-0 bg-[#080b14] overflow-hidden">
-          <iframe
-            src={dualBookLive.report.url}
-            title={dualBookLive.report.title}
-            className="w-full h-full border-0"
-          />
-        </div>
-      )}
+      {inlineReportTab !== "none" && (() => {
+        const activeRep = inlineReportTab === "futures" ? dualBookLive?.futures?.report : dualBookLive?.report;
+        if (!activeRep?.url) return null;
+        return (
+          <div className="flex-1 w-full min-h-0 bg-[#080b14] overflow-hidden">
+            <iframe
+              src={activeRep.url}
+              title={activeRep.title}
+              className="w-full h-full border-0"
+            />
+          </div>
+        );
+      })()}
 
       {/* 1.5. 상단 대표 에이전트 상세 브리핑 패널 (실시간 보유·체결 내역 통합) */}
-      {!(showInlineReport && dualBookLive?.report?.url) && showBriefing && (() => {
+      {inlineReportTab === "none" && showBriefing && (() => {
         const leader =
           effectiveConfig.agents.find((a) => a.isLeader) || effectiveConfig.agents[0];
         const activeAgents = effectiveConfig.agents.filter(
@@ -1003,9 +1031,20 @@ export const WorkspaceContainer = ({
                     <span className="text-slate-400">현금 대기</span>
                   );
 
-                const sortedTrades = [...(dualBookLive.trades || [])].sort((a: any, b: any) =>
-                  String(b.exit_time || "").localeCompare(String(a.exit_time || ""))
-                );
+                const timelineEvents = Array.isArray(dualBookLive.events)
+                  ? [...dualBookLive.events]
+                  : [...(dualBookLive.trades || [])]
+                      .map((t: any) => ({
+                        ...t,
+                        event_type: "EXIT",
+                        exec_time: t.exit_time || "",
+                        exec_px: t.exit_px,
+                      }))
+                      .sort((a: any, b: any) =>
+                        String(a.exec_time || "").localeCompare(String(b.exec_time || ""))
+                      );
+                const entryCount = timelineEvents.filter((e: any) => e.event_type === "ENTRY").length;
+                const exitCount = timelineEvents.filter((e: any) => e.event_type !== "ENTRY").length;
 
                 return (
                 <div className="mt-[6px] pt-[6px] border-t border-white/[0.07] grid grid-cols-1 lg:grid-cols-2 gap-[8px] text-[11px] font-mono">
@@ -1021,6 +1060,14 @@ export const WorkspaceContainer = ({
                         <b className={krPnlColor(dualBookLive.swing.retPct)}>
                           {fmtSigned(dualBookLive.swing.retPct, 2)}%
                         </b>
+                        {dualBookLive.futures && (
+                          <>
+                            {" "}· 선물{" "}
+                            <b className={krPnlColor(dualBookLive.futures.retPct)}>
+                              {fmtSigned(dualBookLive.futures.retPct, 2)}%
+                            </b>
+                          </>
+                        )}
                       </span>
                     </div>
                     <div className="flex items-start gap-[5px] text-slate-200">
@@ -1031,43 +1078,124 @@ export const WorkspaceContainer = ({
                       <span className="text-emerald-300 shrink-0">[SWING]</span>
                       {renderPosRow(dualBookLive.swing.positions, true)}
                     </div>
+                    {dualBookLive.futures && (
+                      <div className="flex items-start gap-[5px] text-slate-200">
+                        <span className="text-violet-300 shrink-0">[선물]</span>
+                        {dualBookLive.futures.position ? (() => {
+                          const fp = dualBookLive.futures.position;
+                          const fPnl = Number(fp.unreal_pnl || 0);
+                          const fRet = Number(fp.ret_pct || 0);
+                          return (
+                            <span className="inline-flex flex-wrap items-center gap-[4px]">
+                              <span className="text-slate-100 font-semibold">{fp.name || dualBookLive.futures.strategyLabel}</span>
+                              <span className={`px-[5px] py-[0.5px] rounded-full text-[9.5px] font-bold border ${fp.side === 1 ? "bg-red-500/15 border-red-400/35 text-red-200" : "bg-sky-500/15 border-sky-400/35 text-sky-200"}`}>
+                                {fp.side_label || (fp.side === 1 ? "LONG" : "SHORT")}
+                              </span>
+                              <span className="text-slate-400">
+                                진입 {Number(fp.entry_price || 0).toFixed(2)}→{Number(fp.last_px || fp.entry_price || 0).toFixed(2)}
+                              </span>
+                              <b className={krPnlColor(fPnl !== 0 ? fPnl : fRet)}>
+                                {fmtSigned(fPnl)}원 ({fmtSigned(fRet, 2)}%)
+                              </b>
+                              <span className="text-slate-500">
+                                · {fp.qty || 1}계약 · SL {Number(fp.eff_sl || fp.sl_price || 0).toFixed(2)}
+                              </span>
+                            </span>
+                          );
+                        })() : (
+                          <span className="text-slate-400">
+                            {dualBookLive.futures.strategyLabel} · 관망 대기
+                            {dualBookLive.futures.indicator?.kc_up
+                              ? ` (현재 ${Number(dualBookLive.futures.lastPrice || dualBookLive.futures.indicator.close || 0).toFixed(2)} · KC ${Number(dualBookLive.futures.indicator.kc_lo).toFixed(1)}~${Number(dualBookLive.futures.indicator.kc_up).toFixed(1)})`
+                              : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col gap-[3px] bg-white/[0.02] rounded-[8px] px-[10px] py-[6px] border border-white/[0.06]">
                     <div className="flex items-center justify-between text-[10px] text-slate-400">
-                      <span>장중 청산·체결 내역</span>
-                      <span>총 {sortedTrades.length}건</span>
+                      <span>장중 진입·청산 내역 (시간순)</span>
+                      <span>진입 {entryCount} · 청산 {exitCount}건</span>
                     </div>
-                    {sortedTrades.length > 0 ? (
-                      <div className="flex flex-col gap-[3px] max-h-[92px] overflow-y-auto pr-[4px] scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent">
-                        {sortedTrades.map((tr: any, i: number) => {
-                          const isCarried = tr.book === "SWING" && tr.origin === "보유";
-                          const dispPnl = isCarried && typeof tr.day_pnl === "number" ? tr.day_pnl : Number(tr.net_pnl || 0);
-                          const dispRet = isCarried && typeof tr.day_ret_pct === "number" ? tr.day_ret_pct : Number(tr.ret_pct || 0);
-                          const rawReason = String(tr.reason || "");
-                          const reasonTxt = rawReason.includes("STOP")
-                            ? dispPnl > 0
-                              ? "트레일링"
-                              : "스탑로스"
-                            : rawReason.includes("T2")
-                            ? "프라핏타켓(T2)"
-                            : rawReason.includes("T1")
-                            ? "프라핏타켓(T1)"
-                            : rawReason.includes("EOD")
-                            ? "장마감청산"
-                            : rawReason;
+                    {timelineEvents.length > 0 ? (
+                      <div className="flex flex-col gap-[3px] max-h-[108px] overflow-y-auto pr-[4px] scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent">
+                        {timelineEvents.map((ev: any, i: number) => {
+                          const isEntry = ev.event_type === "ENTRY";
+                          const isCarried = ev.book === "SWING" && ev.origin === "보유";
+                          const execTime = String(ev.exec_time || (isEntry ? ev.entry_time : ev.exit_time) || "");
+                          const execPx = Number(ev.exec_px ?? (isEntry ? ev.entry_px : ev.exit_px) ?? 0);
+                          const qty = Number(ev.qty || 0);
+                          const unit = ev.book === "선물" ? "계약" : "주";
+
+                          if (isEntry) {
+                            const entryAmt = Number(ev.amount || Math.round(execPx * qty));
+                            return (
+                              <div key={i} className="flex items-center justify-between gap-2 text-slate-200 shrink-0">
+                                <span className="truncate inline-flex items-center gap-[4px]">
+                                  <span className="text-slate-400">{execTime}</span>
+                                  <span className={ev.book === "DAY" ? "text-sky-300" : ev.book === "SWING" ? "text-emerald-300" : "text-violet-300"}>
+                                    [{ev.book}]
+                                  </span>
+                                  <span className="font-semibold text-slate-100">{ev.name}</span>
+                                  <span className="px-[5px] py-[0.5px] rounded-full text-[9.5px] font-bold border shrink-0 bg-cyan-500/15 border-cyan-400/35 text-cyan-200">
+                                    진입
+                                  </span>
+                                  <span className="text-slate-300">
+                                    @{execPx.toLocaleString()} · {qty.toLocaleString()}{unit}
+                                  </span>
+                                </span>
+                                <span className="text-cyan-300 font-semibold shrink-0">
+                                  {entryAmt > 0 ? `${entryAmt.toLocaleString()}원` : "진입 체결"}
+                                </span>
+                              </div>
+                            );
+                          }
+
+                          const dispPnl = isCarried && typeof ev.day_pnl === "number" ? ev.day_pnl : Number(ev.net_pnl || 0);
+                          const dispRet = isCarried && typeof ev.day_ret_pct === "number" ? ev.day_ret_pct : Number(ev.ret_pct || 0);
+                          const rawReason = String(ev.reason || "");
+                          let reasonTxt = rawReason;
+                          let reasonTone = "bg-slate-500/15 border-slate-400/35 text-slate-200";
+                          if (rawReason.includes("T1")) {
+                            reasonTxt = "T1 절반익절";
+                            reasonTone = "bg-rose-500/15 border-rose-400/35 text-rose-200";
+                          } else if (rawReason.includes("T2")) {
+                            reasonTxt = "T2 목표익절";
+                            reasonTone = "bg-rose-500/20 border-rose-400/45 text-rose-200";
+                          } else if (rawReason.includes("STOP")) {
+                            if (dispPnl > 0) {
+                              reasonTxt = "트레일링 스탑";
+                              reasonTone = "bg-emerald-500/15 border-emerald-400/35 text-emerald-200";
+                            } else {
+                              reasonTxt = "스탑로스";
+                              reasonTone = "bg-sky-500/15 border-sky-400/35 text-sky-200";
+                            }
+                          } else if (rawReason.includes("EOD")) {
+                            reasonTxt = "장마감청산";
+                          } else if (rawReason.includes("EXPIRY")) {
+                            reasonTxt = "5일만기청산";
+                          }
+
                           return (
                             <div key={i} className="flex items-center justify-between gap-2 text-slate-200 shrink-0">
                               <span className="truncate inline-flex items-center gap-[4px]">
-                                <span>[{tr.book}]</span>
-                                <span>{tr.name}</span>
+                                <span className="text-slate-400">{execTime}</span>
+                                <span className={ev.book === "DAY" ? "text-sky-300" : ev.book === "SWING" ? "text-emerald-300" : "text-violet-300"}>
+                                  [{ev.book}]
+                                </span>
+                                <span className="font-semibold text-slate-100">{ev.name}</span>
                                 {isCarried && (
                                   <span className="px-[5px] py-[0.5px] rounded-full text-[9.5px] font-bold border shrink-0 bg-amber-500/15 border-amber-400/35 text-amber-200">
                                     보유
                                   </span>
                                 )}
-                                <span>
-                                  {tr.exit_time} @{Number(tr.exit_px).toLocaleString()} ({reasonTxt})
+                                <span className={`px-[5px] py-[0.5px] rounded-full text-[9.5px] font-bold border shrink-0 ${reasonTone}`}>
+                                  {reasonTxt}
+                                </span>
+                                <span className="text-slate-300">
+                                  @{execPx.toLocaleString()} · {qty.toLocaleString()}{unit}
                                 </span>
                               </span>
                               <span className={`${krPnlColor(dispPnl)} font-bold shrink-0`}>
@@ -1078,7 +1206,7 @@ export const WorkspaceContainer = ({
                         })}
                       </div>
                     ) : (
-                      <div className="text-slate-400">진입 보유 중 · 청산 체결 대기</div>
+                      <div className="text-slate-400">진입·청산 체결 대기</div>
                     )}
                   </div>
                 </div>
@@ -1093,7 +1221,7 @@ export const WorkspaceContainer = ({
       <div
         ref={containerRef}
         className={`${
-          showInlineReport && dualBookLive?.report?.url ? "hidden" : "flex-1 flex"
+          inlineReportTab !== "none" ? "hidden" : "flex-1 flex"
         } overflow-hidden relative ${
           layoutMode === "horizontal" ? "flex-row" : "flex-col"
         }`}

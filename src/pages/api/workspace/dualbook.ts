@@ -6,6 +6,9 @@ const FORWARD_DIR = "d:\\GitHub\\TradingDataServer\\data\\forward_live";
 const INV_EQUITY_DIR = process.env.INVESTMENT_ARCHIVE_DIR
   ? path.join(process.env.INVESTMENT_ARCHIVE_DIR, "equity")
   : "Z:\\Investment\\equity";
+const INV_FUTURES_DIR = process.env.INVESTMENT_ARCHIVE_DIR
+  ? path.join(process.env.INVESTMENT_ARCHIVE_DIR, "futures")
+  : "Z:\\Investment\\futures";
 
 const QUOTE_CACHE: Record<string, { px: number; ts: number }> = {};
 
@@ -253,6 +256,160 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const reportUrl = `/api/artifacts/stream?path=${encodeURIComponent(`equity/${reportFile}`)}&src=investment&v=${mtimeVer}`;
 
+  // SQX 코스피200 M30 선물 사이드카 상태 & 리포트 (장전/장마감) 로드
+  const futStatePath = path.join(FORWARD_DIR, "sessions", `${dateStr}_futures_state.json`);
+  const futLedgerPath = path.join(FORWARD_DIR, "futures_sqx_ledger.json");
+  const futPosPath = path.join(FORWARD_DIR, "futures_sqx_position.json");
+  let futState: any = null;
+  if (fs.existsSync(futStatePath)) {
+    try {
+      futState = JSON.parse(fs.readFileSync(futStatePath, "utf-8"));
+    } catch {
+      futState = null;
+    }
+  } else if (fs.existsSync(futLedgerPath)) {
+    try {
+      const fl = JSON.parse(fs.readFileSync(futLedgerPath, "utf-8"));
+      let fp: any = null;
+      if (fs.existsSync(futPosPath)) {
+        const rawFp = JSON.parse(fs.readFileSync(futPosPath, "utf-8"));
+        if (rawFp && Object.keys(rawFp).length > 0) fp = rawFp;
+      }
+      const eq = Number(fl?.current_equity ?? 100_000_000);
+      const init = Number(fl?.initial_capital ?? 100_000_000);
+      futState = {
+        strategy_id: fl?.strategy_id || "TPL02_M30_Strategy_2.13.190",
+        strategy_label: "코스피200 M30 (2.13.190)",
+        equity: Math.round(eq),
+        ret_pct: Number((((eq / Math.max(1, init)) - 1) * 100).toFixed(2)),
+        last_price: 0,
+        position: fp,
+        trades: [],
+        indicator: null,
+      };
+    } catch {
+      futState = null;
+    }
+  }
+
+  const LOCAL_FUTURES_DIR = "d:\\GitHub\\TradingDataServer\\reports\\futures";
+  const pickExistingFutures = (fname: string): string | null => {
+    const pZ = path.join(INV_FUTURES_DIR, fname);
+    if (fs.existsSync(pZ)) return pZ;
+    const pL = path.join(LOCAL_FUTURES_DIR, fname);
+    if (fs.existsSync(pL)) return pL;
+    return null;
+  };
+  const futEodFile = `${dateStr}_SQX_KP200_Futures_EOD_Infographic.html`;
+  const futPreFile = `${dateStr}_SQX_KP200_Futures_PreMarket_Infographic.html`;
+  const futEodPath = pickExistingFutures(futEodFile);
+  const futPrePath = pickExistingFutures(futPreFile);
+  let futReport: { mode: "eod" | "premarket"; title: string; url: string; filename: string } | null = null;
+  if (futEodPath || futPrePath) {
+    const isEod = Boolean(futEodPath);
+    const activeFPath = isEod ? futEodPath! : futPrePath!;
+    const activeFName = isEod ? futEodFile : futPreFile;
+    let fMtime = 0;
+    try {
+      fMtime = Math.floor(fs.statSync(activeFPath).mtimeMs);
+    } catch {
+      fMtime = 0;
+    }
+    futReport = {
+      mode: isEod ? "eod" : "premarket",
+      title: isEod ? `${dateStr} NSS 선물 장마감 보고서` : `${dateStr} NSS 선물 장전 보고서`,
+      url: `/api/artifacts/stream?path=${encodeURIComponent(`futures/${activeFName}`)}&src=investment&v=${fMtime}`,
+      filename: activeFName,
+    };
+  }
+
+  const futTrades = Array.isArray(futState?.trades) ? futState.trades : [];
+
+  // 당일 진입(ENTRY) + 청산(EXIT) 통합 타임라인 생성 (시간순 복기용)
+  const entryMap = new Map<string, any>();
+  const addEntry = (book: string, item: any, carried = false) => {
+    if (carried) return;
+    const code = String(item?.code || "");
+    const entryTime = String(item?.entry_time || "");
+    const entryPx = Number(item?.entry_px ?? item?.entry_price ?? 0);
+    const qty = Number(item?.qty || 0);
+    if (!code || !entryTime || entryPx <= 0 || qty <= 0) return;
+    const key = `${book}|${code}|${entryTime}`;
+    const prev = entryMap.get(key);
+    if (prev) {
+      prev.qty += qty;
+      prev.amount = Math.round(prev.exec_px * prev.qty);
+    } else {
+      entryMap.set(key, {
+        event_type: "ENTRY",
+        book,
+        code,
+        name: item?.name || code,
+        qty,
+        exec_time: entryTime,
+        exec_px: entryPx,
+        entry_time: entryTime,
+        entry_px: entryPx,
+        amount: Math.round(entryPx * qty),
+        reason: "ENTRY",
+      });
+    }
+  };
+
+  for (const p of rawDayPos) addEntry("DAY", p, false);
+  for (const t of dayTrades) addEntry("DAY", t, false);
+  for (const p of rawSwPos) addEntry("SWING", p, isCarriedSwing(p));
+  for (const t of enrichedSwTrades) addEntry("SWING", t, t.origin === "보유");
+  if (futState?.position?.entry_time) {
+    const fp = futState.position;
+    const fTime = String(fp.entry_time).slice(-8);
+    const key = `FUTURES|${fp.code || "KP200"}|${fTime}`;
+    entryMap.set(key, {
+      event_type: "ENTRY",
+      book: "선물",
+      code: fp.code || "KP200",
+      name: fp.name || futState?.strategy_label || "코스피200 선물",
+      qty: Number(fp.qty || 1),
+      exec_time: fTime,
+      exec_px: Number(fp.entry_price || 0),
+      entry_time: fTime,
+      entry_px: Number(fp.entry_price || 0),
+      amount: 0,
+      reason: fp.side === 1 ? "ENTRY_LONG" : "ENTRY_SHORT",
+    });
+  }
+
+  const exitEvents = [
+    ...dayTrades.map((t: any) => ({
+      ...t,
+      event_type: "EXIT",
+      exec_time: String(t.exit_time || ""),
+      exec_px: Number(t.exit_px || 0),
+    })),
+    ...enrichedSwTrades.map((t: any) => ({
+      ...t,
+      event_type: "EXIT",
+      exec_time: String(t.exit_time || ""),
+      exec_px: Number(t.exit_px || 0),
+    })),
+    ...futTrades.map((t: any) => ({
+      ...t,
+      book: t.book || "선물",
+      event_type: "EXIT",
+      exec_time: String(t.exit_time || ""),
+      exec_px: Number(t.exit_px ?? t.exit_price ?? 0),
+    })),
+  ];
+
+  const bookRank = (b: string) => (b === "DAY" ? 0 : b === "SWING" ? 1 : 2);
+  const events = [...Array.from(entryMap.values()), ...exitEvents].sort((a: any, b: any) => {
+    const tc = String(a.exec_time || "").localeCompare(String(b.exec_time || ""));
+    if (tc !== 0) return tc;
+    const ec = (a.event_type === "ENTRY" ? 0 : 1) - (b.event_type === "ENTRY" ? 0 : 1);
+    if (ec !== 0) return ec;
+    return bookRank(String(a.book || "")) - bookRank(String(b.book || ""));
+  });
+
   return res.status(200).json({
     date: dateStr,
     mtmTime: mtmTime || kst.toISOString().slice(11, 16),
@@ -270,7 +427,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       positions: swPos,
       tradesCount: swTrades.length,
     },
-    trades: [...dayTrades, ...enrichedSwTrades],
+    futures: {
+      strategyId: futState?.strategy_id || "TPL02_M30_Strategy_2.13.190",
+      strategyLabel: futState?.strategy_label || "코스피200 M30 (2.13.190)",
+      equity: Number(futState?.equity ?? 100_000_000),
+      retPct: Number(futState?.ret_pct ?? 0),
+      lastPrice: Number(futState?.last_price ?? 0),
+      position: futState?.position || null,
+      indicator: futState?.indicator || null,
+      tradesCount: futTrades.length,
+      report: futReport,
+    },
+    trades: [...dayTrades, ...enrichedSwTrades, ...futTrades],
+    events,
     lastTrade,
     report: {
       mode: reportMode,
