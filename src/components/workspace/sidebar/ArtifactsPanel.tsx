@@ -22,7 +22,7 @@ type Props = {
   onRefreshArtifacts?: () => void;
 };
 
-type CategoryFilter = "all" | "video" | "image" | "audio" | "code" | "investment";
+type CategoryFilter = "all" | "video" | "image" | "audio" | "model3d" | "code" | "investment";
 
 type NodeId = "3090" | "5090" | "investment";
 type NodeFilter = "all" | "3090" | "5090";
@@ -95,6 +95,7 @@ export const ArtifactsPanel = ({
       video: nodeArtifacts.filter((a) => a.type === "video" || a.category === "video").length,
       image: nodeArtifacts.filter((a) => a.type === "image" || a.category === "image").length,
       audio: nodeArtifacts.filter((a) => a.type === "audio" || a.category === "audio").length,
+      model3d: nodeArtifacts.filter((a) => a.type === "model3d" || a.category === "model3d").length,
       code: nodeArtifacts.filter((a) => isCodeArtifact(a)).length,
       investment: nodeArtifacts.filter((a) => isInvestmentArtifact(a)).length,
     }),
@@ -138,6 +139,7 @@ export const ArtifactsPanel = ({
     { id: "video", label: "영상", count: counts.video, icon: <IconVideo size={12} /> },
     { id: "image", label: "그림", count: counts.image, icon: <IconImage size={12} /> },
     { id: "audio", label: "음악", count: counts.audio, icon: <IconAudio size={12} /> },
+    { id: "model3d", label: "3D", count: counts.model3d, icon: <IconArtifacts size={12} /> },
     { id: "code", label: "코드", count: counts.code, icon: <IconCode size={12} /> },
     { id: "investment", label: "투자", count: counts.investment, icon: <IconTrendingUp size={12} /> },
   ];
@@ -154,7 +156,7 @@ export const ArtifactsPanel = ({
               type="button"
               onClick={handleRefresh}
               className="h-[28px] px-[9px] rounded-[8px] text-[11px] font-medium bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] border border-[var(--dsh-border-subtle)] text-[var(--dsh-text-secondary)] hover:text-[var(--dsh-text-primary)] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-              title="렌더 노드(5090 Z:\comfyui\output · 3090 D:\Artifact\3090 · Suno D:\Artifact\suno) 및 투자(Z:\Investment) 새로고침"
+              title="렌더 노드(5090 Z:\comfyui\output · 3090 D:\Artifact\3090 · Blender D:\Artifact\blender · Suno D:\Artifact\suno) 및 투자(Z:\Investment) 새로고침"
             >
               <IconRefresh size={12} className={isSpinning ? "animate-spin" : ""} />
               <span>새로고침</span>
@@ -296,6 +298,7 @@ export const ArtifactsPanel = ({
             const isVideo = art.type === "video" || art.category === "video";
             const isImage = art.type === "image" || art.category === "image";
             const isAudio = art.type === "audio" || art.category === "audio";
+            const isModel3D = art.type === "model3d" || art.category === "model3d";
             const isInvestment = isInvestmentArtifact(art);
             const artNode = nodeOf(art);
 
@@ -305,6 +308,8 @@ export const ArtifactsPanel = ({
               ? "bg-sky-500/10 text-sky-400 border-sky-500/20"
               : isAudio
               ? "bg-violet-500/10 text-violet-400 border-violet-500/20"
+              : isModel3D
+              ? "bg-amber-500/10 text-amber-300 border-amber-500/20"
               : isInvestment
               ? "bg-cyan-500/10 text-cyan-400 border-cyan-500/20"
               : "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
@@ -315,6 +320,8 @@ export const ArtifactsPanel = ({
               ? IconImage
               : isAudio
               ? IconAudio
+              : isModel3D
+              ? IconArtifacts
               : isInvestment
               ? IconTrendingUp
               : IconCode;

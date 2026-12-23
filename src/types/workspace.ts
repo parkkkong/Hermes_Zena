@@ -156,12 +156,12 @@ export type WorkspaceConfig = {
 };
 
 
-export type ArtifactCategory = "video" | "image" | "audio" | "code";
+export type ArtifactCategory = "video" | "image" | "audio" | "code" | "model3d";
 
 export type Artifact = {
   id: string;
   title: string;
-  type: "code" | "markdown" | "image" | "html" | "json" | "video" | "audio";
+  type: "code" | "markdown" | "image" | "html" | "json" | "video" | "audio" | "model3d";
   category?: ArtifactCategory;
   language?: string;
   content: string; // code/markdown은 본문 텍스트, media는 스트리밍 URL(/api/artifacts/stream?...)
@@ -293,6 +293,7 @@ export type WorkstationWorkflow = {
     | "comfy_minimax"
     | "basalt_llm"
     | "meta_pipeline"
+    | "suno_composer"
     | "docker_generic"
     | "vectordb";
   triggerCommands?: string[];

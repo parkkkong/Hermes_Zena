@@ -9,7 +9,7 @@ import path from "path";
  * 첫 번째(5090)가 기본값이라 src 파라미터 없는 기존 /api/artifacts/stream URL도 그대로 동작한다.
  */
 export type MediaSource = {
-  id: "5090" | "3090" | "suno" | "investment";
+  id: "5090" | "3090" | "suno" | "investment" | "blender";
   label: string;
   dirs: string[];
   /** 목록에서 훑을 하위 폴더. ""는 루트 자체. 생략하면 video/image/audio */
@@ -32,10 +32,16 @@ export const MEDIA_SOURCES: MediaSource[] = [
     dirs: [process.env.COMFY3090_OUTPUT_DIR || "D:\\Artifact\\3090"],
   },
   {
+    id: "blender",
+    label: "RTX 5090 · Blender",
+    dirs: [process.env.BLENDER_OUTPUT_DIR || "D:\\Artifact\\blender"],
+    subdirs: ["renders", "exports", ""],
+  },
+  {
     id: "suno",
     label: "Suno",
     dirs: [process.env.SUNO_OUTPUT_DIR || "D:\\Artifact\\suno"],
-    subdirs: [""],
+    subdirs: ["", "clinic_bgm"],
   },
   {
     id: "investment",
@@ -45,7 +51,7 @@ export const MEDIA_SOURCES: MediaSource[] = [
       "\\\\zenos-b\\archive\\Investment",
       "D:\\GitHub\\TradingDataServer\\reports",
     ],
-    subdirs: ["sqx", "economy", "equity", ""],
+    subdirs: ["sqx", "economy", "equity", "futures", ""],
   },
 ];
 
@@ -92,6 +98,7 @@ export async function resolveSourceRoot(source: MediaSource): Promise<string | n
 export function guessModelUsed(sourceId: MediaSource["id"], filename: string, type: string, subdir?: string): string {
   const n = filename.toLowerCase();
   if (sourceId === "suno") return "Suno";
+  if (sourceId === "blender") return "Blender 4.5.9 (5090 OptiX)";
   if (sourceId === "investment") {
     if (n.includes("qfn_livesidecar_dualbook")) {
       const m = filename.match(/^(\d{4})(\d{2})(\d{2})_/);
@@ -101,6 +108,15 @@ export function guessModelUsed(sourceId: MediaSource["id"], filename: string, ty
       const m = filename.match(/^(\d{4})(\d{2})(\d{2})_/);
       return m ? `NSS 아침 · ${m[1]}-${m[2]}-${m[3]}` : "NSS 아침 보고서";
     }
+    if (n.includes("sqx_kp200_futures_premarket")) {
+      const m = filename.match(/^(\d{4})(\d{2})(\d{2})_/);
+      return m ? `NSS 선물 장전 · ${m[1]}-${m[2]}-${m[3]}` : "NSS 선물 장전 보고서";
+    }
+    if (n.includes("sqx_kp200_futures_eod")) {
+      const m = filename.match(/^(\d{4})(\d{2})(\d{2})_/);
+      return m ? `NSS 선물 장마감 · ${m[1]}-${m[2]}-${m[3]}` : "NSS 선물 장마감 보고서";
+    }
+    if (subdir === "futures") return "투자 · 코스피200 선물";
     if (subdir === "sqx") return "투자 · SQX 퀀트";
     if (subdir === "economy") return "투자 · 경제/매크로";
     if (subdir === "equity") return "투자 · 상장사 리포트";

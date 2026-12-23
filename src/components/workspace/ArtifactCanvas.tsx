@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { Artifact } from "@/types/workspace";
 import { MarkdownViewer } from "./MarkdownViewer";
+
+const Model3DViewer = dynamic(
+  () => import("./Model3DViewer").then((m) => m.Model3DViewer),
+  { ssr: false }
+);
 
 type Props = {
   artifact: Artifact | null;
@@ -56,7 +62,8 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
   const isVideo = artifact.type === "video" || artifact.category === "video";
   const isAudio = artifact.type === "audio" || artifact.category === "audio";
   const isImage = artifact.type === "image" || artifact.category === "image";
-  const isMedia = isVideo || isAudio || isImage;
+  const isModel3D = artifact.type === "model3d" || artifact.category === "model3d";
+  const isMedia = isVideo || isAudio || isImage || isModel3D;
   const displayText = isStreamUrl && loadedText !== null ? loadedText : artifact.content;
 
   const handleCopy = () => {
@@ -99,7 +106,7 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
     }
   };
 
-  const typeIcon = isVideo ? "🎬" : isImage ? "🖼️" : isAudio ? "🎵" : artifact.type === "code" ? "💻" : "📄";
+  const typeIcon = isVideo ? "🎬" : isImage ? "🖼️" : isAudio ? "🎵" : isModel3D ? "🧊" : artifact.type === "code" ? "💻" : "📄";
 
   return (
     <div 
@@ -224,6 +231,10 @@ export const ArtifactCanvas = ({ artifact, onClose, width = 560, isFullWidth = f
               autoPlay
               className="w-full max-w-[360px] mt-[8px]"
             />
+          </div>
+        ) : isModel3D ? (
+          <div className="w-full h-full flex flex-col gap-[8px]">
+            <Model3DViewer key={artifact.id} url={artifact.content} title={artifact.title} />
           </div>
         ) : isImage ? (
           <div className="w-full h-full flex flex-col items-center justify-center gap-[12px]">

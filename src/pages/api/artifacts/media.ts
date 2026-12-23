@@ -4,7 +4,7 @@ import path from "path";
 import { Artifact, ArtifactCategory } from "@/types/workspace";
 import { MEDIA_SOURCES, MediaSource, guessModelUsed, resolveSourceRoot, streamUrl } from "@/server/mediaSources";
 
-const EXT_MAP: Record<string, { type: "video" | "image" | "audio" | "html" | "markdown"; category: ArtifactCategory }> = {
+const EXT_MAP: Record<string, { type: "video" | "image" | "audio" | "html" | "markdown" | "model3d"; category: ArtifactCategory }> = {
   ".mp4": { type: "video", category: "video" },
   ".webm": { type: "video", category: "video" },
   ".mov": { type: "video", category: "video" },
@@ -20,6 +20,8 @@ const EXT_MAP: Record<string, { type: "video" | "image" | "audio" | "html" | "ma
   ".html": { type: "html", category: "code" },
   ".htm": { type: "html", category: "code" },
   ".md": { type: "markdown", category: "code" },
+  ".glb": { type: "model3d", category: "model3d" },
+  ".gltf": { type: "model3d", category: "model3d" },
 };
 
 function formatBytes(bytes: number): string {
@@ -84,12 +86,16 @@ async function scanSource(source: MediaSource, rootDir: string, forceRefresh = f
             ? (mapping.type === "html" ? "NSS 장마감 보고서" : "NSS 장마감 보고서 (MD)")
             : entry.name.includes("QFN5090_Overnight_Alpha_Top3")
               ? (mapping.type === "html" ? "NSS 아침 보고서" : "NSS 아침 보고서 (MD)")
-              : entry.name,
+              : entry.name.includes("SQX_KP200_Futures_PreMarket")
+                ? (mapping.type === "html" ? "NSS 선물 장전 보고서" : "NSS 선물 장전 보고서 (MD)")
+                : entry.name.includes("SQX_KP200_Futures_EOD")
+                  ? (mapping.type === "html" ? "NSS 선물 장마감 보고서" : "NSS 선물 장마감 보고서 (MD)")
+                  : entry.name,
           type: mapping.type,
           category: mapping.category,
           language: ext.replace(".", ""),
           content:
-            mapping.type === "html" || mapping.type === "markdown"
+            mapping.type === "html" || mapping.type === "markdown" || mapping.type === "model3d"
               ? `${streamUrl(source.id, relPath)}&v=${Math.floor(stat.mtimeMs)}`
               : streamUrl(source.id, relPath),
           createdAt: stat.mtime.toISOString(),

@@ -20,6 +20,8 @@ const MIME_MAP: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".htm": "text/html; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
 };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
