@@ -59,9 +59,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const planPath = path.join(FORWARD_DIR, "plans", `${dateStr}_plan.json`);
 
   const todayPickCodes = new Set<string>();
+  let dayStartEq = 100_000_000;
+  let swStartEq = 100_000_000;
   if (fs.existsSync(planPath)) {
     try {
       const plan = JSON.parse(fs.readFileSync(planPath, "utf-8"));
+      if (Number(plan?.day_starting_equity) > 0) dayStartEq = Number(plan.day_starting_equity);
+      if (Number(plan?.swing_starting_equity) > 0) swStartEq = Number(plan.swing_starting_equity);
       for (const p of plan?.picks || []) {
         if (p?.code) todayPickCodes.add(String(p.code));
       }
@@ -133,9 +137,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           if (m) {
             mtmTime = m[1];
             dayMtm = Number(m[2].replace(/,/g, ""));
-            dayRet = Number(m[3]);
+            dayRet = Number((((dayMtm / dayStartEq) - 1) * 100).toFixed(2));
             swMtm = Number(m[4].replace(/,/g, ""));
-            swRet = Number(m[5]);
+            swRet = Number((((swMtm / swStartEq) - 1) * 100).toFixed(2));
           }
         }
         if (!lastTrade && (line.includes("BUY]") || line.includes("SELL:"))) {
@@ -213,12 +217,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (state && typeof state.day_cash === "number" && (hasLiveQuotes || dayPos.length === 0)) {
     const dayVal = dayPos.reduce((acc, p) => acc + p.last_px * Number(p.qty || 0), 0);
     dayMtm = Math.round(state.day_cash + dayVal);
-    dayRet = Number((((dayMtm / 100_000_000) - 1) * 100).toFixed(2));
+    dayRet = Number((((dayMtm / dayStartEq) - 1) * 100).toFixed(2));
   }
   if (state && typeof state.sw_cash === "number" && (hasLiveQuotes || swPos.length === 0)) {
     const swVal = swPos.reduce((acc, p) => acc + p.last_px * Number(p.qty || 0), 0);
     swMtm = Math.round(state.sw_cash + swVal);
-    swRet = Number((((swMtm / 100_000_000) - 1) * 100).toFixed(2));
+    swRet = Number((((swMtm / swStartEq) - 1) * 100).toFixed(2));
   }
   if (hasLiveQuotes) {
     mtmTime = kst.toISOString().slice(11, 19);
@@ -360,15 +364,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   for (const t of dayTrades) addEntry("DAY", t, false);
   for (const p of rawSwPos) addEntry("SWING", p, isCarriedSwing(p));
   for (const t of enrichedSwTrades) addEntry("SWING", t, t.origin === "보유");
-  if (futState?.position?.entry_time) {
-    const fp = futState.position;
+  const futPositions = Array.isArray(futState?.positions)
+    ? futState.positions
+    : futState?.position
+      ? [futState.position]
+      : [];
+  const futWaitingTfs: string[] = Array.isArray(futState?.waiting_tfs) ? futState.waiting_tfs : [];
+
+  for (const fp of futPositions) {
+    if (!fp?.entry_time) continue;
     const fTime = String(fp.entry_time).slice(-8);
-    const key = `FUTURES|${fp.code || "KP200"}|${fTime}`;
+    const fCode = String(fp.code || fp.strategy_id || fp.timeframe || "KP200");
+    const sideKr = fp.side_label || (fp.side === 1 ? "매수" : "매도");
+    const sLbl = fp.short_label || fp.name || fp.timeframe || "선물";
+    const key = `FUTURES|${fCode}|${fTime}`;
     entryMap.set(key, {
       event_type: "ENTRY",
       book: "선물",
-      code: fp.code || "KP200",
-      name: fp.name || futState?.strategy_label || "코스피200 선물",
+      code: fCode,
+      name: `${sLbl} ${sideKr}`,
       qty: Number(fp.qty || 1),
       exec_time: fTime,
       exec_px: Number(fp.entry_price || 0),
@@ -377,6 +391,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       amount: 0,
       reason: fp.side === 1 ? "ENTRY_LONG" : "ENTRY_SHORT",
     });
+  }
+  for (const ft of futTrades) {
+    if (!ft?.entry_time || !ft?.entry_px) continue;
+    const fTime = String(ft.entry_time).slice(-8);
+    const fCode = String(ft.code || ft.strategy_id || ft.timeframe || "KP200");
+    const key = `FUTURES|${fCode}|${fTime}`;
+    if (!entryMap.has(key)) {
+      entryMap.set(key, {
+        event_type: "ENTRY",
+        book: "선물",
+        code: fCode,
+        name: ft.name || `${ft.timeframe || "선물"} ${ft.side_label || ""}`.trim(),
+        qty: Number(ft.qty || 1),
+        exec_time: fTime,
+        exec_px: Number(ft.entry_px || 0),
+        entry_time: fTime,
+        entry_px: Number(ft.entry_px || 0),
+        amount: 0,
+        reason: ft.side === 1 ? "ENTRY_LONG" : "ENTRY_SHORT",
+      });
+    }
   }
 
   const exitEvents = [
@@ -394,18 +429,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })),
     ...futTrades.map((t: any) => ({
       ...t,
-      book: t.book || "선물",
+      book: "선물",
       event_type: "EXIT",
+      qty: Number(t.qty || 1),
       exec_time: String(t.exit_time || ""),
       exec_px: Number(t.exit_px ?? t.exit_price ?? 0),
+      net_pnl: Number(t.net_pnl ?? t.net_pnl_krw ?? 0),
+      ret_pct: Number(t.ret_pct ?? 0),
     })),
   ];
 
   const bookRank = (b: string) => (b === "DAY" ? 0 : b === "SWING" ? 1 : 2);
   const events = [...Array.from(entryMap.values()), ...exitEvents].sort((a: any, b: any) => {
-    const tc = String(a.exec_time || "").localeCompare(String(b.exec_time || ""));
+    const tc = String(b.exec_time || "").localeCompare(String(a.exec_time || ""));
     if (tc !== 0) return tc;
-    const ec = (a.event_type === "ENTRY" ? 0 : 1) - (b.event_type === "ENTRY" ? 0 : 1);
+    const ec = (b.event_type === "EXIT" ? 1 : 0) - (a.event_type === "EXIT" ? 1 : 0);
     if (ec !== 0) return ec;
     return bookRank(String(a.book || "")) - bookRank(String(b.book || ""));
   });
@@ -434,6 +472,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       retPct: Number(futState?.ret_pct ?? 0),
       lastPrice: Number(futState?.last_price ?? 0),
       position: futState?.position || null,
+      positions: futPositions,
+      waitingTfs: futWaitingTfs,
+      single: futState?.single || { positions: futPositions, waiting: futWaitingTfs },
+      pair: futState?.pair || { positions: [], waiting: [] },
       indicator: futState?.indicator || null,
       tradesCount: futTrades.length,
       report: futReport,

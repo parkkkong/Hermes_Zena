@@ -39,12 +39,34 @@ export const PixelCanvasView = ({
     }>
   >([]);
 
-  // 줌 및 팬 상태
+  // 줌 및 팬 상태 (남은 공간 100% 자동 맞춤) + 미니룸 표시 토글
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
+  const [showMiniRoom, setShowMiniRoom] = useState(true);
   const [scale, setScale] = useState(0.95);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [hoveredAgentId, setHoveredAgentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showMiniRoom) return;
+    const wrap = canvasWrapRef.current;
+    if (!wrap) return;
+    const [cols, rows] = config.grid_size || [20, 14];
+    const applyFit = () => {
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const availW = Math.max(160, rect.width - 16);
+      const availH = Math.max(120, rect.height - 28);
+      const fitScale = Math.min(2.4, Math.max(0.35, Math.min(availW / (cols * 44), availH / (rows * 44))));
+      setScale(Number(fitScale.toFixed(3)));
+      setOffset({ x: 0, y: 0 });
+    };
+    applyFit();
+    const ro = new ResizeObserver(applyFit);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [showMiniRoom, config.grid_size]);
   const [dualBook, setDualBook] = useState<{
     mtmTime: string;
     day: {
@@ -2538,7 +2560,10 @@ export const PixelCanvasView = ({
                   {lastPx > 0 ? `→${lastPx.toLocaleString()}` : ""}
                 </span>
               ) : null}
-              <span className={`font-bold ${posColor}`}>
+              <span
+                className={`font-bold ${posColor}`}
+                style={{ color: signVal > 0 ? "#f87171" : signVal < 0 ? "#38bdf8" : "#cbd5e1" }}
+              >
                 {pnl > 0 ? "+" : ""}
                 {Math.round(pnl).toLocaleString()}원 ({r > 0 ? "+" : ""}
                 {r.toFixed(2)}%)
@@ -2567,49 +2592,18 @@ export const PixelCanvasView = ({
           <div />
         )}
 
-        <div className="flex items-center gap-[6px] bg-slate-950/70 backdrop-blur-xl px-[10px] py-[5px] rounded-[10px] border border-white/[0.09] shadow-lg shrink-0">
-          {onToggleSimulate && (
-            <button
-              onClick={onToggleSimulate}
-              className={`px-[8px] py-[3px] rounded-[6px] text-[10.5px] font-semibold transition-all flex items-center gap-[5px] ${isSimulating
-                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/30"
-                : "bg-white/5 text-slate-400 hover:text-white"
-                }`}
-              title="시뮬레이션 토글"
-            >
-              {isSimulating ? (
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" /><rect x="14" y="4" width="4" height="16" /></svg>
-              ) : (
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20" /></svg>
-              )}
-              <span>{isSimulating ? "일시정지" : "재생"}</span>
-            </button>
-          )}
-
-          <div className="h-[12px] w-[1px] bg-white/10 mx-[2px]" />
-
-          <button
-            onClick={() => setScale((s) => Math.min(1.6, s + 0.1))}
-            className="w-[26px] h-[26px] rounded-[6px] bg-white/5 hover:bg-white/15 text-white/80 hover:text-white flex items-center justify-center text-[12px] font-bold transition-colors"
-            title="확대 (+)"
-          >
-            +
-          </button>
-          <button
-            onClick={() => setScale((s) => Math.max(0.5, s - 0.1))}
-            className="w-[26px] h-[26px] rounded-[6px] bg-white/5 hover:bg-white/15 text-white/80 hover:text-white flex items-center justify-center text-[12px] font-bold transition-colors"
-            title="축소 (-)"
-          >
-            -
-          </button>
-          <button
-            onClick={handleResetView}
-            className="px-[8px] py-[3px] rounded-[6px] bg-white/5 hover:bg-white/15 text-white/70 hover:text-white text-[11px] font-mono transition-colors"
-            title="화면 뷰 초기화"
-          >
-            100%
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowMiniRoom((v) => !v)}
+          className={`inline-flex items-center gap-[6px] bg-slate-950/75 backdrop-blur-xl px-[11px] py-[5px] rounded-[10px] border shadow-lg text-[11px] font-semibold font-mono transition-all cursor-pointer shrink-0 ${
+            showMiniRoom
+              ? "border-white/[0.09] text-slate-200 hover:bg-slate-900/90 hover:text-white"
+              : "border-emerald-400/35 text-emerald-300 hover:bg-emerald-500/15"
+          }`}
+          title={showMiniRoom ? "도트 워크룸 미니룸 감추기" : "도트 워크룸 미니룸 보이기"}
+        >
+          <span>{showMiniRoom ? "미니룸 감추기" : "미니룸 보이기"}</span>
+        </button>
       </div>
 
       {/* 2행: 일시정지 바 아래 ~ 워크룸 사이 고정형 듀얼북 전광판 (DAY 50% | SWING 50%) */}
@@ -2639,6 +2633,7 @@ export const PixelCanvasView = ({
                     : "text-slate-300"
                 }`}
                 style={{
+                  color: dualBook.day.retPct > 0 ? "#f87171" : dualBook.day.retPct < 0 ? "#38bdf8" : "#cbd5e1",
                   textShadow:
                     dualBook.day.retPct > 0
                       ? "0 0 10px rgba(248,113,113,0.45)"
@@ -2669,6 +2664,7 @@ export const PixelCanvasView = ({
                     : "text-slate-300"
                 }`}
                 style={{
+                  color: dualBook.swing.retPct > 0 ? "#f87171" : dualBook.swing.retPct < 0 ? "#38bdf8" : "#cbd5e1",
                   textShadow:
                     dualBook.swing.retPct > 0
                       ? "0 0 10px rgba(248,113,113,0.45)"
@@ -2686,25 +2682,27 @@ export const PixelCanvasView = ({
         </div>
       )}
 
-      {/* 메인 2D Canvas 래퍼 */}
-      <div className="relative flex-1 min-h-0 flex flex-col">
-        <canvas
-          ref={canvasRef}
-          onClick={handleCanvasClick}
-          onMouseMove={handleMouseMove}
-          onMouseDown={handleMouseDown}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          className={`w-full h-full flex-1 ${isPanning ? "cursor-grabbing" : hoveredAgentId ? "cursor-pointer" : "cursor-default"
-            }`}
-        />
+      {/* 메인 2D Canvas 래퍼 (남은 공간 100% 자동 맞춤 / 미니룸 토글) */}
+      {showMiniRoom && (
+        <div ref={canvasWrapRef} className="relative flex-1 min-h-0 flex flex-col">
+          <canvas
+            ref={canvasRef}
+            onClick={handleCanvasClick}
+            onMouseMove={handleMouseMove}
+            onMouseDown={handleMouseDown}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+            className={`w-full h-full flex-1 ${isPanning ? "cursor-grabbing" : hoveredAgentId ? "cursor-pointer" : "cursor-default"
+              }`}
+          />
 
-        {/* 하단 미니멀 컨트롤 힌트 */}
-        <div className="absolute bottom-[8px] left-[14px] right-[14px] pointer-events-none flex items-center justify-between text-[10px] text-slate-500 font-mono">
-          <span>클릭: 상세 · Shift+드래그: 이동</span>
-          <span>보고실 · 4분과</span>
+          {/* 하단 미니멀 컨트롤 힌트 */}
+          <div className="absolute bottom-[8px] left-[14px] right-[14px] pointer-events-none flex items-center justify-between text-[10px] text-slate-500 font-mono">
+            <span>클릭: 상세 · Shift+드래그: 이동</span>
+            <span>보고실 · 4분과</span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

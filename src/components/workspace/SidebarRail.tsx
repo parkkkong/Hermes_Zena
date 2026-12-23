@@ -174,7 +174,7 @@ export const SidebarRail = ({
   const primaryTabs: RailTabDef[] = [
     { id: "chat", label: "대화 기록", count: uniqueSessionCount, icon: <IconChat size={18} /> },
     { id: "artifacts", label: "아티팩트", count: artifacts.length, icon: <IconArtifacts size={18} /> },
-    { id: "workspace", label: "워크룸", count: 4 + customWorkspaces.length, icon: <IconWorkspace size={18} /> },
+    { id: "workspace", label: "워크룸", count: customWorkspaces.length, icon: <IconWorkspace size={18} /> },
   ];
 
   const systemTabs: RailTabDef[] = [

@@ -209,19 +209,27 @@ export default function ChatWorkspacePage() {
       const loadedWorkspaces = loadCustomWorkspacesFromStorage();
       setCustomWorkspaces(loadedWorkspaces);
       if (loadedWorkspaces.length > 0) {
-        setActiveWorkspaceCategory(loadedWorkspaces[0].workspace_id);
+        const hasNss = loadedWorkspaces.some((w: any) => w.workspace_id === "nss_alpha_desk");
+        setActiveWorkspaceCategory(hasNss ? "nss_alpha_desk" : loadedWorkspaces[0].workspace_id);
       }
 
       fetch("/api/workspace/custom", { cache: "no-store" })
         .then((res) => res.json())
         .then((data) => {
-          if (data?.success && Array.isArray(data.workspaces) && data.workspaces.length > 0) {
+          if (data?.success && Array.isArray(data.workspaces)) {
             setCustomWorkspaces(data.workspaces);
-            setActiveWorkspaceCategory((prev) =>
-              data.workspaces.some((w: any) => w.workspace_id === prev)
-                ? prev
-                : data.workspaces[0].workspace_id
-            );
+            try {
+              localStorage.setItem("hermes_zena_custom_workspaces", JSON.stringify(data.workspaces));
+            } catch {}
+            if (data.workspaces.length > 0) {
+              setActiveWorkspaceCategory((prev) =>
+                prev === "nss_alpha_desk" || data.workspaces.some((w: any) => w.workspace_id === prev)
+                  ? prev
+                  : data.workspaces.some((w: any) => w.workspace_id === "nss_alpha_desk")
+                    ? "nss_alpha_desk"
+                    : data.workspaces[0].workspace_id
+              );
+            }
           }
         })
         .catch(() => {});
@@ -439,6 +447,13 @@ export default function ChatWorkspacePage() {
     | { stage: "engine"; cleanPrompt: string; letters: Record<string, LoraInfo>; installed: LoraInfo[] | null }
     | null
   >(null);
+  // SUNO 작곡 초안 확인/수정 대기 상태 (디폴트 2단계 확인 루프)
+  const pendingSunoDraftRef = useRef<{ draftId: string; order: string } | null>(null);
+  const [hasPendingSunoDraft, setHasPendingSunoDraft] = useState(false);
+  const setPendingSunoDraft = (val: { draftId: string; order: string } | null) => {
+    pendingSunoDraftRef.current = val;
+    setHasPendingSunoDraft(Boolean(val));
+  };
   const activeReaderRef = useRef<ReadableStreamDefaultReader<any> | null>(null);
   const cancelGuardUntilRef = useRef<number>(0);
 
@@ -1463,25 +1478,31 @@ export default function ChatWorkspacePage() {
     }
   };
 
-  // [Fast-Path] 미디어 직통 생성 모드의 음악: Suno로 바로 보낸다 (설명만 넘기면 가사·스타일은 Suno가 작성)
+  // [Fast-Path] SUNO 작곡 미들웨어 (디폴트 2단계 확인 + 다곡/자동 모드 즉시 생성)
   const handleMusicGeneration = async (rawText: string) => {
     const userMsg: Message = { role: "user", content: rawText };
-    const updatedMessages = [...messages, userMsg];
     const sessionId = ensureSessionId();
-    const instrumental = /(연주곡|가사\s*없|보컬\s*없|instrumental|bgm|배경\s*음악)/i.test(rawText);
-    setMessages([
-      ...updatedMessages,
-      {
-        role: "assistant",
-        content: `🎵 **[Suno 직통]** 설명을 Suno로 보냈어!${instrumental ? " (가사 없는 연주곡)" : ""}\n\n⏳ *곡을 만드는 중이야... 보통 몇 분 걸려.*`,
-      },
-    ]);
-    setIsStreaming(false);
-    pushAvatarTaskNotice("running", "Suno로 곡을 만드는 중이야…");
+    currentSessionIdRef.current = sessionId;
+    const baseMessages = [...messagesRef.current, userMsg];
+    messagesRef.current = baseMessages;
+    setMessages(baseMessages);
 
-    // 몇 분 걸리므로, 그사이 오간 대화를 덮어쓰지 않고 뒤에 덧붙인다
+    const instrumental = /(연주곡|가사\s*없|보컬\s*없|instrumental|bgm|배경\s*음악)/i.test(rawText);
+    const cleanOrder = rawText.replace(/^\/(?:작곡|수노|suno|음악)\s*/i, "").trim();
+    const countMatch = cleanOrder.match(/(\d+)\s*곡/);
+    const batchCount = countMatch ? Math.min(10, Math.max(1, Number(countMatch[1]))) : 1;
+    const isAutoSkipConfirm =
+      batchCount > 1 || /(?:자동으로|확인\s*없이|바로\s*(?:생성|뽑)|--auto)/i.test(cleanOrder);
+
+    setIsStreaming(true);
+    setStreamingText(
+      isAutoSkipConfirm
+        ? `🎵 **[SUNO 자동 생성]** ${batchCount}곡 프리셋 컴파일 및 Suno MCP 요청 준비 중...`
+        : `🎵 **[SUNO 초안 설계 중]** 최적 장르 프리셋 매칭 → 영문 Style & v2.0 감성 가사 작성 중... (약 15~30초 소요)`
+    );
+    pushAvatarTaskNotice("running", isAutoSkipConfirm ? "Suno 자동 생성 중…" : "SUNO 초안 작성 중…");
+
     const post = async (content: string) => {
-      if (currentSessionIdRef.current !== sessionId) return;
       const all: Message[] = [...messagesRef.current, { role: "assistant", content }];
       messagesRef.current = all;
       setMessages(all);
@@ -1489,8 +1510,26 @@ export default function ChatWorkspacePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: sessionId, messages: all }),
-      });
+      }).catch(() => {});
       fetchSessions();
+    };
+
+    const formatSunoDraftCard = (draft: any, lint: any, heading: string, diffText?: string) => {
+      const techniques = Array.isArray(draft?.applied_techniques)
+        ? draft.applied_techniques.map((t: string) => `- ${t}`).join("\n")
+        : "";
+      return [
+        heading,
+        `- **제목:** ${draft?.title || "Untitled"}`,
+        `- **적용 프리셋:** \`${draft?.preset_id || "auto"}\` · **대비 점수:** \`${lint?.contrast_score ?? 100}/100\` · **버전:** \`v${draft?.version ?? 1}\` (\`${draft?.draft_id || "-"}\`)`,
+        techniques ? `\n**적용 기법**\n${techniques}` : "",
+        diffText ? `\n**수정 내역 (Diff)**\n\`\`\`diff\n${diffText}\n\`\`\`` : "",
+        draft?.style_prompt ? `\n**영문 Style (${draft.style_prompt.length}/1000자)**\n\`\`\`text\n${draft.style_prompt}\n\`\`\`` : "",
+        draft?.lyrics ? `\n**가사**\n\`\`\`text\n${draft.lyrics}\n\`\`\`` : "\n*(연주곡 Instrumental 모드 — 가사 없음)*",
+        `\n> 이대로 Suno 생성하려면 **\`생성\`** (또는 \`진행\`/\`ok\`), 수정하려면 수정 지시(예: \`제목은 ...\`, \`프리코러스 1마디 정적 추가\`, \`안티드롭으로 바꿔줘\`), 아예 새로 뽑으려면 **\`다시\`**, 취소하려면 **\`취소\`**라고 말해줘!`,
+      ]
+        .filter(Boolean)
+        .join("\n");
     };
 
     const callMusicApi = async (body: object) => {
@@ -1505,30 +1544,189 @@ export default function ChatWorkspacePage() {
     };
 
     try {
-      const { clipIds } = await callMusicApi({ description: rawText, instrumental });
-      let done = 0;
-      for (const clipId of clipIds as string[]) {
-        let track: any = null;
-        for (let i = 0; i < 10 && !track; i++) {
-          const data = await callMusicApi({ clipId });
-          if (data.status === "done") track = data;
+      if (isAutoSkipConfirm) {
+        setPendingSunoDraft(null);
+        const results: string[] = [];
+        for (let i = 1; i <= batchCount; i++) {
+          setStreamingText(`🎵 **[SUNO 자동 생성 ${i}/${batchCount}]** 프리셋 컴파일 → 공식 Suno MCP 요청 중...`);
+          pushAvatarTaskNotice("running", `Suno 자동 생성 ${i}/${batchCount} 요청 중…`);
+          const data = await callMusicApi({
+            description: cleanOrder,
+            instrumental: instrumental ? true : undefined,
+            download: false,
+          });
+          const links = Array.isArray(data.songUrls) ? data.songUrls.join(" / ") : "";
+          results.push(`**${i}. ${data.title || "Untitled"}** (\`${data.presetId || "auto"}\`) — ${links}`);
         }
-        if (!track) continue;
-        done++;
-        await fetchMediaArtifacts();
-        setIsCanvasOpen(true);
         await post(
-          `🎵 **${track.title}** 완성!\n\n${window.location.origin}${track.url}\n\n* **파일명**: \`${track.filename}\``
+          [
+            `🎵 **SUNO 자동 생성 완료 (${batchCount}곡 요청 · 확인 단계 생략 · 다운로드 크레딧 0 차감)**`,
+            "",
+            ...results,
+            `\n> 1~2분 뒤 Suno에서 바로 들어보고, 마음에 드는 곡 ID를 알려주면 로컬(\`D:\\Artifact\\suno\`)로 받아줄게!`,
+          ].join("\n")
         );
+        pushAvatarTaskNotice("done", `${batchCount}곡 Suno 생성 요청 완료!`);
+      } else {
+        // 디폴트: 초안(제목·영문 Style·가사) 먼저 출력 후 승인/수정/재생성 대기
+        const drRes = await fetch("/api/workflows/suno/draft", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            description: cleanOrder,
+            instrumental: instrumental ? true : undefined,
+          }),
+        });
+        const drData = await drRes.json();
+        if (!drRes.ok || !drData.ok) throw new Error(drData.error || `HTTP ${drRes.status}`);
+        setPendingSunoDraft({ draftId: drData.draft.draft_id, order: cleanOrder });
+        await post(
+          formatSunoDraftCard(drData.draft, drData.lint, "🎵 **SUNO 작곡 초안 준비 완료! (Suno 전송 전 검토 단계)**")
+        );
+        pushAvatarTaskNotice("done", "초안 준비 완료! 확인하고 '생성' 또는 수정 지시를 말해줘.");
       }
-      if (!done) throw new Error("제한 시간 안에 곡이 완성되지 않았어. Suno 라이브러리에서 확인해 줘.");
-      pushAvatarTaskNotice("done", "곡 완성! 들어 봐.");
     } catch (err: any) {
       console.error("[Fast-Path] 음악 생성 실패:", err);
       pushAvatarTaskNotice("error", "음악 생성 중에 오류가 났어…");
       await post(
         `❌ **[음악 생성 실패]** ${err.message}\n(곡이 이미 만들어졌을 수 있으니, 다시 요청하기 전에 Suno 라이브러리를 확인해 줘)`
       );
+    } finally {
+      setIsStreaming(false);
+      setStreamingText("");
+    }
+  };
+
+  // 보류 중인 SUNO 초안(pendingSunoDraftRef)에 대한 승인 / 재생성 / 수정 / 취소 처리
+  const handlePendingSunoReply = async (text: string) => {
+    const pending = pendingSunoDraftRef.current;
+    if (!pending) return;
+
+    const sessionId = ensureSessionId();
+    currentSessionIdRef.current = sessionId;
+    const userMsg: Message = { role: "user", content: text };
+    const withUser: Message[] = [...messagesRef.current, userMsg];
+    messagesRef.current = withUser;
+    setMessages(withUser);
+
+    const post = async (content: string) => {
+      const all: Message[] = [...messagesRef.current, { role: "assistant", content }];
+      messagesRef.current = all;
+      setMessages(all);
+      await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: sessionId, messages: all }),
+      }).catch(() => {});
+      fetchSessions();
+    };
+
+    const t = text.trim();
+    const isApprove = /^(?:생성|진행|좋아|오케이|ok|okay|go|확정|승인|뽑아|만들어|이대로|ㄱㄱ|고)(?:해줘|해|하자|요|!|\.)*$/i.test(t);
+    const isRegen = /^(?:다시|재생성|새로|다시\s*만들어|다시\s*짜|리롤)(?:줘|해줘|해|요|!|\.)*$/i.test(t);
+    const isCancel = /^(?:취소|그만|패스|안할래|cancel|stop)(?:해줘|해|요|!|\.)*$/i.test(t);
+
+    if (isCancel) {
+      setPendingSunoDraft(null);
+      await post("🎵 SUNO 작곡 초안 대기를 취소했어. 새로 만들고 싶을 때 `/작곡`으로 불러줘!");
+      return;
+    }
+
+    const formatCard = (draft: any, lint: any, heading: string, diffText?: string) => {
+      const techniques = Array.isArray(draft?.applied_techniques)
+        ? draft.applied_techniques.map((x: string) => `- ${x}`).join("\n")
+        : "";
+      return [
+        heading,
+        `- **제목:** ${draft?.title || "Untitled"}`,
+        `- **적용 프리셋:** \`${draft?.preset_id || "auto"}\` · **대비 점수:** \`${lint?.contrast_score ?? 100}/100\` · **버전:** \`v${draft?.version ?? 1}\` (\`${draft?.draft_id || "-"}\`)`,
+        techniques ? `\n**적용 기법**\n${techniques}` : "",
+        diffText ? `\n**수정 내역 (Diff)**\n\`\`\`diff\n${diffText}\n\`\`\`` : "",
+        draft?.style_prompt ? `\n**영문 Style (${draft.style_prompt.length}/1000자)**\n\`\`\`text\n${draft.style_prompt}\n\`\`\`` : "",
+        draft?.lyrics ? `\n**가사**\n\`\`\`text\n${draft.lyrics}\n\`\`\`` : "\n*(연주곡 Instrumental 모드 — 가사 없음)*",
+        `\n> 이대로 Suno 생성하려면 **\`생성\`**, 수정하려면 수정 지시, 아예 새로 뽑으려면 **\`다시\`**, 취소하려면 **\`취소\`**라고 말해줘!`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    };
+
+    setIsStreaming(true);
+    setStreamingText(
+      isApprove
+        ? "🎵 **[Suno MCP 생성 요청 중]** 공식 Suno 서버에 곡 생성을 보내는 중..."
+        : isRegen
+        ? "🎵 **[초안 재생성 중]** 새로운 제목·스타일·가사를 다시 짜는 중..."
+        : "🎵 **[초안 정밀 수정 중]** 요청한 수정 사항을 반영하고 피드백 정리 중... (약 10~20초 소요)"
+    );
+
+    try {
+      if (isApprove) {
+        pushAvatarTaskNotice("running", "공식 Suno MCP로 음원 생성 요청 중…");
+        const genRes = await fetch("/api/workflows/suno/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ draftId: pending.draftId, createOnly: true }),
+        });
+        const genData = await genRes.json();
+        if (!genRes.ok || !genData.ok) throw new Error(genData.error || `HTTP ${genRes.status}`);
+        setPendingSunoDraft(null);
+        const links = Array.isArray(genData.songUrls)
+          ? genData.songUrls.map((u: string, i: number) => `${i + 1}. ${u}`).join("\n")
+          : "";
+        await post(
+          [
+            `🎵 **Suno 공식 MCP 생성 요청 완료!** (\`${genData.draftId}\` v${genData.version})`,
+            links ? `\n**Suno 바로 듣기 (다운로드 크레딧 0 차감)**\n${links}` : "",
+            `\n> 1~2분 뒤 Suno에서 바로 들어보고, 마음에 드는 곡 ID를 알려주면 로컬(\`D:\\Artifact\\suno\`)로 받아줄게!`,
+          ]
+            .filter(Boolean)
+            .join("\n")
+        );
+        pushAvatarTaskNotice("done", "Suno 생성 요청 완료!");
+      } else if (isRegen) {
+        pushAvatarTaskNotice("running", "같은 주문으로 초안 다시 생성 중…");
+        const drRes = await fetch("/api/workflows/suno/draft", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ description: pending.order }),
+        });
+        const drData = await drRes.json();
+        if (!drRes.ok || !drData.ok) throw new Error(drData.error || `HTTP ${drRes.status}`);
+        setPendingSunoDraft({ draftId: drData.draft.draft_id, order: pending.order });
+        await post(formatCard(drData.draft, drData.lint, "🎵 **SUNO 작곡 초안 다시 생성 완료! (검토 후 생성)**"));
+        pushAvatarTaskNotice("done", "새 초안 준비 완료!");
+      } else {
+        pushAvatarTaskNotice("running", "초안 정밀 수정 중…");
+        const titleMatch = t.match(/제목[은는을]?\s*["'「『]?([^"'」』\n]+?)["'」』]?(?:으?로|로\s*바꿔|로\s*해)/i);
+        const revRes = await fetch("/api/workflows/suno/revise", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            draftId: pending.draftId,
+            instruction: t,
+            titleOverride: titleMatch ? titleMatch[1].trim() : undefined,
+          }),
+        });
+        const revData = await revRes.json();
+        if (!revRes.ok || !revData.ok) throw new Error(revData.error || `HTTP ${revRes.status}`);
+        const lastRev = revData.draft?.revision_history?.[revData.draft.revision_history.length - 1];
+        const feedbackText = revData.feedback || lastRev?.reason || "요청한 수정 사항을 반영했어.";
+        await post(
+          formatCard(
+            revData.draft,
+            revData.lint,
+            `✅ **수정 완료! (v${revData.draft?.version ?? ""})**\n> 💬 **반영 내용:** ${feedbackText}`,
+            lastRev?.diff_summary && lastRev.diff_summary !== "(no diff)" ? lastRev.diff_summary : undefined
+          )
+        );
+        pushAvatarTaskNotice("done", "수정 반영 완료! 더 고칠 거 있으면 계속 말해줘.");
+      }
+    } catch (err: any) {
+      pushAvatarTaskNotice("error", "SUNO 초안 처리 오류");
+      await post(`❌ **[SUNO 초안 처리 오류]** ${err?.message || String(err)}`);
+    } finally {
+      setIsStreaming(false);
+      setStreamingText("");
     }
   };
 
@@ -1603,6 +1801,34 @@ export default function ChatWorkspacePage() {
         }
       }
       // 선택 답이 아니면 보류 요청은 버리고 평소대로 처리
+    }
+
+    // [Fast-Path] SUNO 작곡 초안 검토 대기 중일 때 승인/재생성/수정/취소 처리
+    const sunoSlashMatch = !images ? text.trim().match(/^\/(?:작곡|수노|suno|음악)(?:\s+([\s\S]*))?$/i) : null;
+    if (!images && pendingSunoDraftRef.current && !sunoSlashMatch && !text.trim().startsWith("/")) {
+      await handlePendingSunoReply(text);
+      return;
+    }
+
+    // [Fast-Path] SUNO 작곡 슬래시 명령 (/작곡, /수노, /suno, /음악)
+    if (!images && sunoSlashMatch) {
+      const sunoOrder = (sunoSlashMatch[1] || "").trim();
+      if (!sunoOrder) {
+        const sessionId = ensureSessionId();
+        const helpMsg =
+          "🎵 어떤 음악을 만들지 장르·주제·분위기를 적어줘!\n- 1곡 검토 후 생성(기본): `/작곡 비 오는 새벽 드라이브 시티팝`\n- 확인 없이 자동 다곡 생성: `/작곡 한의원 대금 명상곡 3곡 자동으로 뽑아줘`";
+        const all: Message[] = [...messagesRef.current, { role: "user", content: text }, { role: "assistant", content: helpMsg }];
+        messagesRef.current = all;
+        setMessages(all);
+        fetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: sessionId, messages: all }),
+        }).catch(() => {});
+        return;
+      }
+      await handleMusicGeneration(sunoOrder);
+      return;
     }
 
     // [Fast-Path] 미디어 생성 트리거: /영상 -> 5090 고정, /이미지 -> 노드 지정/접속 상태로 선택
@@ -2122,7 +2348,13 @@ export default function ChatWorkspacePage() {
                 {/* 1. 좌측 사이드바 레일 & 6대 탭 (대화기록, LLM모델, 워크플로우, MCP서버, 아티팩트, 워크스페이스) */}
                 <SidebarRail
                   currentTab={currentTab}
-                  onChangeTab={setCurrentTab}
+                  onChangeTab={(tab) => {
+                    if (tab === "workspace") {
+                      setIsArtifactSplitMode(false);
+                      setActiveWorkspaceCategory("nss_alpha_desk");
+                    }
+                    setCurrentTab(tab);
+                  }}
                   sessions={sessions}
                   currentSessionId={currentSessionId}
                   onSelectSession={(id) => {
@@ -2204,9 +2436,11 @@ export default function ChatWorkspacePage() {
                         models={models}
                         selectedModel={selectedModel}
                         onOpenArtifact={handleSelectArtifact}
+                        initialWorkspaces={customWorkspaces}
                       />
                     ) : (
                       <ChatTimeline
+                        hasPendingSunoDraft={hasPendingSunoDraft}
                         messages={messages}
                         streamingText={streamingText}
                         isStreaming={isStreaming}
