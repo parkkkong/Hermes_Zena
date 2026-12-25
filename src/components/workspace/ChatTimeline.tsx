@@ -341,7 +341,13 @@ const CodeBlockCard = ({
           </button>
         </div>
       </div>
-      <pre className="p-[14px] text-[12.5px] font-mono text-[var(--dsh-text-primary)] overflow-x-auto leading-[1.6] select-text">
+      <pre
+        className={`p-[14px] text-[12.5px] font-mono text-[var(--dsh-text-primary)] leading-[1.6] select-text ${
+          /^(?:text|txt|prompt|lyrics|markdown|md|)$/i.test(lang.trim())
+            ? "whitespace-pre-wrap break-words"
+            : "overflow-x-auto"
+        }`}
+      >
         <code>{code}</code>
       </pre>
     </div>
@@ -353,6 +359,7 @@ type Props = {
   streamingText: string;
   isStreaming: boolean;
   onSendMessage: (text: string, options?: { mediaDirect?: boolean; images?: string[] }) => void;
+  hasPendingSunoDraft?: boolean;
   onStopStreaming: () => void;
   onOpenArtifact: (artifact: Artifact) => void;
   selectedModelName: string;
@@ -375,6 +382,7 @@ export const ChatTimeline = ({
   streamingText,
   isStreaming,
   onSendMessage,
+  hasPendingSunoDraft = false,
   onStopStreaming,
   onOpenArtifact,
   selectedModelName,
@@ -496,7 +504,13 @@ export const ChatTimeline = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if ((!inputText.trim() && !att.images.length) || att.uploading || isStreaming) return;
+    if (att.uploading || isStreaming) return;
+    if (!inputText.trim() && !att.images.length) {
+      if (hasPendingSunoDraft) {
+        onSendMessage("생성");
+      }
+      return;
+    }
     const images = att.take();
     onSendMessage(inputText.trim() || DEFAULT_IMAGE_PROMPT, {
       mediaDirect: activeMode === "fast5090",
@@ -612,6 +626,18 @@ export const ChatTimeline = ({
       action: () => fillComposerTemplate("/이미지 사이버펑크 도시의 네온 야경"),
     },
     {
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M9 18V5l12-2v13" />
+          <circle cx="6" cy="18" r="3" />
+          <circle cx="18" cy="16" r="3" />
+        </svg>
+      ),
+      label: "음악 생성",
+      desc: "SUNO 22종 장르 프리셋 → Suno MCP 작곡",
+      action: () => fillComposerTemplate("/작곡 "),
+    },
+    {
       icon: <IconWorkspace size={15} />,
       label: "워크룸 상태 확인",
       desc: "멀티에이전트 2D 워크룸 상태 조회",
@@ -643,6 +669,18 @@ export const ChatTimeline = ({
       title: "영상 생성",
       desc: "사운드 포함 시네마틱 숏클립 렌더링",
       action: () => fillComposerTemplate("/영상 "),
+    },
+    {
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M9 18V5l12-2v13" />
+          <circle cx="6" cy="18" r="3" />
+          <circle cx="18" cy="16" r="3" />
+        </svg>
+      ),
+      title: "음악 생성",
+      desc: "장르 프리셋 + 감성 가사로 Suno 작곡",
+      action: () => fillComposerTemplate("/작곡 "),
     },
     {
       icon: <IconCode size={15} />,
@@ -1008,7 +1046,9 @@ export const ChatTimeline = ({
             placeholder={
               isStreaming
                 ? "답변 생성 중… 중단하려면 빨간 정지 버튼 또는 Esc"
-                : "메시지를 보내거나 작업을 요청하세요. (/영상, /이미지)"
+                : hasPendingSunoDraft
+                ? "초안 대기 중 — Enter만 누르면 바로 Suno 생성 (수정 지시 입력 시 정밀 수정)"
+                : "메시지를 보내거나 작업을 요청하세요. (/영상, /이미지, /작곡)"
             }
             rows={1}
             disabled={isStreaming}

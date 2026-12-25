@@ -2,32 +2,15 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
-import { MV_PIPELINE_MODEL, callHermesJsonOrText, extractJsonObject } from "@/server/metaWorkflowRunner";
 import { callSunoTool, deepFind, extractClipIds, isSunoClipId, readStatus } from "@/server/sunoRelay";
 import { MEDIA_SOURCES, streamUrl } from "@/server/mediaSources";
+import { appendSunoRlEpisode, compileOrderForSuno, saveDraft } from "@/server/sunoComposerMiddleware";
 
-// 미디어 직통 생성 모드의 음악 → Suno MCP.
-// POST {description, instrumental} : 곡 생성 요청 (크레딧 소모) → {clipIds}
-// POST {clipId}                    : 완성 확인, 완성됐으면 mp3를 저장 → {status: "pending"} | {status: "done", ...}
+// 미디어 직통 생성 모드의 음악 → SUNO 작곡 미들웨어(18개 장르 프리셋 + 스타일/가사 컴파일) → 공식 Suno MCP.
+// POST {description, instrumental?, genre?, lang?, rawMode?} : 최적 템플릿으로 Style/Lyrics 컴파일 후 곡 생성 → {clipIds, songUrls, draftId, ...}
+// POST {clipId, download?}                                   : 완성 확인 (download !== false면 D:\Artifact\suno 저장, false면 Suno 링크만 반환)
 
-const API_KEY = process.env.API_SERVER_KEY || "zena-local-api-key-2026";
-const RELAY_TIMEOUT_MS = 240000;
-
-const suno = (tool: string, args: Record<string, unknown>) =>
-  callSunoTool(
-    (messages, maxTokens) =>
-      callHermesJsonOrText({
-        model: MV_PIPELINE_MODEL,
-        messages,
-        apiKey: API_KEY,
-        timeoutMs: RELAY_TIMEOUT_MS,
-        maxTokens,
-        temperature: 0,
-      }),
-    (raw) => extractJsonObject<Record<string, any>>(raw),
-    tool,
-    args
-  );
+const suno = (tool: string, args: Record<string, unknown>) => callSunoTool(tool, args);
 
 /** 완성된 곡을 D:\Artifact\suno 에 저장한다 (아티팩트 목록의 "suno" 소스). */
 async function saveTrack(clipId: string, title: string) {
@@ -64,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: "Method not allowed. Use POST." });
   }
 
-  const { description, instrumental, clipId } = req.body || {};
+  const { description, instrumental, genre, lang, title, rawMode, clipId, download } = req.body || {};
   try {
     if (clipId !== undefined) {
       if (!isSunoClipId(clipId)) return res.status(400).json({ error: "잘못된 clipId" });
@@ -75,17 +58,59 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       if (status !== "complete") return res.status(200).json({ status: "pending" });
 
-      const title = String(deepFind(waited, ["title"]) || "song");
-      const saved = await saveTrack(clipId, title);
-      if (!saved) return res.status(200).json({ status: "pending" });
+      const resolvedTitle = String(deepFind(waited, ["title"]) || "song");
+      const songUrl = `https://suno.com/song/${clipId}`;
       const duration = Number(deepFind(waited, ["duration", "duration_s"])) || undefined;
-      return res.status(200).json({ status: "done", title, durationSec: duration, ...saved });
+
+      // download: false 명시 시 download_credits 차감 없이 Suno Studio 링크만 반환
+      if (download === false) {
+        return res.status(200).json({ status: "complete", title: resolvedTitle, durationSec: duration, clipId, songUrl });
+      }
+
+      const saved = await saveTrack(clipId, resolvedTitle);
+      if (!saved) return res.status(200).json({ status: "pending" });
+      return res.status(200).json({ status: "done", title: resolvedTitle, durationSec: duration, songUrl, ...saved });
     }
 
     if (typeof description !== "string" || !description.trim()) {
       return res.status(400).json({ error: "음악 설명이 비어 있습니다." });
     }
-    // 재시도하지 않는다: 결과가 불명확할 때 다시 만들면 크레딧이 두 번 나간다.
+
+    // 기본 경로: SUNO 작곡 미들웨어가 중간에 개입하여 최적 장르 프리셋 + 영문 Style + 감성 Lyrics 컴파일 후 Suno MCP로 전달
+    if (rawMode !== true) {
+      const { draft, lint, sunoArgs } = await compileOrderForSuno(description.trim(), {
+        instrumental: instrumental === true ? true : undefined,
+        genre: typeof genre === "string" ? genre : undefined,
+        lang: lang === "ko" ? "ko" : lang === "en" ? "en" : undefined,
+        title: typeof title === "string" ? title : undefined,
+      });
+
+      const created = await suno("audio-create", sunoArgs);
+      const clipIds = extractClipIds(created);
+      if (!clipIds.length) {
+        throw new Error(`Suno가 곡 ID를 돌려주지 않았습니다: ${JSON.stringify(created).slice(0, 200)}`);
+      }
+      draft.clip_ids = clipIds;
+      saveDraft(draft);
+      const songUrls = clipIds.map((id) => `https://suno.com/song/${id}`);
+      appendSunoRlEpisode({ draft, clipIds, artifactRefs: songUrls, createOnly: download === false });
+
+      return res.status(200).json({
+        clipIds,
+        songUrls,
+        draftId: draft.draft_id,
+        presetId: draft.preset_id,
+        title: draft.title,
+        style: draft.style_prompt,
+        excludeStyles: draft.exclude_styles,
+        lyrics: draft.lyrics,
+        instrumental: Boolean(draft.spec?.instrumental),
+        contrastScore: lint.contrast_score,
+        appliedTechniques: draft.applied_techniques,
+      });
+    }
+
+    // rawMode === true 일 때만 기존 단순 description 직통 호출
     const created = await suno("audio-create", {
       description: description.trim().slice(0, 3000),
       instrumental: instrumental === true,
@@ -95,7 +120,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!clipIds.length) {
       throw new Error(`Suno가 곡 ID를 돌려주지 않았습니다: ${JSON.stringify(created).slice(0, 200)}`);
     }
-    return res.status(200).json({ clipIds });
+    return res.status(200).json({ clipIds, songUrls: clipIds.map((id) => `https://suno.com/song/${id}`) });
   } catch (err: any) {
     console.error("[Generate/Music]", err);
     return res.status(502).json({ error: err?.message || String(err) });

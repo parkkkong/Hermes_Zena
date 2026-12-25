@@ -10,6 +10,7 @@ import {
   MONITOR_5090_URL,
   runComfySetupScript,
 } from "@/server/workflowComfyBridge";
+import { applySunoBatchStatus, stopSunoBatch, sunoBatchKindOf } from "@/server/sunoBatchWorkflow";
 
 const WORKFLOWS_FILE = path.join(process.cwd(), "data", "workflows.json");
 const RUNNER_URL =
@@ -133,7 +134,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (nodeStatus === "online") {
       await Promise.all(
         workflows.map(async (wf) => {
-          if (isComfy5090WorkflowId(wf.id) || isBasalt5090WorkflowId(wf.id) || wf.status !== "running") return;
+          if (isComfy5090WorkflowId(wf.id) || isBasalt5090WorkflowId(wf.id) || sunoBatchKindOf(wf) || wf.status !== "running") return;
           const stData = await fetchJsonWithTimeout(`${RUNNER_URL}/workflows/${wf.id}/status`, 1200);
           if (stData) {
             if (stData.status && stData.status !== wf.status) {
@@ -152,6 +153,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (dirty) {
       saveWorkflows(workflows);
     }
+
+    // 4. SUNO 배치는 자체 상태 파일이 기준이라 응답에만 반영하고 workflows.json에는 쓰지 않는다
+    workflows.forEach(applySunoBatchStatus);
 
     return res.status(200).json({
       workflows,
@@ -275,6 +279,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           error: err?.message || "Basalt(QFN_DQ8) VRAM 언로드 요청 중 오류가 발생했습니다.",
         });
       }
+    }
+
+    // SUNO 배치 중단: 새 곡 생성을 멈추고 이미 만든 곡만 평가한 뒤 끝난다
+    const sunoBatchKind = sunoBatchKindOf(target);
+    if (sunoBatchKind) {
+      const stopRes = await stopSunoBatch(sunoBatchKind);
+      applySunoBatchStatus(target);
+      return stopRes.ok
+        ? res.status(200).json({ success: true, workflow: target, message: stopRes.summary })
+        : res.status(409).json({ success: false, workflow: target, error: stopRes.error || stopRes.summary });
     }
 
     const allowedStatuses: Array<WorkstationWorkflow["status"]> = [

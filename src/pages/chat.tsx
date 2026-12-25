@@ -31,6 +31,7 @@ import { triggerMediaControl, detectMediaIntent } from "@/utils/mediaControl";
 import { isNewChatIntent, isMonitorOffIntent } from "@/utils/chatCommands";
 import { triggerMonitorOff } from "@/utils/systemControl";
 import { detectGenerationTrigger, detectDirectMediaType, optimizePrompt } from "@/utils/promptOptimizer";
+import { readSunoBatchChat, requestSunoBatch, SunoBatchKind, SunoBatchParams } from "@/features/suno/sunoBatchCommand";
 import {
   ImageNode,
   NODE_CHOICE_QUESTION,
@@ -449,6 +450,8 @@ export default function ChatWorkspacePage() {
   >(null);
   // SUNO 작곡 초안 확인/수정 대기 상태 (디폴트 2단계 확인 루프)
   const pendingSunoDraftRef = useRef<{ draftId: string; order: string } | null>(null);
+  // SUNO 배치 곡수를 묻고 답을 기다리는 워크플로
+  const pendingSunoBatchRef = useRef<SunoBatchKind | null>(null);
   const [hasPendingSunoDraft, setHasPendingSunoDraft] = useState(false);
   const setPendingSunoDraft = (val: { draftId: string; order: string } | null) => {
     pendingSunoDraftRef.current = val;
@@ -886,7 +889,7 @@ export default function ChatWorkspacePage() {
   };
 
   // 워크플로우 론칭 (5090-Comfy / 5090-Basalt-QFN 실전 세팅 & 도커 로그 캔버스·채팅 알림 연동)
-  const handleTriggerWorkflow = async (id: string) => {
+  const handleTriggerWorkflow = async (id: string, params?: SunoBatchParams) => {
     const targetWf = workflows.find((w) => w.id === id);
     const is5090Comfy = id === "5090-comfy" || id.startsWith("5090-comfy-");
     const is5090Basalt = id === "5090-basalt-qfn" || id.startsWith("5090-basalt-");
@@ -905,7 +908,10 @@ export default function ChatWorkspacePage() {
     );
 
     try {
-      const res = await fetch(`/api/workflows/${id}/launch`, { method: "POST" });
+      const res = await fetch(`/api/workflows/${id}/launch`, {
+        method: "POST",
+        ...(params ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) } : {}),
+      });
       const data = await res.json().catch(() => ({}));
 
       if (res.ok && data.workflow) {
@@ -967,10 +973,10 @@ export default function ChatWorkspacePage() {
           );
         }
         const errMsg = data?.error || "워크플로우 실행에 실패했어…";
-        if (is5090Comfy || is5090Basalt) {
+        if (is5090Comfy || is5090Basalt || targetWf?.moduleType === "suno_batch") {
           const failChatMsg: Message = {
             role: "assistant",
-            content: `❌ **${wfLabel} 세팅 실패:** ${errMsg}`,
+            content: `❌ **${wfLabel} ${targetWf?.moduleType === "suno_batch" ? "시작" : "세팅"} 실패:** ${errMsg}`,
           };
           const nextMessages = [...messagesRef.current, failChatMsg];
           setMessages(nextMessages);
@@ -1801,6 +1807,38 @@ export default function ChatWorkspacePage() {
         }
       }
       // 선택 답이 아니면 보류 요청은 버리고 평소대로 처리
+    }
+
+    // [Fast-Path] SUNO 배치 (/곡공장, /한의원bgm): 곡수가 없으면 먼저 묻고, 답을 받은 뒤에만 실행
+    if (!images) {
+      const batch = readSunoBatchChat(text, pendingSunoBatchRef.current);
+      pendingSunoBatchRef.current = batch.type === "ask" ? batch.kind : null;
+      if (batch.type !== "none") {
+        const sessionId = ensureSessionId();
+        currentSessionIdRef.current = sessionId;
+        messagesRef.current = [...messagesRef.current, { role: "user", content: text }];
+        setMessages(messagesRef.current);
+        let reply = "";
+        if (batch.type === "launch") {
+          setIsStreaming(true);
+          setStreamingText("🎵 크레딧과 QFN 상태를 확인하고 시작하는 중...");
+          reply = (await requestSunoBatch(batch.kind, { count: batch.count })).message;
+          setIsStreaming(false);
+          setStreamingText("");
+          fetchWorkflows();
+        } else {
+          reply = batch.message;
+        }
+        const all: Message[] = [...messagesRef.current, { role: "assistant", content: reply }];
+        messagesRef.current = all;
+        setMessages(all);
+        fetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: sessionId, messages: all }),
+        }).catch(() => {});
+        return;
+      }
     }
 
     // [Fast-Path] SUNO 작곡 초안 검토 대기 중일 때 승인/재생성/수정/취소 처리

@@ -11,6 +11,9 @@ import {
 } from "@/server/workflowComfyBridge";
 import { MV_PIPELINE_MODEL } from "@/server/metaWorkflowRunner";
 import { notifyZenaTelegram } from "@/server/telegramNotify";
+import { listAllGenres } from "@/server/sunoComposerMiddleware";
+import { applySunoBatchStatus, launchSunoBatch, sunoBatchKindOf } from "@/server/sunoBatchWorkflow";
+import { askSunoBatchCount, parseSunoBatchCount } from "@/features/suno/sunoBatchCommand";
 
 const WORKFLOWS_FILE = path.join(process.cwd(), "data", "workflows.json");
 const RUNNER_URL =
@@ -241,6 +244,76 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       recommendedProfile,
       readyMessage,
       message: `${target.name} 메타워크플로우 실행 준비 완료`,
+    });
+  }
+
+  // 2-C2. SUNO 작곡 미들웨어 워크플로우 (18개 장르 프리셋 + Suno MCP 자동 인터셉트)
+  if (target.moduleType === "suno_composer" || id === "suno-composer-workflow") {
+    let presetSummary = "보컬 10종 + 한의원 BGM 8종";
+    try {
+      const genres = listAllGenres();
+      presetSummary = `보컬 ${genres.vocal.length}종 + 한의원 BGM ${genres.clinic.length}종`;
+    } catch {
+      // ignore read failure and keep default summary
+    }
+
+    target.status = "running";
+    target.lastRun = `방금 전 (${nowStr})`;
+    target.logs = [
+      `[${nowStr}] [SUNO Composer Middleware] 활성화 완료 (${presetSummary})`,
+      `[${nowStr}] [Pipeline] 주문 프롬프트 → 최적 장르 프리셋 자동 매칭 → 영문 Style(1,000자) & v2.0 감성 가사 컴파일 → Linter 검수 → Suno MCP audio-create`,
+      `[${nowStr}] [API] /api/generate/music (자동 미들웨어 경유) · /api/workflows/suno/{draft,revise,generate}`,
+    ].join("\n");
+    saveWorkflows(workflows);
+
+    const readyMessage = [
+      `🎵 **${target.name} 활성화 완료!**`,
+      `- **로드된 프리셋:** ${presetSummary} (장르·주제·분위기 자동 추론)`,
+      `- **작동 방식:** 음악을 주문하면 중간에 미들웨어가 개입해 **최적화된 영문 Style + 구조화 가사**를 자동 컴파일하고 Linter 검수 후 **Suno MCP**로 전달해!`,
+      `- **트리거 명령:** \`/작곡\`, \`/수노\`, \`/suno\`, \`/음악\` (또는 미디어 직통 생성의 **음악** 탭)`,
+      `- **크레딧 보호:** 기본값은 생성만(\`download_credits\` 0 차감) → Suno에서 들어보고 원하는 곡만 선택 다운로드`,
+    ].join("\n");
+
+    return res.status(200).json({
+      success: true,
+      workflow: target,
+      workflows,
+      runnerActive: true,
+      recommendedModel: target.agentModel || MV_PIPELINE_MODEL,
+      recommendedProfile: target.agentProfile || "zena",
+      readyMessage,
+      message: `${target.name} 미들웨어 활성화 완료`,
+    });
+  }
+
+  // 2-C3. SUNO 배치 워크플로우 (곡수 입력 → 생성·평가·랭킹·보고서 자동 실행, 다운로드 없음)
+  const sunoBatchKind = sunoBatchKindOf(target);
+  if (sunoBatchKind) {
+    const count = parseSunoBatchCount(req.body?.count);
+    if (!count) {
+      // 곡수를 임의로 정하지 않는다. LLM·UI 모두 사용자에게 물어본 값을 넘겨야 한다.
+      return res.status(400).json({ success: false, needsCount: true, error: askSunoBatchCount(sunoBatchKind) });
+    }
+    const dryRun = req.body?.dryRun === true;
+    const result = await launchSunoBatch(sunoBatchKind, count, dryRun);
+    if (!result.ok) {
+      return res.status(409).json({ success: false, error: result.error || "SUNO 배치 실행을 시작하지 못했습니다." });
+    }
+    applySunoBatchStatus(target);
+    return res.status(200).json({
+      success: true,
+      workflow: target,
+      runnerActive: true,
+      runId: result.run_id,
+      message: result.summary,
+      readyMessage: [
+        `🎵 **${result.summary}**`,
+        dryRun ? "- Suno를 부르지 않아 크레딧은 쓰지 않아." : `- **사용할 생성 크레딧:** ${result.credits_to_spend} (현재 ${result.credits_before})`,
+        `- **순서:** 가사·스타일 작성 → Suno 생성 → Gemma 4 26B 평가 → 랭킹 → 보고서·인포그래픽`,
+        dryRun ? "" : `- 음원은 다운로드하지 않고, 끝나면 보고서가 아티팩트 패널에 올라와.`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
     });
   }
 

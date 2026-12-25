@@ -29,6 +29,7 @@ import { ArtifactsPanel } from "./sidebar/ArtifactsPanel";
 import { WorkspaceRoomsPanel } from "./sidebar/WorkspaceRoomsPanel";
 import { ModelItem, ModelsPanel } from "./sidebar/ModelsPanel";
 import { WorkflowsPanel } from "./sidebar/WorkflowsPanel";
+import { SunoBatchParams } from "@/features/suno/sunoBatchCommand";
 import { McpPanel } from "./sidebar/McpPanel";
 import { ProjectsPanel } from "./sidebar/ProjectsPanel";
 import { ZenosHealthPanel } from "./sidebar/ZenosHealthPanel";
@@ -51,7 +52,7 @@ type Props = {
   profileOverride?: HermesProfileOverride;
   onChangeProfileOverride?: (override: HermesProfileOverride) => void;
   workflows: WorkstationWorkflow[];
-  onTriggerWorkflow: (id: string) => void;
+  onTriggerWorkflow: (id: string, params?: SunoBatchParams) => void;
   nodeStatus?: "online" | "offline";
   nodeTelemetry?: WorkflowNodeTelemetry | null;
   runnerUrl?: string;

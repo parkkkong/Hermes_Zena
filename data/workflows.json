@@ -226,5 +226,150 @@
         "description": "Z:\\Investment\\equity\\ 인포그래픽 + rl_feedback_history.jsonl 적재"
       }
     ]
+  },
+  {
+    "id": "suno-composer-workflow",
+    "name": "SUNO 작곡 미들웨어 (장르 프리셋 → Suno MCP)",
+    "description": "Suno Music MCP 호출 중간에 자동 개입하는 작곡 미들웨어입니다. 주문 프롬프트를 분석해 18개 장르 프리셋(보컬 10종 + 한의원 8시간 BGM 8종) 중 최적 템플릿을 고르고, 긴장-해소 공식(2·4/5·6 법칙)과 사운드의 법칙이 반영된 영문 Style·구조화 가사를 컴파일·검수(Linter)한 뒤 Suno MCP로 전달해 생성합니다.",
+    "dockerImage": "suno-workflow (Python Middleware + Official Suno MCP Relay)",
+    "targetGpu": "Suno Cloud MCP (0GB Local VRAM)",
+    "vramUsage": "0GB",
+    "status": "idle",
+    "lastRun": null,
+    "port": "3000",
+    "agentModel": "gemini3.8",
+    "agentProfile": "zena",
+    "moduleType": "suno_composer",
+    "triggerCommands": [
+      "/작곡",
+      "/수노",
+      "/suno",
+      "/음악"
+    ],
+    "engine": "suno_composer_middleware",
+    "mcpTool": "suno",
+    "promptGuide": "장르·주제·분위기를 입력하면 3파트 영문 Style(1000자) + A-B-A-C/오륙 변주 가사 초안(/api/workflows/suno/draft) → 대화형 정밀 수정(/revise) → 승인 후 createOnly 기본 생성(/generate) 순으로 실행됩니다.",
+    "pipelineSteps": [
+      {
+        "stage": 1,
+        "id": "suno_draft",
+        "name": "장르 프리셋 컴파일 & 감성 작사 초안",
+        "moduleRef": "suno_composer",
+        "description": "POST /api/workflows/suno/draft — 10개 보컬/8개 한의원 프리셋 + v2.0 브리프 + Linter 대비 점수 검증"
+      },
+      {
+        "stage": 2,
+        "id": "suno_revise",
+        "name": "Diff 기반 정밀 수정 루프",
+        "moduleRef": "suno_composer",
+        "description": "POST /api/workflows/suno/revise — 프리코러스 1마디 정적·안티드롭·보컬 교체·전조 등 구간별 정밀 패치"
+      },
+      {
+        "stage": 3,
+        "id": "suno_generate",
+        "name": "승인 후 Suno 공식 MCP 생성 (createOnly 기본)",
+        "moduleRef": "suno",
+        "description": "POST /api/workflows/suno/generate — download_credits 보호(createOnly=true 기본), 선택 다운로드 시 D:\\Artifact\\suno 저장 + RL Episode 기록"
+      }
+    ],
+    "containerId": "zena-wf-suno-composer-workflow-3986"
+  },
+  {
+    "id": "suno-song-batch",
+    "name": "SUNO 다장르 보컬곡 (생성·평가·랭킹)",
+    "description": "16개 장르를 골고루 돌며 중급강의(사자PD·미친감성) 규칙으로 가사와 스타일을 쓰고, 입력한 곡수만큼 Suno로 생성합니다. Gemma 4 26B가 평가해 랭킹을 매기고 보고서와 인포그래픽을 만듭니다. 음원은 다운로드하지 않습니다.",
+    "dockerImage": "suno-workflow/scripts/suno_batch_workflow.py",
+    "targetGpu": "QFN 5090 (꺼져 있으면 3090)",
+    "vramUsage": "QFN",
+    "status": "idle",
+    "lastRun": null,
+    "agentModel": "QFN 작성 · Gemma 4 26B 평가",
+    "agentProfile": "zena",
+    "moduleType": "suno_batch",
+    "engine": "suno_batch_workflow",
+    "mcpTool": "suno-templates: suno_run_workflow",
+    "triggerCommands": [
+      "/곡공장"
+    ],
+    "promptGuide": "실행하기 전에 만들 곡수를 사용자에게 반드시 물어보세요. 곡수를 임의로 정하지 않습니다. 1곡에 생성 크레딧 10을 씁니다.",
+    "pipelineSteps": [
+      {
+        "stage": 1,
+        "id": "craft",
+        "name": "가사·스타일 작성",
+        "moduleRef": "QFN",
+        "description": "16장르 매트릭스 + 중급강의 규칙 검수, 기존 곡과 중복 제거"
+      },
+      {
+        "stage": 2,
+        "id": "generate",
+        "name": "Suno 생성",
+        "moduleRef": "suno",
+        "description": "곡당 10크레딧, 2클립. 음원은 다운로드하지 않음"
+      },
+      {
+        "stage": 3,
+        "id": "evaluate",
+        "name": "Gemma 4 26B 4영역 평가·랭킹",
+        "moduleRef": "Gemma 4 26B",
+        "description": "영역별 25점, 과락제 S/A/B/C 등급"
+      },
+      {
+        "stage": 4,
+        "id": "report",
+        "name": "보고서·인포그래픽",
+        "moduleRef": "artifact",
+        "description": "D:\\Artifact\\suno에 저장, 아티팩트 패널에 표시"
+      }
+    ]
+  },
+  {
+    "id": "suno-clinic-bgm-batch",
+    "name": "SUNO 한의원 BGM (생성·평가·랭킹)",
+    "description": "명상·자연음·싱잉볼 10개 장르를 서로 섞어 매번 새로운 조합의 한의원 연주곡을 입력한 곡수만큼 Suno로 생성합니다. Gemma 4 26B가 평가해 랭킹을 매기고 보고서와 인포그래픽을 만듭니다. 음원은 다운로드하지 않습니다.",
+    "dockerImage": "suno-workflow/scripts/suno_batch_workflow.py",
+    "targetGpu": "QFN 5090 (꺼져 있으면 3090)",
+    "vramUsage": "QFN",
+    "status": "idle",
+    "lastRun": null,
+    "agentModel": "QFN 작성 · Gemma 4 26B 평가",
+    "agentProfile": "zena",
+    "moduleType": "suno_batch",
+    "engine": "suno_batch_workflow",
+    "mcpTool": "suno-templates: suno_run_workflow",
+    "triggerCommands": [
+      "/한의원bgm"
+    ],
+    "promptGuide": "실행하기 전에 만들 곡수를 사용자에게 반드시 물어보세요. 곡수를 임의로 정하지 않습니다. 1곡에 생성 크레딧 10을 씁니다.",
+    "pipelineSteps": [
+      {
+        "stage": 1,
+        "id": "craft",
+        "name": "장르 조합·스타일 작성",
+        "moduleRef": "QFN",
+        "description": "주 장르에 다른 장르 하나를 옅게 섞고 자극적인 요소를 걸러냄"
+      },
+      {
+        "stage": 2,
+        "id": "generate",
+        "name": "Suno 생성",
+        "moduleRef": "suno",
+        "description": "곡당 10크레딧, 2클립. 음원은 다운로드하지 않음"
+      },
+      {
+        "stage": 3,
+        "id": "evaluate",
+        "name": "Gemma 4 26B 4영역 평가·랭킹",
+        "moduleRef": "Gemma 4 26B",
+        "description": "영역별 25점, 과락제 S/A/B/C 등급"
+      },
+      {
+        "stage": 4,
+        "id": "report",
+        "name": "보고서·인포그래픽",
+        "moduleRef": "artifact",
+        "description": "D:\\Artifact\\suno에 저장, 아티팩트 패널에 표시"
+      }
+    ]
   }
 ]

@@ -294,6 +294,7 @@ export type WorkstationWorkflow = {
     | "basalt_llm"
     | "meta_pipeline"
     | "suno_composer"
+    | "suno_batch"
     | "docker_generic"
     | "vectordb";
   triggerCommands?: string[];
@@ -310,6 +311,15 @@ export type WorkstationWorkflow = {
     description: string;
   }>;
   defaultConcept?: string;
+  /** moduleType이 suno_batch일 때 최근 실행 요약 (서버가 상태 파일에서 채움) */
+  sunoBatch?: {
+    message: string;
+    count: number;
+    created: number;
+    evaluated: number;
+    reportUrl?: string;
+    infographicUrl?: string;
+  };
 };
 
 export type HermesProfileId = "zena" | "zena-fast";

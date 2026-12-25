@@ -1,4 +1,5 @@
 import { execFile } from "child_process";
+import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
 import {
@@ -28,7 +29,6 @@ import {
   parseAlignedWords,
   parseAnalysis,
   readStatus,
-  SunoRelayError,
 } from "@/server/sunoRelay";
 
 const HERMES_GATEWAY_BASE = process.env.HERMES_GATEWAY_URL || "http://localhost:8643";
@@ -1828,25 +1828,10 @@ export async function runKpopMvMetaPipeline(
   };
 
   // ---------------------------------------------------------------------------
-  // Suno 공식 MCP 연동: LLM은 도구 1개 중계만, 순서·폴링·검증은 여기서 결정적으로 수행
+  // Suno 공식 MCP 연동: 스크립트로 직접 호출(LLM 없음), 순서·폴링·검증은 여기서 수행
   // ---------------------------------------------------------------------------
-  const suno = (tool: string, args: Record<string, unknown>, maxTokens?: number) =>
-    callSunoTool(
-      (messages, tokens) =>
-        callHermesJsonOrText({
-          model: directorModel,
-          messages,
-          apiKey,
-          signal,
-          timeoutMs: SUNO_RELAY_TIMEOUT_MS,
-          maxTokens: tokens,
-          temperature: 0,
-        }),
-      (raw) => extractJsonObject<Record<string, any>>(raw),
-      tool,
-      args,
-      maxTokens
-    );
+  const suno = (tool: string, args: Record<string, unknown>) =>
+    callSunoTool(tool, args, { timeoutSec: SUNO_RELAY_TIMEOUT_MS / 1000, signal });
 
   /** status가 processing을 벗어날 때까지 폴링. unavailable/중계 실패는 null (타이밍 정보는 필수가 아님) */
   const pollSunoUntilSettled = async (
@@ -1859,7 +1844,7 @@ export async function runKpopMvMetaPipeline(
       throwIfAborted(signal);
       let res: Record<string, any>;
       try {
-        res = await suno(tool, { id: clipId }, 8000);
+        res = await suno(tool, { id: clipId });
       } catch (err: any) {
         if (isAbortError(err) || signal?.aborted) throw createAbortError();
         pushLog(1, "warn", `Suno ${tool} 조회 실패: ${(err?.message || String(err)).slice(0, 200)}`);
@@ -1883,7 +1868,7 @@ export async function runKpopMvMetaPipeline(
     for (let i = 1; i <= 4; i++) {
       throwIfAborted(signal);
       try {
-        const res = await suno("library-search", { query: title, limit: 5 }, 3000);
+        const res = await suno("library-search", { query: title, limit: 5 });
         const items = deepFind(res, ["items", "clips", "data", "results"]);
         if (Array.isArray(items)) {
           const ids = items
@@ -1909,7 +1894,13 @@ export async function runKpopMvMetaPipeline(
     // 1) 곡 생성 (커스텀 모드: 가사·스타일·제목 지정) — 기존 곡 재사용 시 생략
     let clipIds: string[] = existingClipId ? [existingClipId] : [];
     if (!existingClipId) try {
-      const created = await suno("audio-create", { lyrics: track.lyrics, style: track.styleTags, title: track.title });
+      // idempotency_key는 Suno 필수 인자 — 같은 키의 요청은 한 번만 처리된다
+      const created = await suno("audio-create", {
+        lyrics: track.lyrics,
+        style: track.styleTags,
+        title: track.title,
+        idempotency_key: randomUUID(),
+      });
       clipIds = extractClipIds(created);
       if (!clipIds.length) {
         throw new Error(`audio-create가 clip id를 반환하지 않았습니다: ${JSON.stringify(created).slice(0, 200)}`);
@@ -2107,17 +2098,11 @@ export async function runKpopMvMetaPipeline(
       const SUNO_PRECHECK_MAX_TRIES = 7;
       const recoverable = /not a known tool|not connected|unauthori[sz]ed|oauth|401|parked/i;
       for (let attempt = 1; attempt <= SUNO_PRECHECK_MAX_TRIES && !sunoReady; attempt++) try {
-        await suno("account-usage", {}, 2500);
+        await suno("account-usage", {});
         sunoReady = true;
       } catch (err: any) {
         if (isAbortError(err) || signal?.aborted) throw createAbortError();
         const reason = err?.message || String(err);
-        // 사전 점검은 "도구가 호출되어 응답이 왔는가"만 본다. 중계 LLM이 결과를 JSON 대신 문장으로
-        // 요약해도(8차 Live: "Suno account usage: - Plan: …") 연결은 정상이다.
-        if (err instanceof SunoRelayError && /JSON으로 받지 못했습니다/.test(reason) && !recoverable.test(reason)) {
-          sunoReady = true;
-          break;
-        }
         if (recoverable.test(reason) && attempt < SUNO_PRECHECK_MAX_TRIES) {
           pushLog(
             1,
@@ -2155,7 +2140,7 @@ export async function runKpopMvMetaPipeline(
           clipId = found[0];
           if (found.length > 1) pushLog(1, "info", `"${reuseTitle}" 후보 ${found.length}곡 중 최신 곡 사용: ${clipId}`);
         }
-        const meta = await suno("audio-retrieve", { id: clipId }, 3000);
+        const meta = await suno("audio-retrieve", { id: clipId });
         const metaTitle = coerceText(deepFind(meta, ["title"])).trim();
         const metaLyrics = coerceText(deepFind(meta, ["lyrics", "prompt"])).trim();
         const metaStyle = coerceText(deepFind(meta, ["tags", "style"])).trim();

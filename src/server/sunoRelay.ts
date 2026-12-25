@@ -1,10 +1,11 @@
+import { spawn } from "child_process";
+import path from "path";
+
 /**
  * Suno 공식 MCP(api.suno.com/mcp, OAuth) 연동 헬퍼.
  *
- * Suno MCP는 Hermes 게이트웨이가 OAuth로 연결해 두었고 게이트웨이에는 MCP 도구를 직접 호출하는
- * HTTP 엔드포인트가 없다. 그래서 LLM을 "도구 하나만 호출하고 결과를 그대로 돌려주는 중계기"로만 쓰고,
- * 호출 순서·폴링·검증·타이밍 계산은 전부 이 모듈과 metaWorkflowRunner가 결정적으로 처리한다.
- * (이전에는 LLM에게 "Suno로 곡을 만들어라"고만 해서 도구를 건너뛰거나 재생 페이지 URL만 돌려받았다)
+ * suno-workflow/scripts/suno_direct.py 가 Hermes와 같은 로그인 토큰으로 Suno MCP를 직접 호출한다(LLM 없음).
+ * 호출 순서·폴링·검증·타이밍 계산은 이 모듈과 metaWorkflowRunner가 처리한다.
  */
 
 export type SunoAlignedWord = { word: string; startSec: number; endSec: number };
@@ -33,100 +34,55 @@ export type ShotTiming = {
   sectionLabel?: string;
 };
 
-type LlmCall = (messages: Array<{ role: "system" | "user"; content: string }>, maxTokens: number) => Promise<string>;
-
-/** 응답 크기를 줄이기 위한 중계 지시 (전체 비트/단어 목록은 수천 토큰이라 잘리거나 요약될 위험이 있음) */
-const RELAY_TRIM_HINTS: Record<string, string> = {
-  "audio-lyrics-alignment":
-    "If `words` is long, keep only the words whose start time is below 120 seconds. Keep every field of each kept word and every top-level field (status etc.).",
-  "audio-analysis":
-    "Omit `terms` and `labels`. Keep status, bpm, time_signature, key and sections as returned. For beats, keep only beats below 120 seconds and only their time and bar_position fields.",
-  "library-search":
-    "Return it as a JSON object; for each item keep only id, title, status and created_at; omit every other field (metadata, urls, images, lyrics). Keep next_cursor if present.",
-  "account-usage":
-    "Return it as a JSON object keeping only the credit/balance/usage numbers and plan name fields; omit allowed_models, features and every other list.",
-  "audio-retrieve":
-    "Return it as a JSON object keeping only id, title, status, duration, song_url, and from `metadata` only `tags`, `prompt` (the lyrics) and `type`. Omit everything else.",
-};
-
 export class SunoRelayError extends Error {}
 
-/**
- * Hermes가 MCP 도구를 등록하는 이름: `mcp__<server>__<tool>`, 각 부분의 [A-Za-z0-9_] 외 문자는 '_'로 치환
- * (hermes-agent tools/mcp_tool_schema.py sanitize_mcp_name_component). 예: audio-create → mcp__suno__audio_create
- */
-export function hermesMcpToolName(server: string, tool: string): string {
-  const sanitize = (v: string) => v.replace(/[^A-Za-z0-9_]/g, "_");
-  return `mcp__${sanitize(server)}__${sanitize(tool)}`;
-}
+const SUNO_ROOT = process.env.SUNO_WORKFLOW_ROOT || "D:\\GitHub\\suno-workflow";
+const PYTHON = process.env.SUNO_WORKFLOW_PYTHON || path.join(SUNO_ROOT, ".venv", "Scripts", "python.exe");
+const SUNO_DIRECT = path.join(SUNO_ROOT, "scripts", "suno_direct.py");
 
 /**
- * LLM 중계로 Suno MCP 도구 하나를 정확히 한 번 호출하고 원본 JSON 결과를 돌려받는다.
+ * Suno MCP 도구 하나를 호출하고 원본 JSON 결과를 돌려받는다.
+ * 중단(signal) 시 기다리기만 멈추고 프로세스는 죽이지 않는다. 로그인 토큰을 갱신하는 순간에 죽이면
+ * 한 번만 쓸 수 있는 refresh token을 잃어 재로그인이 필요해진다. 시간 제한은 스크립트가 스스로 지킨다.
  */
-export async function callSunoTool(
-  llm: LlmCall,
-  parseJson: (raw: string) => Record<string, any> | null,
+export function callSunoTool(
   tool: string,
   args: Record<string, unknown>,
-  maxTokens = 2500
+  options: { timeoutSec?: number; signal?: AbortSignal } = {}
 ): Promise<Record<string, any>> {
-  const exactName = hermesMcpToolName("suno", tool);
-  const system = [
-    "You are a strict tool relay. Your ONLY job is to call ONE Suno MCP tool and return its result.",
-    `Invoke it through tool_call with the exact tool name \`${exactName}\` (the Suno MCP tool \`${tool}\`; Hermes replaces '-' with '_' in MCP tool names). Only if tool_call reports that name as unknown, run tool_search for "suno ${tool}" once and use the exact name it returns.`,
-    "Call it exactly once with exactly the JSON arguments given by the user. Do not call any other Suno tool, do not retry with different arguments, and never invent or guess a result.",
-    "As soon as that single call returns (success or error), STOP and reply. Never make follow-up calls yourself (no audio-wait, audio-retrieve, audio-download or polling) — the caller handles every next step.",
-    "Reply with ONLY the tool's JSON result, verbatim (no markdown fences, no commentary).",
-    RELAY_TRIM_HINTS[tool] || "",
-    'If the tool cannot be found or the call fails, reply ONLY {"relay_error": "<the error message>"}.',
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const { timeoutSec = 240, signal } = options;
+  return new Promise((resolve, reject) => {
+    const abortError = () => Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+    if (signal?.aborted) return reject(abortError());
+    const onAbort = () => reject(abortError());
+    signal?.addEventListener("abort", onAbort, { once: true });
 
-  const raw = await llm(
-    [
-      { role: "system", content: system },
-      { role: "user", content: `arguments: ${JSON.stringify(args)}` },
-    ],
-    maxTokens
-  );
-  const parsed = unwrapRelayResult(parseJson(raw), parseJson);
-  if (!parsed) {
-    throw new SunoRelayError(`Suno ${tool} 결과를 JSON으로 받지 못했습니다 (응답 ${raw.length}자, 끝: …${raw.slice(-80)}): ${raw.slice(0, 160)}`);
-  }
-  if (parsed.relay_error) {
-    throw new SunoRelayError(`Suno ${tool} 호출 실패: ${String(parsed.relay_error).slice(0, 300)}`);
-  }
-  // Hermes가 MCP 호출 자체에 실패하면 {"error": "MCP call failed: ..."} 만 돌려준다 (status 없음).
-  // 그대로 두면 audio-wait 루프가 "pending"으로 오해해 최대 10회(~30분) 재시도한다 (13차 Live, Suno MCP 세션 끊김).
-  if (typeof parsed.error === "string" && /MCP call failed/i.test(parsed.error)) {
-    throw new SunoRelayError(`Suno ${tool} 호출 실패 (Hermes MCP 연결 문제, 게이트웨이 reload 필요): ${parsed.error.slice(0, 300)}`);
-  }
-  return parsed;
-}
-
-/**
- * 중계 LLM이 도구 결과를 `{"result": "<JSON 문자열>"}`처럼 Hermes 래핑 그대로 돌려주는 경우 안쪽 JSON을 꺼낸다.
- * (8차 Live: account-usage가 이 형태로 와서 사전 점검이 실패 처리됨)
- */
-function unwrapRelayResult(
-  parsed: Record<string, any> | null,
-  parseJson: (raw: string) => Record<string, any> | null
-): Record<string, any> | null {
-  let cur = parsed;
-  for (let i = 0; i < 2 && cur; i++) {
-    const keys = Object.keys(cur);
-    const inner = keys.length === 1 ? cur[keys[0]] : undefined;
-    if (!["result", "content", "text", "output"].includes(keys[0] ?? "")) break;
-    if (typeof inner === "string") {
-      const next = parseJson(inner);
-      if (!next) break;
-      cur = next;
-    } else if (inner && typeof inner === "object" && !Array.isArray(inner)) {
-      cur = inner;
-    } else break;
-  }
-  return cur;
+    const child = spawn(PYTHON, [SUNO_DIRECT, tool, String(timeoutSec)], {
+      windowsHide: true,
+      env: { ...process.env, PYTHONUTF8: "1" },
+    });
+    const out: Buffer[] = [];
+    const errOut: Buffer[] = [];
+    child.stdout.on("data", (d) => out.push(d));
+    child.stderr.on("data", (d) => errOut.push(d));
+    child.on("error", (err) => {
+      signal?.removeEventListener("abort", onAbort);
+      reject(new SunoRelayError(`Suno ${tool} 실행 실패: ${err.message}`));
+    });
+    child.on("close", () => {
+      signal?.removeEventListener("abort", onAbort);
+      try {
+        const res = JSON.parse(Buffer.concat(out).toString("utf-8"));
+        if (res.ok) resolve(res.result);
+        else reject(new SunoRelayError(`Suno ${tool} 호출 실패: ${String(res.error).slice(0, 300)}`));
+      } catch {
+        const detail = Buffer.concat(errOut).toString("utf-8").trim().slice(-300);
+        reject(new SunoRelayError(`Suno ${tool} 스크립트 오류: ${detail}`));
+      }
+    });
+    child.stdin.on("error", () => undefined); // 시작 실패는 위의 error/close에서 처리한다
+    child.stdin.end(JSON.stringify(args));
+  });
 }
 
 /** 객체 트리에서 이름이 일치하는 첫 키의 값을 찾는다 (응답 래핑 형태 차이 흡수) */

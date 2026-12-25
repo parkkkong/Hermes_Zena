@@ -75,15 +75,27 @@ export const WORKFLOW_TOOL_BINDINGS: WorkflowToolBinding[] = [
   },
   {
     id: "suno",
-    label: "Suno Music MCP",
-    aliases: ["suno", "suno_mcp", "music_suno"],
+    label: "Suno Music MCP (Middleware-Enhanced)",
+    aliases: ["suno", "suno_mcp", "music_suno", "suno-composer", "suno_composer"],
     mcpTool: "suno",
     fallbackMcpTool: "mcp__5090-comfy__generate_music",
     requires5090Mode: "none",
     sequentialQueue: false,
-    argsHint: "style/tags, lyrics, title, instrumental=false (폴백: style_tags, lyrics, duration_sec)",
+    argsHint:
+      "Middleware-first: POST /api/workflows/suno/draft (or /api/generate/music) -> 18 genre presets (10 vocal + 8 clinic BGM) -> compiled English style + negative_tags + structured lyrics -> Suno MCP audio-create (createOnly default)",
     usageNote:
-      "Suno MCP 도구로 음원/가사/BPM을 생성하고, Suno MCP 호출이 불가한 경우에만 fallback 도구(mcp__5090-comfy__generate_music)를 사용하세요.",
+      "사용자가 음악을 주문하면 날것의 description을 Suno에 바로 넘기지 말고, 반드시 sunoComposerMiddleware(18개 장르 마스터 프리셋 + SAZA PD/미친감성/KZ 긴장-해소·사운드의 법칙 컴파일러 + Linter)를 중간에 거쳐 최적화된 영문 Style과 구조화 가사(영어 기본, 한국어 요청 시 한글)를 생성한 뒤 Suno MCP audio-create로 전달하세요. 기본값은 createOnly(다운로드 크레딧 보호)입니다.",
+  },
+  {
+    id: "suno-batch",
+    label: "SUNO 배치 (다장르 보컬곡 / 한의원 BGM)",
+    aliases: ["suno-batch", "suno_run_workflow", "mcp__suno-templates__suno_run_workflow"],
+    mcpTool: "mcp__suno-templates__suno_run_workflow",
+    requires5090Mode: "none",
+    sequentialQueue: true,
+    argsHint: "workflow='songs' | 'clinic', count (사용자가 답한 곡수), dry_run=false",
+    usageNote:
+      "여러 곡을 한 번에 만들어 평가·랭킹·보고서까지 받을 때 씁니다. 곡수를 임의로 정하지 말고 반드시 사용자에게 먼저 물어본 뒤 count로 넘기세요(1곡=생성 크레딧 10). 진행 상황은 suno_workflow_status로 확인합니다.",
   },
   {
     id: "concat-videos",
@@ -131,10 +143,11 @@ export function resolveAgentToolBindings(mcpTools?: string[]): WorkflowToolBindi
     const token = normalizeToken(rawTool);
     if (!token) continue;
 
-    const matched = WORKFLOW_TOOL_BINDINGS.find((binding) => {
-      if (binding.id === token || normalizeToken(binding.mcpTool) === token) {
-        return true;
-      }
+    // 정확히 일치하는 도구를 먼저 찾는다 (예: "suno-batch"가 부분 일치로 "suno"에 묶이지 않게)
+    const exact = WORKFLOW_TOOL_BINDINGS.find(
+      (b) => b.id === token || normalizeToken(b.mcpTool) === token || b.aliases.some((a) => normalizeToken(a) === token)
+    );
+    const matched = exact || WORKFLOW_TOOL_BINDINGS.find((binding) => {
       return binding.aliases.some((alias) => {
         const normAlias = normalizeToken(alias);
         return token === normAlias || token.includes(normAlias) || normAlias.includes(token);

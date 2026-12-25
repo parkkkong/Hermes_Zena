@@ -15,6 +15,12 @@ import {
   IconTrash,
   IconX,
 } from "./SidebarIcons";
+import {
+  parseSunoBatchCount,
+  SUNO_BATCH_MAX_COUNT,
+  SUNO_CREDITS_PER_SONG,
+  SunoBatchParams,
+} from "@/features/suno/sunoBatchCommand";
 import { PreviewBanner, SidebarEmptyState, SidebarPanelHeader } from "./SidebarPrimitives";
 
 const TARGET_GPU_PRESETS = [
@@ -31,7 +37,7 @@ type Props = {
   nodeTelemetry?: WorkflowNodeTelemetry | null;
   runnerUrl?: string;
   onRefreshWorkflows?: () => void;
-  onTriggerWorkflow: (id: string) => void;
+  onTriggerWorkflow: (id: string, params?: SunoBatchParams) => void;
   onViewLogs?: (wf: WorkstationWorkflow) => void;
   onCreateWorkflow?: (data: {
     name: string;
@@ -82,6 +88,24 @@ export const WorkflowsPanel = ({
   const [metaMaxRevise, setMetaMaxRevise] = useState(2);
   const [metaAspectRatio, setMetaAspectRatio] = useState<"16:9" | "9:16" | "1:1">("16:9");
   const [metaDryRun, setMetaDryRun] = useState(false);
+  const [sunoModalWf, setSunoModalWf] = useState<WorkstationWorkflow | null>(null);
+  const [sunoCountText, setSunoCountText] = useState("");
+  const [sunoDryRun, setSunoDryRun] = useState(false);
+  const sunoCount = parseSunoBatchCount(sunoCountText);
+
+  const openSunoLaunchModal = (wf: WorkstationWorkflow) => {
+    setSunoModalWf(wf);
+    setSunoCountText("");
+    setSunoDryRun(false);
+  };
+
+  const submitSunoLaunch = () => {
+    if (!sunoModalWf || !sunoCount) return;
+    const id = sunoModalWf.id;
+    setSunoModalWf(null);
+    setExpandedIds((prev) => ({ ...prev, [id]: true }));
+    onTriggerWorkflow(id, { count: sunoCount, dryRun: sunoDryRun });
+  };
 
   const openMetaLaunchModal = (wf: WorkstationWorkflow) => {
     setMetaModalWf(wf);
@@ -230,6 +254,7 @@ export const WorkflowsPanel = ({
 
             const isExpanded = Boolean(expandedIds[wf.id]);
             const isMetaPipeline = wf.moduleType === "meta_pipeline";
+            const isSunoBatch = wf.moduleType === "suno_batch";
             const activeMetaForThisWf =
               isMetaPipeline && metaRunState && metaRunState.workflowId === wf.id
                 ? metaRunState
@@ -345,6 +370,29 @@ export const WorkflowsPanel = ({
                         </div>
                       )}
                     </div>
+
+                    {isSunoBatch && wf.sunoBatch && (
+                      <div className="p-[8px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] text-[11px] text-[var(--dsh-text-secondary)] flex flex-col gap-[5px]">
+                        <span className="break-words">{wf.sunoBatch.message}</span>
+                        <span className="text-[10.5px] text-[var(--dsh-text-muted)]">
+                          생성 {wf.sunoBatch.created}/{wf.sunoBatch.count} · 평가 {wf.sunoBatch.evaluated}/{wf.sunoBatch.count}
+                        </span>
+                        {(wf.sunoBatch.infographicUrl || wf.sunoBatch.reportUrl) && (
+                          <div className="flex gap-[10px] font-semibold" style={{ color: "var(--zena-pink, #ff5c8a)" }}>
+                            {wf.sunoBatch.infographicUrl && (
+                              <a href={wf.sunoBatch.infographicUrl} target="_blank" rel="noopener noreferrer">
+                                인포그래픽 열기
+                              </a>
+                            )}
+                            {wf.sunoBatch.reportUrl && (
+                              <a href={wf.sunoBatch.reportUrl} target="_blank" rel="noopener noreferrer">
+                                보고서 열기
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {isMetaPipeline && wf.pipelineSteps && wf.pipelineSteps.length > 0 && (
                       <div className="p-[8px] rounded-[8px] bg-[var(--dsh-surface-subtle)] border border-[var(--dsh-border-subtle)] flex flex-col gap-[5px]">
@@ -463,6 +511,8 @@ export const WorkflowsPanel = ({
                                 ? "ComfyUI 도커 종료 및 Basalt(QFN_DQ8) 복원"
                                 : wf.id.startsWith("5090-basalt")
                                 ? "Basalt(QFN_DQ8) VRAM 언로드"
+                                : isSunoBatch
+                                ? "새 곡 생성을 멈추고 이미 만든 곡만 평가"
                                 : "상태를 IDLE로 초기화"
                             }
                           >
@@ -472,6 +522,8 @@ export const WorkflowsPanel = ({
                                 ? "QFN 복원"
                                 : wf.id.startsWith("5090-basalt")
                                 ? "VRAM 언로드"
+                                : isSunoBatch
+                                ? "중단"
                                 : "리셋"}
                             </span>
                           </button>
@@ -498,6 +550,8 @@ export const WorkflowsPanel = ({
                         onClick={() =>
                           isMetaPipeline && onRunMetaPipeline
                             ? openMetaLaunchModal(wf)
+                            : isSunoBatch
+                            ? openSunoLaunchModal(wf)
                             : onTriggerWorkflow(wf.id)
                         }
                         disabled={effectiveIsRunning}
@@ -517,7 +571,7 @@ export const WorkflowsPanel = ({
                         }
                       >
                         <IconPlay size={11} />
-                        <span>{effectiveIsRunning ? "실행 중..." : isMetaPipeline ? "실행 설정" : "론칭"}</span>
+                        <span>{effectiveIsRunning ? "실행 중..." : isMetaPipeline ? "실행 설정" : isSunoBatch ? "곡수 입력" : "론칭"}</span>
                       </button>
                     </div>
                   </>
@@ -527,6 +581,81 @@ export const WorkflowsPanel = ({
           })
         )}
       </div>
+
+      {sunoModalWf && (
+        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-30 p-[14px] flex flex-col justify-center">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitSunoLaunch();
+            }}
+            className="bg-[var(--dsh-sidebar-bg)] border border-[var(--dsh-border)] rounded-[14px] p-[16px] flex flex-col gap-[10px] shadow-2xl max-h-full overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--dsh-border-subtle)] pb-[8px]">
+              <span className="font-bold text-[13px] text-[var(--dsh-text-primary)]">🎵 {sunoModalWf.name}</span>
+              <button
+                type="button"
+                onClick={() => setSunoModalWf(null)}
+                aria-label="닫기"
+                className="w-[24px] h-[24px] shrink-0 rounded-[6px] flex items-center justify-center text-[var(--dsh-text-muted)] hover:text-[var(--dsh-text-primary)] hover:bg-[var(--dsh-surface-hover)]"
+              >
+                <IconX size={13} />
+              </button>
+            </div>
+
+            <label className="flex flex-col gap-[4px] text-[10.5px] font-medium text-[var(--dsh-text-secondary)]">
+              만들 곡수
+              <input
+                type="number"
+                autoFocus
+                min={1}
+                max={SUNO_BATCH_MAX_COUNT}
+                step={1}
+                value={sunoCountText}
+                onChange={(e) => setSunoCountText(e.target.value)}
+                placeholder={`1~${SUNO_BATCH_MAX_COUNT}`}
+                className="px-[10px] py-[8px] bg-[var(--dsh-input-bg)] border border-[var(--dsh-border-subtle)] rounded-[8px] text-[14px] text-[var(--dsh-text-primary)] placeholder-[var(--dsh-text-muted)] focus:outline-none focus:border-[var(--zena-pink-border)]"
+              />
+            </label>
+            <p className="text-[10.5px] leading-relaxed text-[var(--dsh-text-muted)]">
+              {sunoCount
+                ? sunoDryRun
+                  ? "크레딧을 쓰지 않습니다."
+                  : `생성 크레딧 ${sunoCount * SUNO_CREDITS_PER_SONG} 사용 · ${sunoCount * 2}클립 생성.`
+                : `1곡에 생성 크레딧 ${SUNO_CREDITS_PER_SONG}, 2클립이 만들어집니다.`}{" "}
+              음원은 다운로드하지 않습니다.
+            </p>
+
+            <label className="flex items-center gap-[8px] text-[11px] text-[var(--dsh-text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={sunoDryRun}
+                onChange={(e) => setSunoDryRun(e.target.checked)}
+                className="accent-[var(--zena-pink,#ff5c8a)]"
+              />
+              모의 실행 (Suno 생성 없이 작성·평가만)
+            </label>
+
+            <div className="flex items-center justify-end gap-[6px] pt-[6px]">
+              <button
+                type="button"
+                onClick={() => setSunoModalWf(null)}
+                className="h-[30px] px-[12px] rounded-[8px] bg-[var(--dsh-surface-subtle)] hover:bg-[var(--dsh-surface-hover)] text-[var(--dsh-text-secondary)] text-[11.5px] font-medium"
+              >
+                취소
+              </button>
+              <button
+                type="submit"
+                disabled={!sunoCount}
+                className="h-[30px] px-[14px] rounded-[8px] font-semibold text-[11.5px] text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ backgroundColor: "var(--zena-pink, #ff5c8a)" }}
+              >
+                {sunoCount ? `${sunoCount}곡 시작` : "시작"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {metaModalWf && (
         <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-30 p-[14px] flex flex-col justify-center">

@@ -569,7 +569,7 @@ export const WORKSPACES_CONFIG: Record<WorkspaceCategory, WorkspaceConfig> = {
         coords: [2.8, 3],
         zoneId: "z_preprod",
         status_message: "대기 중 — Suno",
-        log_detail: "Suno OAuth MCP를 gemini3.8이 도구 1개씩 중계한다.",
+        log_detail: "Suno MCP를 스크립트가 직접 호출한다.",
         mcp_tools: ["suno"],
         model: "gemini3.8",
         toolPack: "zena",
